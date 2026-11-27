@@ -1,0 +1,44 @@
+{
+  "enabled": true,
+  "preRoll": {
+    "enabled": true,
+    "title": "Partenaire Officiel MovieBox",
+    "videoUrl": "https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ForBiggerBlazes.mp4",
+    "poster": "https://images.unsplash.com/photo-1574375927938-d5a98e8ffe85?w=1200&auto=format&fit=crop&q=80",
+    "targetUrl": "https://moviebox01.com",
+    "skipDelaySeconds": 5,
+    "durationSeconds": 15
+  },
+  "pauseBanner": {
+    "enabled": true,
+    "title": "Offre Spéciale MovieBox VIP",
+    "subtitle": "Profitez d'un son Dolby Atmos et de la 4K Ultra HD sans limite",
+    "imageUrl": "https://images.unsplash.com/photo-1594909122845-11baa439b7bf?w=800&auto=format&fit=crop&q=80",
+    "targetUrl": "https://moviebox01.com",
+    "ctaText": "Découvrir l'offre"
+  },
+  "bottomOverlay": {
+    "enabled": true,
+    "text": "Sponsorisé • Téléchargez l'application mobile MovieBox",
+    "linkText": "Installer maintenant",
+    "targetUrl": "https://moviebox01.com"
+  },
+  "shortsAds": {
+    "enabled": true,
+    "interstitialFrequency": 2,
+    "midRollSeconds": 25,
+    "skipDelaySeconds": 5,
+    "durationSeconds": 15,
+    "title": "Pass VIP MovieBox - Zéro Publicité",
+    "subtitle": "Marre des interruptions publicitaires ? Passez en mode VIP pour profiter de tous les Shorts en illimité et sans aucune pub !",
+    "videoUrl": "https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ForBiggerBlazes.mp4",
+    "poster": "https://images.unsplash.com/photo-1574375927938-d5a98e8ffe85?w=1200&auto=format&fit=crop&q=80",
+    "targetUrl": "https://moviebox01.com",
+    "vipCtaText": "👑 Passer VIP (Supprimer toutes les pubs)",
+    "bannerAd": {
+      "enabled": true,
+      "text": "⚡ Passez VIP pour débloquer tous les épisodes en 4K sans pub",
+      "ctaText": "Devenir VIP"
+    }
+  }
+}

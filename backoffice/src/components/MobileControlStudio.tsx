@@ -1,0 +1,849 @@
+import React, { useState, useEffect } from 'react';
+import {
+  Smartphone,
+  ShieldAlert,
+  Download,
+  Bell,
+  Crown,
+  Users,
+  Eye,
+  TrendingUp,
+  RefreshCw,
+  CheckCircle2,
+  AlertTriangle,
+  Radio,
+  ExternalLink,
+  Save,
+  Clock,
+  Sparkles,
+  Play,
+  Film
+} from 'lucide-react';
+
+interface AppConfig {
+  appName: string;
+  maintenanceMode: boolean;
+  maintenanceMessage: string;
+  minAppVersion: string;
+  latestAppVersion: string;
+  updateUrl: string;
+  forceUpdate: boolean;
+  updateChangelog: string;
+  announcement: {
+    enabled: boolean;
+    title: string;
+    message: string;
+    type: 'info' | 'warning' | 'promo';
+    dismissible: boolean;
+    actionUrl: string;
+  };
+  subscriptionConfig: {
+    enabled: boolean;
+    currency: string;
+    requireVipFor4K: boolean;
+    trialDays: number;
+    plans: Array<{
+      id: string;
+      name: string;
+      price: string;
+      badge: string;
+      features: string[];
+    }>;
+  };
+  support: {
+    email: string;
+    telegram: string;
+    discord: string;
+  };
+}
+
+interface AnalyticsStats {
+  activeVisitorsCount: number;
+  activeVisitorsList: Array<{
+    deviceId: string;
+    platform: string;
+    appVersion: string;
+    screen: string;
+    lastPing: number;
+  }>;
+  totalViews: number;
+  dailyViews: Record<string, number>;
+  deviceStats: { android: number; ios: number; web: number; other: number };
+  topMedia: Array<{ id: string; title: string; views: number; lastViewed: string }>;
+}
+
+interface MobileControlStudioProps {
+  showToast: (msg: string) => void;
+  onNavigateToPushStudio?: () => void;
+  onNavigateToPlayerStudio?: () => void;
+}
+
+export const MobileControlStudio: React.FC<MobileControlStudioProps> = ({ showToast, onNavigateToPushStudio, onNavigateToPlayerStudio }) => {
+  const [config, setConfig] = useState<AppConfig | null>(null);
+  const [stats, setStats] = useState<AnalyticsStats | null>(null);
+  const [isLoading, setIsLoading] = useState(true);
+  const [isSaving, setIsSaving] = useState(false);
+  const [activeTab, setActiveTab] = useState<'overview' | 'maintenance' | 'updates' | 'announcements' | 'vip'>('overview');
+  const [otaVersion, setOtaVersion] = useState('1.0.1');
+  const [otaNotes, setOtaNotes] = useState('Nouvelles fonctionnalités, améliorations visuelles et corrections.');
+  const [isPublishingOta, setIsPublishingOta] = useState(false);
+
+  const handlePublishOta = async () => {
+    setIsPublishingOta(true);
+    try {
+      const res = await fetch('/api/mobile/ota/publish', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ version: otaVersion, notes: otaNotes })
+      });
+      const data = await res.json();
+      if (data.success) {
+        showToast(`🚀 Mise à jour OTA v${data.manifest.version} publiée (${data.fileCount} fichiers) et envoyée aux téléphones !`);
+      } else {
+        showToast('❌ Erreur OTA : ' + (data.error || 'Échec'));
+      }
+    } catch (e: any) {
+      showToast('❌ Erreur OTA : ' + e.message);
+    } finally {
+      setIsPublishingOta(false);
+    }
+  };
+
+  // Load configuration and stats
+  const fetchData = async () => {
+    try {
+      setIsLoading(true);
+      const [configRes, statsRes] = await Promise.all([
+        fetch('/api/app-config'),
+        fetch('/api/analytics/stats')
+      ]);
+
+      if (configRes.ok) {
+        const cData = await configRes.json();
+        if (cData.success) setConfig(cData.config);
+      }
+
+      if (statsRes.ok) {
+        const sData = await statsRes.json();
+        if (sData.success) setStats(sData);
+      }
+    } catch (err) {
+      console.error('Erreur chargement données mobile:', err);
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    fetchData();
+    // Auto-refresh telemetry every 15 seconds
+    const interval = setInterval(async () => {
+      try {
+        const statsRes = await fetch('/api/analytics/stats');
+        if (statsRes.ok) {
+          const sData = await statsRes.json();
+          if (sData.success) setStats(sData);
+        }
+      } catch (e) {
+        // silence background polling errors
+      }
+    }, 15000);
+    return () => clearInterval(interval);
+  }, []);
+
+  const handleSaveConfig = async () => {
+    if (!config) return;
+    try {
+      setIsSaving(true);
+      const res = await fetch('/api/app-config', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ config })
+      });
+      const data = await res.json();
+      if (data.success) {
+        setConfig(data.config);
+        showToast('✅ Configuration Mobile mise à jour et synchronisée avec tous les smartphones !');
+      } else {
+        showToast('❌ Erreur lors de la sauvegarde : ' + (data.error || 'Inconnue'));
+      }
+    } catch (err: any) {
+      showToast('❌ Erreur réseau : ' + err.message);
+    } finally {
+      setIsSaving(false);
+    }
+  };
+
+  if (isLoading || !config) {
+    return (
+      <div className="flex flex-col items-center justify-center p-16 space-y-4">
+        <RefreshCw className="w-8 h-8 text-red-500 animate-spin" />
+        <p className="text-zinc-400 text-sm">Connexion à la passerelle de pilotage mobile...</p>
+      </div>
+    );
+  }
+
+  return (
+    <div className="space-y-6">
+      {/* Top Banner Header */}
+      <div className="bg-[#12141d] border border-zinc-800/80 rounded-2xl p-6 relative overflow-hidden">
+        <div className="absolute top-0 right-0 w-80 h-80 bg-red-600/10 rounded-full blur-3xl pointer-events-none -mr-20 -mt-20" />
+        
+        <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 relative z-10">
+          <div>
+            <div className="flex items-center gap-2 mb-1">
+              <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold tracking-wide uppercase bg-red-500/20 text-red-400 border border-red-500/30 flex items-center gap-1.5">
+                <Radio className="w-3 h-3 text-red-400 animate-pulse" />
+                CONTRÔLE MOBILE À DISTANCE
+              </span>
+              {config.maintenanceMode && (
+                <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-amber-500/20 text-amber-300 border border-amber-500/30">
+                  ⚠️ MODE MAINTENANCE ACTIF
+                </span>
+              )}
+            </div>
+            <h1 className="font-bebas text-3xl sm:text-4xl text-white tracking-wider">
+              PILOTAGE STREAMFLIX MOBILE & TÉLÉMÉTRIE
+            </h1>
+            <p className="text-xs text-zinc-400 max-w-2xl mt-1">
+              Pilotez en direct l'application mobile de vos utilisateurs : activez la maintenance, imposez des mises à jour APK, diffusez des annonces pop-up, gérez les abonnements VIP et observez les visiteurs en direct.
+            </p>
+          </div>
+
+          <div className="flex items-center gap-3">
+            <button
+              onClick={fetchData}
+              className="px-3.5 py-2.5 rounded-xl bg-zinc-900 border border-zinc-800 text-zinc-300 hover:text-white hover:border-zinc-700 text-xs font-semibold flex items-center gap-2 transition-all"
+              title="Rafraîchir les statistiques en temps réel"
+            >
+              <RefreshCw className="w-3.5 h-3.5" />
+              <span>Actualiser</span>
+            </button>
+            <button
+              onClick={handleSaveConfig}
+              disabled={isSaving}
+              className="px-5 py-2.5 rounded-xl bg-red-600 hover:bg-red-500 text-white font-bold text-xs flex items-center gap-2 shadow-lg shadow-red-600/30 transition-all cursor-pointer disabled:opacity-50"
+            >
+              <Save className="w-4 h-4" />
+              <span>{isSaving ? 'Enregistrement...' : 'Sauvegarder & Diffuser'}</span>
+            </button>
+          </div>
+        </div>
+
+        {/* Live Counters Strip */}
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 mt-6 pt-6 border-t border-zinc-800/80">
+          <div className="bg-black/40 border border-zinc-800/80 rounded-xl p-3.5">
+            <div className="flex items-center justify-between text-zinc-400 text-xs mb-1">
+              <span>Visiteurs en Ligne</span>
+              <span className="w-2 h-2 rounded-full bg-emerald-500 animate-ping" />
+            </div>
+            <div className="font-bebas text-2xl text-emerald-400">
+              {stats?.activeVisitorsCount ?? 0}
+            </div>
+            <span className="text-[10px] text-zinc-500">Actifs dans les 90 dernières secondes</span>
+          </div>
+
+          <div className="bg-black/40 border border-zinc-800/80 rounded-xl p-3.5">
+            <div className="flex items-center justify-between text-zinc-400 text-xs mb-1">
+              <span>Vues Vidéo Totales</span>
+              <Eye className="w-3.5 h-3.5 text-red-400" />
+            </div>
+            <div className="font-bebas text-2xl text-white">
+              {stats?.totalViews ?? 0}
+            </div>
+            <span className="text-[10px] text-zinc-500">Lectures depuis le mobile</span>
+          </div>
+
+          <div className="bg-black/40 border border-zinc-800/80 rounded-xl p-3.5">
+            <div className="flex items-center justify-between text-zinc-400 text-xs mb-1">
+              <span>Version App Publiée</span>
+              <Smartphone className="w-3.5 h-3.5 text-sky-400" />
+            </div>
+            <div className="font-bebas text-2xl text-sky-400">
+              v{config.latestAppVersion}
+            </div>
+            <span className="text-[10px] text-zinc-500">Min. requise : v{config.minAppVersion}</span>
+          </div>
+
+          <div className="bg-black/40 border border-zinc-800/80 rounded-xl p-3.5">
+            <div className="flex items-center justify-between text-zinc-400 text-xs mb-1">
+              <span>Statut Système</span>
+              {config.maintenanceMode ? (
+                <ShieldAlert className="w-3.5 h-3.5 text-amber-400" />
+              ) : (
+                <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" />
+              )}
+            </div>
+            <div className={`font-bebas text-2xl ${config.maintenanceMode ? 'text-amber-400' : 'text-emerald-400'}`}>
+              {config.maintenanceMode ? 'EN MAINTENANCE' : 'EN LIGNE (24/7)'}
+            </div>
+            <span className="text-[10px] text-zinc-500">Application mobile active</span>
+          </div>
+        </div>
+      </div>
+
+      {/* Universal Mobile Player Callout Banner */}
+      <div className="bg-gradient-to-r from-red-950/40 via-zinc-900 to-black border border-red-500/30 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div className="flex items-center gap-3">
+          <div className="w-10 h-10 rounded-xl bg-red-600/20 border border-red-500/40 flex items-center justify-center text-red-400 shrink-0">
+            <Play className="w-5 h-5 fill-current" />
+          </div>
+          <div>
+            <h4 className="font-bebas text-lg text-white tracking-wide">
+              NOUVEAU : LECTEUR MOBILE UNIVERSEL (REMPLACE LE LECTEUR NATIF BUGGÉ)
+            </h4>
+            <p className="text-xs text-zinc-400">
+              Diffusez directement notre lecteur sur votre application mobile : décodage Vidzy VF automatique, blocage des pubs, sauter l'intro (+85s) et compatibilité 100%.
+            </p>
+          </div>
+        </div>
+
+        {onNavigateToPlayerStudio && (
+          <button
+            type="button"
+            onClick={onNavigateToPlayerStudio}
+            className="px-4 py-2.5 rounded-xl bg-red-600 hover:bg-red-500 text-white font-bebas text-sm tracking-wider flex items-center gap-2 shadow-lg shadow-red-600/20 shrink-0 transition-all cursor-pointer"
+          >
+            <Sparkles className="w-4 h-4 text-amber-300" />
+            <span>Intégrer le Lecteur Mobile</span>
+          </button>
+        )}
+      </div>
+
+      {/* Tabs Selector */}
+      <div className="flex items-center gap-2 border-b border-zinc-800 pb-3 overflow-x-auto">
+        <button
+          onClick={() => setActiveTab('overview')}
+          className={`px-4 py-2 rounded-xl text-xs font-bold transition-all flex items-center gap-2 whitespace-nowrap ${
+            activeTab === 'overview'
+              ? 'bg-zinc-800 text-white border border-zinc-700'
+              : 'text-zinc-400 hover:text-white hover:bg-zinc-900'
+          }`}
+        >
+          <TrendingUp className="w-3.5 h-3.5 text-red-400" />
+          <span>Statistiques & Vues en Direct</span>
+        </button>
+
+        <button
+          onClick={() => setActiveTab('maintenance')}
+          className={`px-4 py-2 rounded-xl text-xs font-bold transition-all flex items-center gap-2 whitespace-nowrap ${
+            activeTab === 'maintenance'
+              ? 'bg-zinc-800 text-white border border-zinc-700'
+              : 'text-zinc-400 hover:text-white hover:bg-zinc-900'
+          }`}
+        >
+          <ShieldAlert className="w-3.5 h-3.5 text-amber-400" />
+          <span>Mode Maintenance</span>
+        </button>
+
+        <button
+          onClick={() => setActiveTab('updates')}
+          className={`px-4 py-2 rounded-xl text-xs font-bold transition-all flex items-center gap-2 whitespace-nowrap ${
+            activeTab === 'updates'
+              ? 'bg-zinc-800 text-white border border-zinc-700'
+              : 'text-zinc-400 hover:text-white hover:bg-zinc-900'
+          }`}
+        >
+          <Download className="w-3.5 h-3.5 text-sky-400" />
+          <span>Mises à Jour & APK</span>
+        </button>
+
+        <button
+          onClick={() => setActiveTab('announcements')}
+          className={`px-4 py-2 rounded-xl text-xs font-bold transition-all flex items-center gap-2 whitespace-nowrap ${
+            activeTab === 'announcements'
+              ? 'bg-zinc-800 text-white border border-zinc-700'
+              : 'text-zinc-400 hover:text-white hover:bg-zinc-900'
+          }`}
+        >
+          <Bell className="w-3.5 h-3.5 text-emerald-400" />
+          <span>Annonce & Pop-up Mobile</span>
+        </button>
+
+        <button
+          onClick={() => setActiveTab('vip')}
+          className={`px-4 py-2 rounded-xl text-xs font-bold transition-all flex items-center gap-2 whitespace-nowrap ${
+            activeTab === 'vip'
+              ? 'bg-zinc-800 text-white border border-zinc-700'
+              : 'text-zinc-400 hover:text-white hover:bg-zinc-900'
+          }`}
+        >
+          <Crown className="w-3.5 h-3.5 text-yellow-400" />
+          <span>Pass VIP & Abonnements</span>
+        </button>
+      </div>
+
+      {/* TAB 1: OVERVIEW & REAL-TIME ANALYTICS */}
+      {activeTab === 'overview' && (
+        <div className="space-y-6">
+          <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+            {/* Top 10 Most Viewed Media */}
+            <div className="lg:col-span-2 bg-[#12141d] border border-zinc-800/80 rounded-2xl p-5">
+              <div className="flex items-center justify-between mb-4">
+                <h3 className="font-bebas text-xl text-white tracking-wide flex items-center gap-2">
+                  <Film className="w-4 h-4 text-red-500" />
+                  TOP FILMS & SÉRIES LES PLUS VISIONNÉS SUR MOBILE
+                </h3>
+                <span className="text-[11px] text-zinc-500">Temps réel</span>
+              </div>
+
+              {(!stats?.topMedia || stats.topMedia.length === 0) ? (
+                <div className="text-center py-10 text-zinc-500 text-xs">
+                  Aucune vue enregistrée pour le moment. Lancez une vidéo sur l'application mobile pour observer les compteurs grimper !
+                </div>
+              ) : (
+                <div className="space-y-2.5">
+                  {stats.topMedia.map((m, idx) => (
+                    <div
+                      key={m.id}
+                      className="flex items-center justify-between p-3 rounded-xl bg-black/40 border border-zinc-800/60 hover:border-zinc-700 transition-colors"
+                    >
+                      <div className="flex items-center gap-3">
+                        <span className={`w-6 h-6 rounded-lg flex items-center justify-center font-bebas text-xs font-bold ${
+                          idx === 0 ? 'bg-amber-500 text-black' : idx === 1 ? 'bg-zinc-300 text-black' : idx === 2 ? 'bg-amber-700 text-white' : 'bg-zinc-800 text-zinc-400'
+                        }`}>
+                          {idx + 1}
+                        </span>
+                        <div>
+                          <p className="text-xs font-bold text-white line-clamp-1">{m.title}</p>
+                          <p className="text-[10px] text-zinc-500 flex items-center gap-1">
+                            <Clock className="w-2.5 h-2.5" />
+                            Dernière vue : {new Date(m.lastViewed).toLocaleTimeString()}
+                          </p>
+                        </div>
+                      </div>
+
+                      <div className="flex items-center gap-2">
+                        <span className="px-2.5 py-1 rounded-full text-xs font-bold bg-red-500/10 text-red-400 border border-red-500/20">
+                          {m.views} {m.views > 1 ? 'vues' : 'vue'}
+                        </span>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            {/* Devices & Active Screen breakdown */}
+            <div className="bg-[#12141d] border border-zinc-800/80 rounded-2xl p-5 space-y-4">
+              <h3 className="font-bebas text-xl text-white tracking-wide flex items-center gap-2">
+                <Smartphone className="w-4 h-4 text-sky-400" />
+                APPAREILS MOBILES CONNECTÉS
+              </h3>
+
+              <div className="space-y-3">
+                <div className="p-3.5 rounded-xl bg-black/40 border border-zinc-800/80 flex items-center justify-between">
+                  <div className="flex items-center gap-2.5 text-xs text-white">
+                    <span className="w-2.5 h-2.5 rounded-full bg-emerald-500" />
+                    <span>Android (Smartphones & TV)</span>
+                  </div>
+                  <span className="font-mono text-xs font-bold text-emerald-400">
+                    {stats?.deviceStats?.android ?? 0} lectures
+                  </span>
+                </div>
+
+                <div className="p-3.5 rounded-xl bg-black/40 border border-zinc-800/80 flex items-center justify-between">
+                  <div className="flex items-center gap-2.5 text-xs text-white">
+                    <span className="w-2.5 h-2.5 rounded-full bg-sky-500" />
+                    <span>iOS & iPadOS</span>
+                  </div>
+                  <span className="font-mono text-xs font-bold text-sky-400">
+                    {stats?.deviceStats?.ios ?? 0} lectures
+                  </span>
+                </div>
+
+                <div className="p-3.5 rounded-xl bg-black/40 border border-zinc-800/80 flex items-center justify-between">
+                  <div className="flex items-center gap-2.5 text-xs text-white">
+                    <span className="w-2.5 h-2.5 rounded-full bg-purple-500" />
+                    <span>Navigateur Mobile Web</span>
+                  </div>
+                  <span className="font-mono text-xs font-bold text-purple-400">
+                    {stats?.deviceStats?.web ?? 0} lectures
+                  </span>
+                </div>
+              </div>
+
+              {/* Active visitors list */}
+              <div className="pt-3 border-t border-zinc-800">
+                <p className="text-[11px] font-bold text-zinc-400 uppercase tracking-wider mb-2">
+                  Sessions Utilisateurs en Direct ({stats?.activeVisitorsCount ?? 0})
+                </p>
+                <div className="max-h-40 overflow-y-auto space-y-1.5 pr-1">
+                  {(!stats?.activeVisitorsList || stats.activeVisitorsList.length === 0) ? (
+                    <p className="text-[11px] text-zinc-600 italic">En attente de connexion d'un smartphone...</p>
+                  ) : (
+                    stats.activeVisitorsList.map((v, i) => (
+                      <div key={i} className="flex items-center justify-between text-[11px] p-2 rounded-lg bg-zinc-900/60 border border-zinc-800/50">
+                        <span className="font-mono text-zinc-300 truncate max-w-[110px]">{v.deviceId}</span>
+                        <span className="text-zinc-500">v{v.appVersion}</span>
+                        <span className="px-1.5 py-0.5 rounded text-[9px] bg-emerald-500/10 text-emerald-400 font-semibold">
+                          {v.screen}
+                        </span>
+                      </div>
+                    ))
+                  )}
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* TAB 2: MAINTENANCE MODE */}
+      {activeTab === 'maintenance' && (
+        <div className="bg-[#12141d] border border-zinc-800/80 rounded-2xl p-6 space-y-6 max-w-3xl">
+          <div>
+            <h3 className="font-bebas text-2xl text-white tracking-wide flex items-center gap-2">
+              <ShieldAlert className="w-5 h-5 text-amber-400" />
+              GESTION DU MODE MAINTENANCE
+            </h3>
+            <p className="text-xs text-zinc-400 mt-1">
+              Activez ce mode pour suspendre temporairement l'accès à l'application mobile (lors d'une maintenance de serveurs ou d'un ajout massif de films). Les utilisateurs verront un écran de maintenance poli et ne pourront pas faire planter l'application.
+            </p>
+          </div>
+
+          <div className="p-4 rounded-xl bg-black/50 border border-zinc-800 space-y-4">
+            <div className="flex items-center justify-between">
+              <div>
+                <span className="text-xs font-bold text-white block">Activer le Mode Maintenance</span>
+                <span className="text-[11px] text-zinc-400">Bloque immédiatement l'application mobile avec un écran d'attente.</span>
+              </div>
+              <label className="relative inline-flex items-center cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={config.maintenanceMode}
+                  onChange={(e) => setConfig({ ...config, maintenanceMode: e.target.checked })}
+                  className="sr-only peer"
+                />
+                <div className="w-11 h-6 bg-zinc-800 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-zinc-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-amber-500" />
+              </label>
+            </div>
+
+            <div className="space-y-2 pt-3 border-t border-zinc-800/80">
+              <label className="block text-xs font-bold text-zinc-300">Message affiché aux utilisateurs sur mobile :</label>
+              <textarea
+                value={config.maintenanceMessage}
+                onChange={(e) => setConfig({ ...config, maintenanceMessage: e.target.value })}
+                rows={3}
+                className="w-full bg-black/60 border border-zinc-800 rounded-xl p-3 text-white text-xs focus:outline-none focus:border-amber-500 font-sans"
+              />
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* TAB 3: APP UPDATES & APK DOWNLOAD */}
+      {activeTab === 'updates' && (
+        <div className="bg-[#12141d] border border-zinc-800/80 rounded-2xl p-6 space-y-6 max-w-3xl">
+          <div>
+            <h3 className="font-bebas text-2xl text-white tracking-wide flex items-center gap-2">
+              <Download className="w-5 h-5 text-sky-400" />
+              GESTION DES MISES À JOUR & LIENS APK
+            </h3>
+            <p className="text-xs text-zinc-400 mt-1">
+              Contrôlez les versions de l'application. Si vous sortez une nouvelle version avec des correctifs, l'application mobile affichera automatiquement une fenêtre invitant l'utilisateur à installer la mise à jour.
+            </p>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div className="space-y-2">
+              <label className="block text-xs font-bold text-zinc-300">Dernière version disponible (ex: 1.1.0) :</label>
+              <input
+                type="text"
+                value={config.latestAppVersion}
+                onChange={(e) => setConfig({ ...config, latestAppVersion: e.target.value })}
+                className="w-full bg-black/60 border border-zinc-800 rounded-xl p-3 text-white text-xs font-mono focus:outline-none focus:border-sky-500"
+              />
+            </div>
+
+            <div className="space-y-2">
+              <label className="block text-xs font-bold text-zinc-300">Version minimale requise :</label>
+              <input
+                type="text"
+                value={config.minAppVersion}
+                onChange={(e) => setConfig({ ...config, minAppVersion: e.target.value })}
+                className="w-full bg-black/60 border border-zinc-800 rounded-xl p-3 text-white text-xs font-mono focus:outline-none focus:border-sky-500"
+              />
+            </div>
+          </div>
+
+          <div className="p-4 rounded-xl bg-black/50 border border-zinc-800 space-y-4">
+            <div className="flex items-center justify-between">
+              <div>
+                <span className="text-xs font-bold text-white block">Forcer la mise à jour (Obligatoire)</span>
+                <span className="text-[11px] text-zinc-400">Si activé, l'utilisateur ne pourra pas continuer sans avoir téléchargé la nouvelle version.</span>
+              </div>
+              <label className="relative inline-flex items-center cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={config.forceUpdate}
+                  onChange={(e) => setConfig({ ...config, forceUpdate: e.target.checked })}
+                  className="sr-only peer"
+                />
+                <div className="w-11 h-6 bg-zinc-800 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-zinc-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-sky-500" />
+              </label>
+            </div>
+
+            <div className="space-y-2 pt-3 border-t border-zinc-800/80">
+              <label className="block text-xs font-bold text-zinc-300">Lien de téléchargement du nouvel APK (ou Play Store) :</label>
+              <input
+                type="url"
+                value={config.updateUrl}
+                onChange={(e) => setConfig({ ...config, updateUrl: e.target.value })}
+                className="w-full bg-black/60 border border-zinc-800 rounded-xl p-3 text-white text-xs font-mono focus:outline-none focus:border-sky-500"
+                placeholder="https://..."
+              />
+            </div>
+
+            <div className="space-y-2">
+              <label className="block text-xs font-bold text-zinc-300">Nouveautés de la mise à jour (Changelog) :</label>
+              <textarea
+                value={config.updateChangelog}
+                onChange={(e) => setConfig({ ...config, updateChangelog: e.target.value })}
+                rows={3}
+                className="w-full bg-black/60 border border-zinc-800 rounded-xl p-3 text-white text-xs focus:outline-none focus:border-sky-500"
+              />
+            </div>
+          </div>
+
+          {/* OTA LIVE UPDATE CARD (SANS RECOMPILER L'APK) */}
+          <div className="p-5 rounded-2xl bg-gradient-to-br from-emerald-950/40 via-[#12141d] to-sky-950/30 border border-emerald-500/30 space-y-4">
+            <div>
+              <h4 className="text-sm font-black text-emerald-300 flex items-center gap-2">
+                <Sparkles className="w-4 h-4" />
+                MISE À JOUR INSTANTANÉE EN ARRIÈRE-PLAN (OTA) — SANS RECOMPILER L'APK
+              </h4>
+              <p className="text-xs text-zinc-300 mt-1">
+                Compile le front-end mobile et pousse la mise à jour vers tous les téléphones. L'utilisateur clique simplement sur « Mettre à jour » dans Koda sans télécharger d'APK.
+              </p>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="block text-xs font-bold text-zinc-300 mb-1">Numéro de version OTA :</label>
+                <input
+                  type="text"
+                  value={otaVersion}
+                  onChange={(e) => setOtaVersion(e.target.value)}
+                  className="w-full bg-black/60 border border-zinc-700 rounded-xl p-2.5 text-white text-xs font-mono"
+                  placeholder="1.0.1"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-bold text-zinc-300 mb-1">Description pour l'utilisateur :</label>
+                <input
+                  type="text"
+                  value={otaNotes}
+                  onChange={(e) => setOtaNotes(e.target.value)}
+                  className="w-full bg-black/60 border border-zinc-700 rounded-xl p-2.5 text-white text-xs"
+                />
+              </div>
+            </div>
+
+            <button
+              onClick={handlePublishOta}
+              disabled={isPublishingOta}
+              className="px-5 py-2.5 rounded-xl bg-gradient-to-r from-emerald-500 to-teal-500 hover:brightness-110 text-black font-black text-xs flex items-center gap-2 cursor-pointer disabled:opacity-50"
+            >
+              <RefreshCw className={`w-4 h-4 ${isPublishingOta ? 'animate-spin' : ''}`} />
+              <span>{isPublishingOta ? 'Compilation & envoi OTA en cours...' : 'Publier la mise à jour OTA vers les téléphones'}</span>
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* TAB 4: ANNOUNCEMENTS & POPUP BANNER */}
+      {activeTab === 'announcements' && (
+        <div className="bg-[#12141d] border border-zinc-800/80 rounded-2xl p-6 space-y-6 max-w-3xl">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div>
+              <h3 className="font-bebas text-2xl text-white tracking-wide flex items-center gap-2">
+                <Bell className="w-5 h-5 text-emerald-400" />
+                ANNONCE EN POP-UP OU BANDEAU SUR SMARTPHONE
+              </h3>
+              <p className="text-xs text-zinc-400 mt-1">
+                Diffusez instantanément un message à tous les utilisateurs lorsqu'ils ouvrent l'application mobile (information sur de nouveaux films, nouveau canal Telegram, événement spécial).
+              </p>
+            </div>
+            {onNavigateToPushStudio && (
+              <button
+                type="button"
+                onClick={onNavigateToPushStudio}
+                className="px-4 py-2 rounded-xl bg-gradient-to-r from-red-600 to-rose-600 hover:from-red-500 hover:to-rose-500 text-white font-bebas text-sm tracking-wider shadow-lg shadow-red-600/30 flex items-center gap-2 shrink-0 transition-all cursor-pointer"
+              >
+                <Sparkles className="w-4 h-4 text-amber-300" />
+                <span>Ouvrir Studio Push & In-App Complet</span>
+              </button>
+            )}
+          </div>
+
+          <div className="p-4 rounded-xl bg-black/50 border border-zinc-800 space-y-4">
+            <div className="flex items-center justify-between">
+              <div>
+                <span className="text-xs font-bold text-white block">Activer la diffusion de l'annonce</span>
+                <span className="text-[11px] text-zinc-400">Affiche une pop-up élégante à l'ouverture de l'application mobile.</span>
+              </div>
+              <label className="relative inline-flex items-center cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={config.announcement.enabled}
+                  onChange={(e) => setConfig({
+                    ...config,
+                    announcement: { ...config.announcement, enabled: e.target.checked }
+                  })}
+                  className="sr-only peer"
+                />
+                <div className="w-11 h-6 bg-zinc-800 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-zinc-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-emerald-500" />
+              </label>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-3 border-t border-zinc-800/80">
+              <div className="space-y-1.5">
+                <label className="block text-xs font-bold text-zinc-300">Titre de l'annonce :</label>
+                <input
+                  type="text"
+                  value={config.announcement.title}
+                  onChange={(e) => setConfig({
+                    ...config,
+                    announcement: { ...config.announcement, title: e.target.value }
+                  })}
+                  className="w-full bg-black/60 border border-zinc-800 rounded-xl p-3 text-white text-xs focus:outline-none focus:border-emerald-500"
+                />
+              </div>
+
+              <div className="space-y-1.5">
+                <label className="block text-xs font-bold text-zinc-300">Type de message :</label>
+                <select
+                  value={config.announcement.type}
+                  onChange={(e) => setConfig({
+                    ...config,
+                    announcement: { ...config.announcement, type: e.target.value as any }
+                  })}
+                  className="w-full bg-black/60 border border-zinc-800 rounded-xl p-3 text-white text-xs focus:outline-none focus:border-emerald-500"
+                >
+                  <option value="promo">🎉 Promotion / Nouveauté</option>
+                  <option value="info">ℹ️ Information Générale</option>
+                  <option value="warning">⚠️ Avertissement Serveur</option>
+                </select>
+              </div>
+            </div>
+
+            <div className="space-y-1.5">
+              <label className="block text-xs font-bold text-zinc-300">Contenu du message :</label>
+              <textarea
+                value={config.announcement.message}
+                onChange={(e) => setConfig({
+                  ...config,
+                  announcement: { ...config.announcement, message: e.target.value }
+                })}
+                rows={3}
+                className="w-full bg-black/60 border border-zinc-800 rounded-xl p-3 text-white text-xs focus:outline-none focus:border-emerald-500"
+              />
+            </div>
+
+            <div className="space-y-1.5">
+              <label className="block text-xs font-bold text-zinc-300">Lien du bouton d'action (optionnel, ex: Telegram ou site web) :</label>
+              <input
+                type="url"
+                value={config.announcement.actionUrl}
+                onChange={(e) => setConfig({
+                  ...config,
+                  announcement: { ...config.announcement, actionUrl: e.target.value }
+                })}
+                placeholder="https://t.me/..."
+                className="w-full bg-black/60 border border-zinc-800 rounded-xl p-3 text-white text-xs font-mono focus:outline-none focus:border-emerald-500"
+              />
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* TAB 5: VIP SUBSCRIPTIONS & MONETIZATION */}
+      {activeTab === 'vip' && (
+        <div className="bg-[#12141d] border border-zinc-800/80 rounded-2xl p-6 space-y-6 max-w-3xl">
+          <div>
+            <h3 className="font-bebas text-2xl text-white tracking-wide flex items-center gap-2">
+              <Crown className="w-5 h-5 text-yellow-400" />
+              GESTION DES ABONNEMENTS VIP & MONÉTISATION
+            </h3>
+            <p className="text-xs text-zinc-400 mt-1">
+              Activez les offres d'abonnements pour débloquer les serveurs Ultra HD 4K, supprimer les publicités et générer des revenus récurrents.
+            </p>
+          </div>
+
+          <div className="p-4 rounded-xl bg-black/50 border border-zinc-800 space-y-4">
+            <div className="flex items-center justify-between">
+              <div>
+                <span className="text-xs font-bold text-white block">Activer le module Abonnements VIP</span>
+                <span className="text-[11px] text-zinc-400">Affiche l'onglet VIP et les offres d'abonnement sur l'application mobile.</span>
+              </div>
+              <label className="relative inline-flex items-center cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={config.subscriptionConfig.enabled}
+                  onChange={(e) => setConfig({
+                    ...config,
+                    subscriptionConfig: { ...config.subscriptionConfig, enabled: e.target.checked }
+                  })}
+                  className="sr-only peer"
+                />
+                <div className="w-11 h-6 bg-zinc-800 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-zinc-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-yellow-500" />
+              </label>
+            </div>
+
+            <div className="flex items-center justify-between pt-3 border-t border-zinc-800/80">
+              <div>
+                <span className="text-xs font-bold text-white block">Réserver la 4K Ultra HD aux membres VIP</span>
+                <span className="text-[11px] text-zinc-400">Les utilisateurs gratuits regardent en 720p/1080p standard.</span>
+              </div>
+              <label className="relative inline-flex items-center cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={config.subscriptionConfig.requireVipFor4K}
+                  onChange={(e) => setConfig({
+                    ...config,
+                    subscriptionConfig: { ...config.subscriptionConfig, requireVipFor4K: e.target.checked }
+                  })}
+                  className="sr-only peer"
+                />
+                <div className="w-11 h-6 bg-zinc-800 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-zinc-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-yellow-500" />
+              </label>
+            </div>
+          </div>
+
+          {/* Subscription Plans Preview */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            {config.subscriptionConfig.plans.map((plan, pIdx) => (
+              <div
+                key={plan.id}
+                className={`p-5 rounded-2xl border ${
+                  plan.id === 'vip' ? 'bg-gradient-to-b from-yellow-950/20 to-black border-yellow-500/40' : 'bg-black/40 border-zinc-800'
+                } space-y-3`}
+              >
+                <div className="flex items-center justify-between">
+                  <span className="font-bebas text-lg text-white">{plan.name}</span>
+                  <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-yellow-400/20 text-yellow-300">
+                    {plan.badge}
+                  </span>
+                </div>
+
+                <div className="font-mono text-2xl font-bold text-white">
+                  {plan.price}
+                </div>
+
+                <ul className="space-y-1.5 text-[11px] text-zinc-400">
+                  {plan.features.map((f, fIdx) => (
+                    <li key={fIdx} className="flex items-center gap-2">
+                      <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                      <span>{f}</span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};

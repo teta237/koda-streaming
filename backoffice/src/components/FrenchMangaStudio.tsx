@@ -1,0 +1,1163 @@
+import React, { useState, useEffect, useMemo, useCallback } from 'react';
+import {
+  Search,
+  Sparkles,
+  Play,
+  Layers,
+  Check,
+  CheckCircle2,
+  Tv,
+  Film,
+  Zap,
+  RefreshCw,
+  AlertCircle,
+  ExternalLink,
+  ChevronRight,
+  ShieldCheck,
+  Star,
+  DownloadCloud,
+  Eye,
+  SlidersHorizontal,
+  Flame,
+  Globe2,
+  Database,
+  Radio,
+  Link as LinkIcon,
+  Plus,
+  Compass,
+  ArrowRight,
+  X,
+  Volume2,
+  Languages,
+  CheckSquare,
+  Square,
+  Tag,
+  Hash,
+  Filter
+} from 'lucide-react';
+import { MediaItem, Season, Episode, ServerSource } from '../types/streaming';
+import { findOfficialCover } from '../utils/realCovers';
+
+interface FrenchMangaStudioProps {
+  currentCatalog: MediaItem[];
+  onImportItems: (items: MediaItem[]) => void;
+  onTestPlayer?: (item: MediaItem) => void;
+  showToast: (msg: string, type?: 'success' | 'error' | 'info') => void;
+}
+
+interface FrenchMangaItem {
+  id: string;
+  newsId: string;
+  title: string;
+  rawTitle: string;
+  year: number;
+  poster: string;
+  url: string;
+  version?: string;
+  eps?: string;
+  sourceSite: string;
+  alreadyImported?: boolean;
+  existingCatalogTitle?: string;
+  existingCatalogId?: string;
+}
+
+const ANIME_KEYWORD_PRESETS = [
+  'Solo Leveling',
+  'Demon Slayer',
+  'One Piece',
+  'Jujutsu Kaisen',
+  'Naruto',
+  'Chainsaw Man',
+  'Black Clover',
+  'Bleach',
+  'DanDaDan',
+  'My Hero Academia',
+  'Hunter x Hunter',
+  'Attack on Titan',
+  'Spy x Family',
+  'Frieren',
+  'Dragon Ball',
+  'Wind Breaker',
+  'Kaiju No. 8',
+  'Blue Lock',
+  'Mashle',
+  'Tokyo Revengers'
+];
+
+const CATEGORY_TABS = [
+  { id: 'popular', label: '🔥 Tendances & Populaires', path: '' },
+  { id: 'shonen', label: '⛩️ Shōnen', path: '/xfsearch/tagz/shounen/' },
+  { id: 'seinen', label: '⚔️ Seinen', path: '/xfsearch/tagz/seinen/' },
+  { id: 'isekai', label: '🌀 Isekai & Fantasy', path: '/xfsearch/tagz/isekai/' },
+  { id: 'action', label: '💥 Action & Aventure', path: '/xfsearch/manga_genre/Action+%26+Adventure/' },
+  { id: 'magic', label: '✨ Magie & Super-pouvoirs', path: '/xfsearch/tagz/magic/' },
+  { id: 'romance', label: '💖 Romance & Sentiment', path: '/xfsearch/tagz/romance/' },
+  { id: 'comedie', label: '😂 Comédie & Humour', path: '/xfsearch/manga_genre/Com%C3%A9die/' },
+  { id: 'drame', label: '🎭 Drame & Mystère', path: '/xfsearch/manga_genre/Drame/' },
+  { id: 'vf', label: '🎙️ Version VF', path: '/mangas-vf/' },
+  { id: 'vostfr', label: '🇯🇵 Version VOSTFR', path: '/mangas-vostfr/' },
+  { id: 'films', label: '🎬 Films d\'Animation', path: '/xfsearch/serie-statut/Film/' },
+  { id: 'encours', label: '⏳ En cours de diffusion', path: '/xfsearch/serie-statut/En+cours/' },
+  { id: 'termine', label: '🏁 Séries Terminées', path: '/xfsearch/serie-statut/Termin%C3%A9/' }
+];
+
+const DEFAULT_POPULAR_ANIMES: FrenchMangaItem[] = [
+  { newsId: '1498408', id: 'fm-1498408', title: 'Solo Leveling - Saison 2 : Arise from the Shadow', rawTitle: 'Solo Leveling - Saison 2', year: 2025, version: 'VF+VOSTFR', eps: '13 / 13', poster: 'https://image.tmdb.org/t/p/w500/451lpwzbSKClDUHmKxOcBboBf7E.jpg', url: 'https://w16.french-manga.net/1498408-solo-leveling-saison-2-2025.html', sourceSite: 'w16.french-manga.net' },
+  { newsId: '1498157', id: 'fm-1498157', title: 'Solo Leveling - Saison 1', rawTitle: 'Solo Leveling', year: 2024, version: 'VF+VOSTFR', eps: '12 / 12', poster: 'https://image.tmdb.org/t/p/w500/451lpwzbSKClDUHmKxOcBboBf7E.jpg', url: 'https://w16.french-manga.net/1498157-solo-leveling-saison-1-2024.html', sourceSite: 'w16.french-manga.net' },
+  { newsId: '1498583', id: 'fm-1498583', title: 'Demon Slayer : La Forteresse Infinie', rawTitle: 'Demon Slayer : Kimetsu no Yaiba La Forteresse Infinie', year: 2025, version: 'VF+VOSTFR', eps: 'Film HD', poster: 'https://image.tmdb.org/t/p/w1280/sUsVimPdA1l162FvdBIlmKBlWHx.jpg', url: 'https://w16.french-manga.net/1498583-demon-slayer-kimetsu-no-yaiba-la-forteresse-infinie-saison-1-2025.html', sourceSite: 'w16.french-manga.net' },
+  { newsId: '1498266', id: 'fm-1498266', title: 'Demon Slayer - Saison 5 : Entraînement des Piliers', rawTitle: 'Demon Slayer - Saison 5', year: 2024, version: 'VF+VOSTFR', eps: '8 / 8', poster: 'https://image.tmdb.org/t/p/w500/pBw3fbxBwtM6GPwgGqdkpbkzhNS.jpg', url: 'https://w16.french-manga.net/1498266-demon-slayer-kimetsu-no-yaiba-saison-5-2024.html', sourceSite: 'w16.french-manga.net' },
+  { newsId: '1498700', id: 'fm-1498700', title: 'One Piece - Saison 23 : ELBAPH Arc', rawTitle: 'One Piece - Saison 23', year: 2026, version: 'VOSTFR', eps: '26 / ?', poster: 'https://image.tmdb.org/t/p/w500/vvX9vEC5W2mL9WQFps9ckv0hTF7.jpg', url: 'https://w16.french-manga.net/1498700-one-piece-saison-23-1999.html', sourceSite: 'w16.french-manga.net' },
+  { newsId: '1499021', id: 'fm-1499021', title: 'Black Clover - Saison 1 & 2', rawTitle: 'Black Clover', year: 2024, version: 'VF+VOSTFR', eps: '50 / 50', poster: 'https://image.tmdb.org/t/p/w500/jE090N9cISxRIL0URRFEoHe55RL.jpg', url: 'https://w16.french-manga.net/index.php?newsid=1499021', sourceSite: 'w16.french-manga.net' },
+  { newsId: '1498756', id: 'fm-1498756', title: 'Naruto Shippuden Kai (Grande Guerre)', rawTitle: 'Naruto Shippuden Kai', year: 2025, version: 'VF', eps: '32 / 32', poster: 'https://image.tmdb.org/t/p/w500/rp9wF1s6KMSP5gYcAeQUkqksX3k.jpg', url: 'https://w16.french-manga.net/1498756-naruto-shippuden-cuarta-guerra-mundial-shinobi-saison-1-2025.html', sourceSite: 'w16.french-manga.net' },
+  { newsId: '1498754', id: 'fm-1498754', title: 'Naruto THE LAST : Le Film', rawTitle: 'Naruto the Last', year: 2014, version: 'VF+VOSTFR', eps: 'Film FHD', poster: 'https://image.tmdb.org/t/p/w500/jrSF0wDJxBvraQqd7F0YxAlt1xr.jpg', url: 'https://w16.french-manga.net/1498754-naruto-the-last-le-film-saison-1-2014.html', sourceSite: 'w16.french-manga.net' },
+  { newsId: '1497914', id: 'fm-1497914', title: 'Jujutsu Kaisen - Saison 2 : Drame de Shibuya', rawTitle: 'Jujutsu Kaisen - Saison 2', year: 2023, version: 'VF+VOSTFR', eps: '23 / 23', poster: 'https://image.tmdb.org/t/p/w500/hFWP5zL2r58sYpZzD8hD6wP4F2E.jpg', url: 'https://w16.french-manga.net/1497914-jujutsu-kaisen-saison-2-2023.html', sourceSite: 'w16.french-manga.net' },
+  { newsId: '1497878', id: 'fm-1497878', title: 'One Piece Film - Red', rawTitle: 'One Piece Film Red', year: 2022, version: 'VF+VOSTFR', eps: 'Film 4K', poster: 'https://image.tmdb.org/t/p/w500/dsIpS8NnmSfAJL02IdNZFzQPKpK.jpg', url: 'https://w16.french-manga.net/1497878-one-piece-film-red-saison-1-2022.html', sourceSite: 'w16.french-manga.net' },
+  { newsId: '1498960', id: 'fm-1498960', title: 'One Piece : Heroines', rawTitle: 'One Piece Heroines', year: 2026, version: 'VOSTFR', eps: '1 / 6', poster: 'https://image.tmdb.org/t/p/w500/mrONQ5gkWIVSf3hp5n6w7qoK2oN.jpg', url: 'https://w16.french-manga.net/1498960-one-piece-heroines-saison-1-2026.html', sourceSite: 'w16.french-manga.net' },
+  { newsId: '1498300', id: 'fm-1498300', title: 'Chainsaw Man - Saison 1', rawTitle: 'Chainsaw Man', year: 2023, version: 'VF+VOSTFR', eps: '12 / 12', poster: 'https://image.tmdb.org/t/p/w500/npdB6eFz4425itRBNA9m1mt0vVb.jpg', url: 'https://w16.french-manga.net/1498300-chainsaw-man-saison-1.html', sourceSite: 'w16.french-manga.net' }
+];
+
+export const FrenchMangaStudio: React.FC<FrenchMangaStudioProps> = ({
+  currentCatalog,
+  onImportItems,
+  onTestPlayer,
+  showToast
+}) => {
+  // Modes: 'category' | 'keywords' | 'direct'
+  const [browseMode, setBrowseMode] = useState<'category' | 'keywords' | 'direct'>('category');
+
+  // Navigation & Category States
+  const [activeTab, setActiveTab] = useState<string>('popular');
+  const [currentPage, setCurrentPage] = useState<number>(1);
+  const [pagesToLoad, setPagesToLoad] = useState<number>(4);
+  const [items, setItems] = useState<FrenchMangaItem[]>(DEFAULT_POPULAR_ANIMES);
+  const [isLoading, setIsLoading] = useState<boolean>(false);
+
+  // Search State
+  const [searchQuery, setSearchQuery] = useState<string>('');
+  const [isSearching, setIsSearching] = useState<boolean>(false);
+
+  // Direct Scrape Input (URL or newsId, e.g. https://w16.french-manga.net/index.php?newsid=1499021)
+  const [directUrl, setDirectUrl] = useState<string>('https://w16.french-manga.net/index.php?newsid=1499021');
+  const [isDirectScraping, setIsDirectScraping] = useState<boolean>(false);
+
+  // Mass Selection State
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
+  const [publishImmediately, setPublishImmediately] = useState<boolean>(true);
+
+  // Batch Import Progress State
+  const [isBatchImporting, setIsBatchImporting] = useState<boolean>(false);
+  const [batchProgress, setBatchProgress] = useState<{
+    current: number;
+    total: number;
+    title: string;
+    logs: string[];
+    importedCount: number;
+    skippedCount: number;
+    isDone?: boolean;
+  } | null>(null);
+
+  // Deep Inspector Modal State
+  const [inspectModalOpen, setInspectModalOpen] = useState<boolean>(false);
+  const [inspectingItem, setInspectingItem] = useState<MediaItem | null>(null);
+  const [activeSeasonIdx, setActiveSeasonIdx] = useState<number>(0);
+  const [activeEpIdx, setActiveEpIdx] = useState<number>(0);
+  const [activeLang, setActiveLang] = useState<'VOSTFR' | 'VF'>('VF');
+  const [inspectLogs, setInspectLogs] = useState<string[]>([]);
+  const [isInspectLoading, setIsInspectLoading] = useState<boolean>(false);
+
+  // Set for duplicate checking
+  const catalogTitleSet = useMemo(() => {
+    return new Set(
+      currentCatalog.map(c =>
+        c.title.toLowerCase().replace(/[^a-z0-9]/g, '').trim()
+      )
+    );
+  }, [currentCatalog]);
+
+  const isItemInCatalog = useCallback((title: string) => {
+    const clean = title.toLowerCase().replace(/[^a-z0-9]/g, '').trim();
+    return catalogTitleSet.has(clean);
+  }, [catalogTitleSet]);
+
+  // Hide already-imported items from the search/browse list
+  const visibleItems = useMemo(() => {
+    return items.filter((it) => !it.alreadyImported && !isItemInCatalog(it.title));
+  }, [items, isItemInCatalog]);
+
+  // Fetch category items from French-Manga live engine
+  const fetchCategoryItems = useCallback(async (tabId: string, page: number, pagesOverride?: number) => {
+    const tabObj = CATEGORY_TABS.find(t => t.id === tabId);
+    if (!tabObj || !tabObj.path) {
+      setItems(DEFAULT_POPULAR_ANIMES);
+      return;
+    }
+
+    setIsLoading(true);
+    try {
+      const res = await fetch('/api/french-manga/search', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          categoryPath: tabObj.path,
+          page,
+          pagesCount: pagesOverride ?? pagesToLoad,
+          excludeImported: true
+        })
+      });
+      const data = await res.json();
+      if (data.success && Array.isArray(data.results) && data.results.length > 0) {
+        setItems(data.results);
+      } else {
+        if (page === 1) setItems(DEFAULT_POPULAR_ANIMES);
+      }
+    } catch {
+      if (page === 1) setItems(DEFAULT_POPULAR_ANIMES);
+    } finally {
+      setIsLoading(false);
+    }
+  }, [pagesToLoad]);
+
+  // Handle Tab Switch
+  const handleTabChange = (tabId: string) => {
+    setActiveTab(tabId);
+    setCurrentPage(1);
+    setSearchQuery('');
+    setSelectedIds(new Set());
+    fetchCategoryItems(tabId, 1);
+  };
+
+  // Handle Page Change
+  const handlePageChange = (newPage: number) => {
+    if (newPage < 1) return;
+    setCurrentPage(newPage);
+    setSelectedIds(new Set());
+    if (searchQuery.trim()) {
+      handleSearch(searchQuery, newPage);
+    } else {
+      fetchCategoryItems(activeTab, newPage);
+    }
+    window.scrollTo({ top: 200, behavior: 'smooth' });
+  };
+
+  // Perform search on French-Manga live engine
+  const handleSearch = async (q: string, page: number = 1) => {
+    const term = q.trim();
+    if (!term) {
+      fetchCategoryItems(activeTab, 1);
+      return;
+    }
+
+    setIsSearching(true);
+    try {
+      const res = await fetch('/api/french-manga/search', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ query: term, page, excludeImported: true })
+      });
+      const data = await res.json();
+      if (data.success && Array.isArray(data.results)) {
+        setItems(data.results);
+      }
+    } catch {
+      showToast('Erreur lors de la recherche sur French-Manga', 'error');
+    } finally {
+      setIsSearching(false);
+    }
+  };
+
+  // Direct URL Scraping (e.g. https://w16.french-manga.net/index.php?newsid=1499021)
+  const handleDirectScrape = async () => {
+    const raw = directUrl.trim();
+    if (!raw) {
+      showToast('Veuillez saisir une URL https://w16.french-manga.net/... ou un ID d\'animé', 'error');
+      return;
+    }
+
+    setIsDirectScraping(true);
+    try {
+      const res = await fetch('/api/french-manga/inspect', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ url: raw })
+      });
+      const data = await res.json();
+      if (data.success && data.mediaItem) {
+        setInspectingItem(data.mediaItem);
+        setActiveSeasonIdx(0);
+        setActiveEpIdx(0);
+        setInspectLogs(data.logs || []);
+        setInspectModalOpen(true);
+        showToast(`⛩️ "${data.mediaItem.title}" scrapé avec succès (${data.mediaItem.seasons?.[0]?.episodes?.length || 1} épisodes multi-lecteurs) !`, 'success');
+      } else {
+        showToast(data.error || 'Impossible d\'extraire cet animé', 'error');
+      }
+    } catch (err: any) {
+      showToast(`Erreur : ${err.message}`, 'error');
+    } finally {
+      setIsDirectScraping(false);
+    }
+  };
+
+  // Inspect Single Item from List
+  const handleInspectItem = async (item: FrenchMangaItem) => {
+    setIsInspectLoading(true);
+    setInspectModalOpen(true);
+    setInspectingItem(null);
+    setInspectLogs([`[Inspect] Chargement de "${item.title}" depuis https://w16.french-manga.net...`]);
+
+    try {
+      const res = await fetch('/api/french-manga/inspect', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ url: item.url, newsId: item.newsId, title: item.title })
+      });
+      const data = await res.json();
+      if (data.success && data.mediaItem) {
+        setInspectingItem(data.mediaItem);
+        setActiveSeasonIdx(0);
+        setActiveEpIdx(0);
+        setInspectLogs(data.logs || []);
+      } else {
+        showToast(data.error || 'Erreur lors de l\'inspection', 'error');
+        setInspectModalOpen(false);
+      }
+    } catch (err: any) {
+      showToast(`Erreur : ${err.message}`, 'error');
+      setInspectModalOpen(false);
+    } finally {
+      setIsInspectLoading(false);
+    }
+  };
+
+  // Single 1-Click Grab
+  const handleSingleGrab = async (item: FrenchMangaItem) => {
+    showToast(`⏳ Extraction de "${item.title}" avec tous ses épisodes et serveurs embeds...`, 'info');
+    try {
+      const res = await fetch('/api/french-manga/grab', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          url: item.url,
+          newsId: item.newsId,
+          title: item.title,
+          publishImmediately
+        })
+      });
+      const data = await res.json();
+      if (data.success && data.item) {
+        if (data.alreadyExisted) {
+          showToast(`ℹ️ "${data.item.title}" est déjà présent dans le catalogue.`, 'info');
+        } else {
+          onImportItems([data.item]);
+          showToast(`✅ "${data.item.title}" (${data.item.seasons?.[0]?.episodes?.length || 1} épisodes) importé avec succès !`, 'success');
+        }
+      } else {
+        showToast(data.error || 'Échec de l\'importation', 'error');
+      }
+    } catch (err: any) {
+      showToast(`Erreur : ${err.message}`, 'error');
+    }
+  };
+
+  // Selection Toggle
+  const handleToggleSelect = (id: string) => {
+    const next = new Set(selectedIds);
+    if (next.has(id)) next.delete(id);
+    else next.add(id);
+    setSelectedIds(next);
+  };
+
+  const handleToggleSelectAll = () => {
+    if (selectedIds.size === visibleItems.length && visibleItems.length > 0) {
+      setSelectedIds(new Set());
+    } else {
+      setSelectedIds(new Set(visibleItems.map(i => i.id)));
+    }
+  };
+
+  // Batch Mass Import
+  const handleBatchImport = async () => {
+    const targetItems = visibleItems.filter(i => selectedIds.has(i.id));
+    if (targetItems.length === 0) {
+      showToast('Veuillez sélectionner au moins un animé à importer', 'error');
+      return;
+    }
+
+    setIsBatchImporting(true);
+    setBatchProgress({
+      current: 0,
+      total: targetItems.length,
+      title: 'Initialisation du moteur d\'import de masse French-Manga...',
+      logs: [`[French-Manga] Démarrage de l'extraction par lot pour ${targetItems.length} animé(s)...`],
+      importedCount: 0,
+      skippedCount: 0,
+      isDone: false
+    });
+
+    const importedItemsAccumulator: MediaItem[] = [];
+    let importedCount = 0;
+    let skippedCount = 0;
+
+    for (let i = 0; i < targetItems.length; i++) {
+      const it = targetItems[i];
+      setBatchProgress(prev => prev ? {
+        ...prev,
+        current: i + 1,
+        title: `[${i + 1}/${targetItems.length}] Scraping de "${it.title}"...`,
+        logs: [...prev.logs, `-> Extraction de l'API des épisodes et des lecteurs pour "${it.title}"...`]
+      } : null);
+
+      try {
+        const res = await fetch('/api/french-manga/grab', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            url: it.url,
+            newsId: it.newsId,
+            title: it.title,
+            publishImmediately
+          })
+        });
+        const data = await res.json();
+        if (data.success && data.item) {
+          if (data.alreadyExisted) {
+            skippedCount++;
+            setBatchProgress(prev => prev ? {
+              ...prev,
+              skippedCount,
+              logs: [...prev.logs, `ℹ️ Déjà présent : "${it.title}" ignoré pour éviter les doublons.`]
+            } : null);
+          } else {
+            importedCount++;
+            importedItemsAccumulator.push(data.item);
+            setBatchProgress(prev => prev ? {
+              ...prev,
+              importedCount,
+              logs: [...prev.logs, `✅ Succès : "${it.title}" importé avec ${data.item.seasons?.[0]?.episodes?.length || 1} épisodes multi-lecteurs.`]
+            } : null);
+          }
+        }
+      } catch (err: any) {
+        setBatchProgress(prev => prev ? {
+          ...prev,
+          logs: [...prev.logs, `⚠️ Erreur sur "${it.title}" : ${err.message}`]
+        } : null);
+      }
+    }
+
+    if (importedItemsAccumulator.length > 0) {
+      onImportItems(importedItemsAccumulator);
+    }
+
+    setSelectedIds(new Set());
+    setBatchProgress(prev => prev ? {
+      ...prev,
+      isDone: true,
+      title: `Import de masse terminé ! (${importedCount} ajoutés, ${skippedCount} doublons évités).`
+    } : null);
+
+    showToast(`🎉 Importation de masse terminée : ${importedCount} animé(s) importé(s) !`, 'success');
+  };
+
+  return (
+    <div className="space-y-6">
+      {/* Top Banner & Source Site Architecture */}
+      <div className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-[#120a1c] via-[#1a0f28] to-[#0f172a] border border-orange-500/20 p-6 sm:p-8 shadow-2xl">
+        <div className="absolute top-0 right-0 w-96 h-96 bg-gradient-to-br from-orange-500/10 to-red-500/10 rounded-full blur-3xl -z-10" />
+        
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div className="flex items-center gap-3">
+            <div className="p-2.5 rounded-xl bg-gradient-to-r from-orange-600 to-red-600 text-white shadow-lg shadow-orange-600/30">
+              <Flame className="w-5 h-5 fill-white" />
+            </div>
+            <h1 className="text-2xl sm:text-3xl font-bebas tracking-wide text-white">
+              Studio d'importation
+            </h1>
+          </div>
+
+          <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3 shrink-0">
+            <a
+              href="https://w16.french-manga.net/"
+              target="_blank"
+              rel="noreferrer"
+              className="flex items-center justify-center gap-2 px-4 py-2.5 rounded-2xl bg-zinc-800/80 hover:bg-zinc-700 text-zinc-200 text-xs font-bold border border-zinc-700/80 transition-all cursor-pointer"
+            >
+              <ExternalLink className="w-4 h-4 text-orange-400" />
+              <span>Ouvrir French-Manga</span>
+            </a>
+
+            <button
+              onClick={() => handleTabChange('popular')}
+              className="flex items-center justify-center gap-2 px-4 py-2.5 rounded-2xl bg-gradient-to-r from-orange-600 to-red-600 hover:from-orange-500 hover:to-red-500 text-white text-xs font-bold shadow-lg shadow-orange-600/30 transition-all cursor-pointer active:scale-95"
+            >
+              <RefreshCw className="w-4 h-4" />
+              <span>Actualiser le Catalogue</span>
+            </button>
+          </div>
+        </div>
+
+        {/* Mode Selector: Par Catégories / Par Mots-Clés / Par Lien Direct */}
+        <div className="mt-6 pt-6 border-t border-zinc-800/80 flex flex-wrap items-center gap-2">
+          <button
+            onClick={() => setBrowseMode('category')}
+            className={`px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-2 transition-all cursor-pointer ${
+              browseMode === 'category'
+                ? 'bg-gradient-to-r from-orange-600 to-red-600 text-white shadow-lg shadow-orange-600/30'
+                : 'bg-zinc-900/80 text-zinc-300 hover:bg-zinc-800 hover:text-white border border-zinc-800'
+            }`}
+          >
+            <Filter className="w-3.5 h-3.5" />
+            <span>1. Par Catégories & Genres Sources</span>
+          </button>
+
+          <button
+            onClick={() => setBrowseMode('keywords')}
+            className={`px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-2 transition-all cursor-pointer ${
+              browseMode === 'keywords'
+                ? 'bg-gradient-to-r from-orange-600 to-red-600 text-white shadow-lg shadow-orange-600/30'
+                : 'bg-zinc-900/80 text-zinc-300 hover:bg-zinc-800 hover:text-white border border-zinc-800'
+            }`}
+          >
+            <Hash className="w-3.5 h-3.5 text-amber-300" />
+            <span>2. Par Mots-Clés & Titres Populaires</span>
+          </button>
+
+          <button
+            onClick={() => setBrowseMode('direct')}
+            className={`px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-2 transition-all cursor-pointer ${
+              browseMode === 'direct'
+                ? 'bg-gradient-to-r from-orange-600 to-red-600 text-white shadow-lg shadow-orange-600/30'
+                : 'bg-zinc-900/80 text-zinc-300 hover:bg-zinc-800 hover:text-white border border-zinc-800'
+            }`}
+          >
+            <LinkIcon className="w-3.5 h-3.5 text-orange-400" />
+            <span>3. Par Lien Direct / NewsID</span>
+          </button>
+        </div>
+
+        {/* Dynamic Mode Panel */}
+        {browseMode === 'direct' && (
+          <div className="mt-4 p-4 rounded-2xl bg-black/40 border border-orange-500/30 space-y-3">
+            <div className="text-xs font-bold text-orange-400 flex items-center gap-2">
+              <Zap className="w-3.5 h-3.5 fill-orange-400" />
+              <span>Saisissez un lien complet ou un ID (ex: https://w16.french-manga.net/index.php?newsid=1499021)</span>
+            </div>
+            
+            <div className="flex flex-col sm:flex-row gap-2">
+              <div className="relative flex-1">
+                <LinkIcon className="w-4 h-4 text-zinc-400 absolute left-3.5 top-3" />
+                <input
+                  type="text"
+                  value={directUrl}
+                  onChange={(e) => setDirectUrl(e.target.value)}
+                  onKeyDown={(e) => e.key === 'Enter' && handleDirectScrape()}
+                  placeholder="Ex: https://w16.french-manga.net/index.php?newsid=1499021 ou 1498408..."
+                  className="w-full pl-10 pr-4 py-2.5 rounded-2xl bg-black/60 border border-zinc-700 focus:border-orange-500 text-xs text-white placeholder-zinc-500 outline-none transition-all font-mono"
+                />
+              </div>
+              <button
+                onClick={handleDirectScrape}
+                disabled={isDirectScraping || !directUrl.trim()}
+                className="px-5 py-2.5 rounded-2xl bg-gradient-to-r from-orange-600 to-red-600 hover:from-orange-500 hover:to-red-500 text-white font-bold text-xs flex items-center justify-center gap-2 transition-all shadow-lg shadow-orange-600/20 disabled:opacity-50 cursor-pointer shrink-0"
+              >
+                {isDirectScraping ? (
+                  <>
+                    <RefreshCw className="w-4 h-4 animate-spin" />
+                    <span>Extraction en direct...</span>
+                  </>
+                ) : (
+                  <>
+                    <Sparkles className="w-4 h-4" />
+                    <span>Scraper l'Animé en Direct</span>
+                  </>
+                )}
+              </button>
+            </div>
+          </div>
+        )}
+
+        {browseMode === 'keywords' && (
+          <div className="mt-4 p-4 rounded-2xl bg-black/40 border border-zinc-800 space-y-3">
+            <div className="text-xs font-bold text-zinc-300 flex items-center gap-2">
+              <Tag className="w-3.5 h-3.5 text-amber-300" />
+              <span>Suggestions de Mots-Clés & Franchises Animés (cliquez pour scraper en direct) :</span>
+            </div>
+
+            <div className="flex flex-wrap gap-2">
+              {ANIME_KEYWORD_PRESETS.map((kw) => (
+                <button
+                  key={kw}
+                  onClick={() => {
+                    setSearchQuery(kw);
+                    handleSearch(kw, 1);
+                  }}
+                  className="px-3 py-1.5 rounded-xl text-xs font-bold bg-zinc-900/90 hover:bg-orange-600 text-zinc-300 hover:text-white border border-zinc-700/80 transition-all cursor-pointer active:scale-95"
+                >
+                  #{kw}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+      </div>
+
+      {/* Category Tabs (Structured from source site: Genres, Themes, Versions, Status) */}
+      {browseMode === 'category' && (
+        <div className="space-y-2">
+          <div className="text-[11px] font-bold text-zinc-400 uppercase tracking-wider flex items-center gap-2 px-1">
+            <SlidersHorizontal className="w-3.5 h-3.5 text-orange-400" />
+            <span>Explorer par Catégories French-Manga</span>
+          </div>
+
+          <div className="flex items-center gap-2 overflow-x-auto pb-2 scrollbar-none">
+            {CATEGORY_TABS.map((tab) => {
+              const isActive = activeTab === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  onClick={() => handleTabChange(tab.id)}
+                  className={`px-3.5 py-2 rounded-2xl text-xs font-bold transition-all whitespace-nowrap cursor-pointer flex items-center gap-2 ${
+                    isActive
+                      ? 'bg-gradient-to-r from-orange-600 to-red-600 text-white shadow-lg shadow-orange-600/30 scale-[1.02]'
+                      : 'bg-zinc-900/90 text-zinc-300 hover:bg-zinc-800 hover:text-white border border-zinc-800/80'
+                  }`}
+                >
+                  <span>{tab.label}</span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
+      {/* Search Bar & Mass Actions Toolbar */}
+      <div className="bg-[#12141d] border border-zinc-800/80 rounded-2xl p-4 flex flex-col lg:flex-row items-center justify-between gap-4">
+        {/* Live Search Input */}
+        <div className="relative w-full lg:w-96">
+          <Search className="w-4 h-4 text-zinc-400 absolute left-3.5 top-3" />
+          <input
+            type="text"
+            value={searchQuery}
+            onChange={(e) => {
+              setSearchQuery(e.target.value);
+              handleSearch(e.target.value);
+            }}
+            placeholder="Filtrer ou rechercher un animé en direct..."
+            className="w-full pl-10 pr-9 py-2.5 rounded-xl bg-zinc-900 border border-zinc-700/80 focus:border-orange-500 text-xs text-white placeholder-zinc-500 outline-none transition-all"
+          />
+          {searchQuery && (
+            <button
+              onClick={() => {
+                setSearchQuery('');
+                fetchCategoryItems(activeTab, 1);
+              }}
+              className="absolute right-3 top-3 text-zinc-400 hover:text-white"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          )}
+        </div>
+
+        {/* Batch Selection Controls */}
+        <div className="flex flex-wrap items-center gap-3 w-full lg:w-auto justify-between lg:justify-end">
+          <select
+            value={pagesToLoad}
+            onChange={(e) => {
+              const val = parseInt(e.target.value, 10) || 4;
+              setPagesToLoad(val);
+              if (!searchQuery.trim() && activeTab !== 'popular') {
+                fetchCategoryItems(activeTab, currentPage, val);
+              }
+            }}
+            className="px-3 py-2 rounded-xl bg-zinc-900 text-zinc-200 text-xs font-semibold border border-zinc-700 outline-none cursor-pointer"
+            title="Nombre d'animés à charger par lot"
+          >
+            <option value={1}>Lot : ~15 animés (1 page)</option>
+            <option value={4}>Lot : ~60 animés (4 pages)</option>
+            <option value={6}>Lot : ~90 animés (6 pages)</option>
+            <option value={10}>Lot : ~150 animés (10 pages)</option>
+          </select>
+
+          <button
+            onClick={handleToggleSelectAll}
+            className="flex items-center gap-2 px-3.5 py-2 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-zinc-200 text-xs font-semibold border border-zinc-700 transition-all cursor-pointer"
+          >
+            {selectedIds.size === visibleItems.length && visibleItems.length > 0 ? (
+              <CheckSquare className="w-4 h-4 text-orange-400" />
+            ) : (
+              <Square className="w-4 h-4 text-zinc-400" />
+            )}
+            <span>
+              {selectedIds.size === visibleItems.length && visibleItems.length > 0
+                ? 'Tout Désélectionner'
+                : `Tout Sélectionner (${visibleItems.length})`}
+            </span>
+          </button>
+
+          <label className="flex items-center gap-2 text-xs text-zinc-300 cursor-pointer select-none bg-zinc-900 px-3 py-2 rounded-xl border border-zinc-800">
+            <input
+              type="checkbox"
+              checked={publishImmediately}
+              onChange={(e) => setPublishImmediately(e.target.checked)}
+              className="rounded bg-zinc-800 border-zinc-700 text-emerald-500 focus:ring-0 w-4 h-4 cursor-pointer"
+            />
+            <span className="font-semibold">Publier immédiatement</span>
+          </label>
+
+          <button
+            onClick={handleBatchImport}
+            disabled={selectedIds.size === 0 || isBatchImporting}
+            className="flex items-center gap-2 px-5 py-2 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white font-bold text-xs shadow-lg shadow-emerald-600/30 transition-all cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed active:scale-95"
+          >
+            <DownloadCloud className="w-4 h-4" />
+            <span>Importer la sélection ({selectedIds.size})</span>
+          </button>
+        </div>
+      </div>
+
+      {/* Loading state indicator */}
+      {(isLoading || isSearching) && (
+        <div className="py-12 flex flex-col items-center justify-center gap-3 text-zinc-400">
+          <RefreshCw className="w-8 h-8 text-orange-500 animate-spin" />
+          <p className="text-xs font-semibold">Synchronisation des animés depuis https://w16.french-manga.net...</p>
+        </div>
+      )}
+
+      {/* Anime Cards Grid */}
+      {!isLoading && !isSearching && (
+        <>
+          {visibleItems.length === 0 ? (
+            <div className="py-16 text-center space-y-3 bg-[#12141d] rounded-3xl border border-zinc-800">
+              <AlertCircle className="w-12 h-12 text-zinc-500 mx-auto" />
+              <div className="text-white font-bold text-sm">Aucun nouvel animé à importer pour cette sélection</div>
+              <p className="text-xs text-zinc-400">Les animés déjà présents dans votre base sont masqués. Changez de page, d'onglet ou de recherche.</p>
+            </div>
+          ) : (
+            <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-4">
+              {visibleItems.map((item) => {
+                const isSelected = selectedIds.has(item.id);
+                const inCatalog = isItemInCatalog(item.title);
+
+                return (
+                  <div
+                    key={item.id}
+                    className={`group relative rounded-2xl overflow-hidden bg-[#12141d] border transition-all duration-200 flex flex-col ${
+                      isSelected
+                        ? 'border-orange-500 ring-2 ring-orange-500/40 shadow-xl shadow-orange-500/20'
+                        : 'border-zinc-800/80 hover:border-zinc-700'
+                    }`}
+                  >
+                    {/* Poster Frame */}
+                    <div className="relative aspect-[2/3] w-full overflow-hidden bg-zinc-950">
+                      <img
+                        src={item.poster}
+                        alt={item.title}
+                        loading="lazy"
+                        className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-105"
+                      />
+
+                      {/* Top Badges */}
+                      <div className="absolute top-2 left-2 right-2 flex items-center justify-between pointer-events-none">
+                        <span className="px-2 py-0.5 rounded-lg text-[10px] font-black bg-black/80 backdrop-blur-md text-orange-400 border border-orange-500/30">
+                          {item.version || 'VF + VOSTFR'}
+                        </span>
+
+                        {item.eps && (
+                          <span className="px-2 py-0.5 rounded-lg text-[10px] font-bold bg-black/80 backdrop-blur-md text-white border border-white/20">
+                            {item.eps}
+                          </span>
+                        )}
+                      </div>
+
+                      {/* Selection Checkbox */}
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          handleToggleSelect(item.id);
+                        }}
+                        className="absolute bottom-2 left-2 p-1.5 rounded-xl bg-black/80 backdrop-blur-md text-white hover:bg-orange-600 transition-all border border-white/20 cursor-pointer"
+                        title={isSelected ? 'Désélectionner' : 'Sélectionner pour import de masse'}
+                      >
+                        {isSelected ? (
+                          <CheckSquare className="w-4 h-4 text-orange-400" />
+                        ) : (
+                          <Square className="w-4 h-4 text-zinc-400" />
+                        )}
+                      </button>
+
+                      {/* Already in Catalog Badge */}
+                      {inCatalog && (
+                        <div className="absolute top-2 right-2">
+                          <span className="px-2 py-0.5 rounded-lg text-[9.5px] font-black bg-emerald-500 text-black flex items-center gap-1 shadow-lg">
+                            <Check className="w-3 h-3 stroke-[3]" />
+                            CATALOGUE
+                          </span>
+                        </div>
+                      )}
+
+                      {/* Hover Overlay with Action Buttons */}
+                      <div className="absolute inset-0 bg-black/75 backdrop-blur-[2px] opacity-0 group-hover:opacity-100 transition-opacity duration-200 flex flex-col items-center justify-center gap-2 p-3">
+                        <button
+                          onClick={() => handleInspectItem(item)}
+                          className="w-full py-2 rounded-xl bg-orange-600 hover:bg-orange-500 text-white font-bold text-xs flex items-center justify-center gap-1.5 shadow-lg shadow-orange-600/30 transition-all cursor-pointer"
+                        >
+                          <Eye className="w-3.5 h-3.5" />
+                          <span>Inspecter</span>
+                        </button>
+
+                        <button
+                          onClick={() => handleSingleGrab(item)}
+                          className="w-full py-2 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-zinc-100 font-bold text-xs flex items-center justify-center gap-1.5 border border-zinc-700 transition-all cursor-pointer"
+                        >
+                          <DownloadCloud className="w-3.5 h-3.5 text-emerald-400" />
+                          <span>Importer 1-Clic</span>
+                        </button>
+                      </div>
+                    </div>
+
+                    {/* Metadata Details */}
+                    <div className="p-3 flex-1 flex flex-col justify-between space-y-1">
+                      <div className="font-bold text-xs text-white line-clamp-2 leading-snug" title={item.title}>
+                        {item.title}
+                      </div>
+
+                      <div className="flex items-center justify-between text-[11px] text-zinc-400 pt-1">
+                        <span>{item.year || 2025}</span>
+                        <span className="text-orange-400 font-semibold font-mono text-[10px]">
+                          {item.newsId ? `#${item.newsId}` : 'HD'}
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+
+          {/* Pagination Controls */}
+          {items.length > 0 && (
+            <div className="flex items-center justify-center gap-2 pt-4">
+              <button
+                onClick={() => handlePageChange(currentPage - 1)}
+                disabled={currentPage <= 1}
+                className="px-4 py-2 rounded-xl bg-zinc-900 hover:bg-zinc-800 text-zinc-200 text-xs font-bold border border-zinc-800 disabled:opacity-30 disabled:cursor-not-allowed transition-all cursor-pointer"
+              >
+                Page Précédente
+              </button>
+
+              <div className="flex items-center gap-1">
+                {[1, 2, 3, 4, 5].map((pageNum) => (
+                  <button
+                    key={pageNum}
+                    onClick={() => handlePageChange(pageNum)}
+                    className={`w-9 h-9 rounded-xl text-xs font-bold transition-all cursor-pointer ${
+                      currentPage === pageNum
+                        ? 'bg-gradient-to-r from-orange-600 to-red-600 text-white shadow-lg shadow-orange-600/30'
+                        : 'bg-zinc-900 text-zinc-400 hover:bg-zinc-800 hover:text-white border border-zinc-800'
+                    }`}
+                  >
+                    {pageNum}
+                  </button>
+                ))}
+              </div>
+
+              <button
+                onClick={() => handlePageChange(currentPage + 1)}
+                className="px-4 py-2 rounded-xl bg-zinc-900 hover:bg-zinc-800 text-zinc-200 text-xs font-bold border border-zinc-800 transition-all cursor-pointer"
+              >
+                Page Suivante
+              </button>
+            </div>
+          )}
+        </>
+      )}
+
+      {/* DEEP INSPECTOR & PLAYER TESTER MODAL */}
+      {inspectModalOpen && (
+        <div className="fixed inset-0 z-50 bg-black/85 backdrop-blur-md flex items-center justify-center p-4 overflow-y-auto">
+          <div className="relative w-full max-w-4xl bg-[#10121a] border border-orange-500/30 rounded-3xl overflow-hidden shadow-2xl space-y-0 my-8">
+            {/* Header / Hero Backdrop */}
+            <div className="relative h-64 w-full overflow-hidden bg-zinc-950">
+              {inspectingItem?.backdrop && (
+                <img
+                  src={inspectingItem.backdrop}
+                  alt={inspectingItem.title}
+                  className="w-full h-full object-cover opacity-35 filter blur-[1px]"
+                />
+              )}
+              <div className="absolute inset-0 bg-gradient-to-t from-[#10121a] via-[#10121a]/60 to-transparent" />
+
+              <button
+                onClick={() => setInspectModalOpen(false)}
+                className="absolute top-4 right-4 p-2 rounded-full bg-black/60 hover:bg-red-600 text-white transition-all cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+
+              {/* Title & Meta Info */}
+              <div className="absolute bottom-4 left-6 right-6 flex items-end gap-5">
+                {inspectingItem?.poster && (
+                  <img
+                    src={inspectingItem.poster}
+                    alt={inspectingItem.title}
+                    className="w-24 sm:w-28 aspect-[2/3] object-cover rounded-2xl border-2 border-orange-500/50 shadow-2xl shrink-0"
+                  />
+                )}
+                <div className="space-y-1.5 flex-1 min-w-0">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="px-2.5 py-0.5 rounded-lg text-xs font-black bg-orange-600 text-white">
+                      FRENCH-MANGA
+                    </span>
+                    <span className="px-2 py-0.5 rounded-lg text-xs font-bold bg-zinc-800 text-zinc-300 border border-zinc-700">
+                      {inspectingItem?.year || 2025}
+                    </span>
+                    <span className="px-2 py-0.5 rounded-lg text-xs font-bold bg-zinc-800 text-emerald-400 border border-emerald-500/30">
+                      ⭐ 9.3/10
+                    </span>
+                  </div>
+
+                  <h2 className="text-xl sm:text-2xl font-black text-white truncate">
+                    {inspectingItem?.title || 'Inspection en cours...'}
+                  </h2>
+
+                  <div className="flex flex-wrap gap-1.5">
+                    {(inspectingItem?.genres || ['Animation', 'Shōnen', 'Action']).map((g, idx) => (
+                      <span key={idx} className="px-2 py-0.5 rounded text-[10px] font-semibold bg-white/10 text-zinc-300">
+                        {g}
+                      </span>
+                    ))}
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            {/* Modal Body */}
+            <div className="p-6 space-y-6">
+              {isInspectLoading && !inspectingItem ? (
+                <div className="py-12 flex flex-col items-center justify-center gap-3 text-zinc-400">
+                  <RefreshCw className="w-8 h-8 text-orange-500 animate-spin" />
+                  <p className="text-xs font-semibold">Extraction complète des saisons, épisodes et passerelles vidéo embeds...</p>
+                </div>
+              ) : (
+                <>
+                  {/* Synopsis */}
+                  <div className="p-4 rounded-2xl bg-zinc-900/80 border border-zinc-800/80 space-y-1.5">
+                    <div className="text-[11px] font-bold text-zinc-400 uppercase tracking-wider">Synopsis Officiel</div>
+                    <p className="text-xs text-zinc-300 leading-relaxed">
+                      {inspectingItem?.synopsis}
+                    </p>
+                  </div>
+
+                  {/* Season & Episode Selector */}
+                  <div className="space-y-3">
+                    <div className="flex items-center justify-between">
+                      <div className="text-xs font-bold text-white flex items-center gap-2">
+                        <Tv className="w-4 h-4 text-orange-400" />
+                        <span>Saisons & Épisodes ({inspectingItem?.seasons?.[activeSeasonIdx]?.episodes?.length || 0} épisodes)</span>
+                      </div>
+
+                      {/* Language Switcher */}
+                      <div className="flex items-center gap-1 bg-zinc-900 p-1 rounded-xl border border-zinc-800">
+                        <button
+                          onClick={() => setActiveLang('VF')}
+                          className={`px-3 py-1 rounded-lg text-xs font-bold transition-all cursor-pointer ${
+                            activeLang === 'VF'
+                              ? 'bg-orange-600 text-white shadow'
+                              : 'text-zinc-400 hover:text-white'
+                          }`}
+                        >
+                          🎙️ VF
+                        </button>
+                        <button
+                          onClick={() => setActiveLang('VOSTFR')}
+                          className={`px-3 py-1 rounded-lg text-xs font-bold transition-all cursor-pointer ${
+                            activeLang === 'VOSTFR'
+                              ? 'bg-orange-600 text-white shadow'
+                              : 'text-zinc-400 hover:text-white'
+                          }`}
+                        >
+                          🇯🇵 VOSTFR
+                        </button>
+                      </div>
+                    </div>
+
+                    {/* Episodes Grid Buttons */}
+                    <div className="flex flex-wrap gap-2 max-h-40 overflow-y-auto p-1 scrollbar-thin">
+                      {(inspectingItem?.seasons?.[activeSeasonIdx]?.episodes || []).map((ep, idx) => {
+                        const isEpActive = activeEpIdx === idx;
+                        return (
+                          <button
+                            key={ep.id || idx}
+                            onClick={() => setActiveEpIdx(idx)}
+                            className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer ${
+                              isEpActive
+                                ? 'bg-gradient-to-r from-orange-600 to-red-600 text-white shadow-lg shadow-orange-600/30 scale-105'
+                                : 'bg-zinc-900 text-zinc-300 hover:bg-zinc-800 hover:text-white border border-zinc-800'
+                            }`}
+                          >
+                            Ép. {ep.episodeNumber || (idx + 1)}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  {/* Active Episode & Real Video Embed Servers */}
+                  {inspectingItem?.seasons?.[activeSeasonIdx]?.episodes?.[activeEpIdx] && (
+                    <div className="p-4 rounded-2xl bg-zinc-900/90 border border-zinc-800 space-y-3">
+                      <div className="flex items-center justify-between">
+                        <div>
+                          <div className="text-xs font-black text-white">
+                            {inspectingItem.seasons[activeSeasonIdx].episodes[activeEpIdx].title}
+                          </div>
+                          <div className="text-[11px] text-zinc-400">
+                            {inspectingItem.seasons[activeSeasonIdx].episodes[activeEpIdx].synopsis}
+                          </div>
+                        </div>
+
+                        <span className="px-2.5 py-1 rounded-lg text-xs font-bold bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 shrink-0">
+                          {inspectingItem.seasons[activeSeasonIdx].episodes[activeEpIdx].servers?.length || 0} Serveurs Disponibles
+                        </span>
+                      </div>
+
+                      {/* Server Buttons List */}
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-2">
+                        {(inspectingItem.seasons[activeSeasonIdx].episodes[activeEpIdx].servers || [])
+                          .filter(s => !activeLang || s.language === activeLang || s.language === 'MULTI')
+                          .map((srv, srvIdx) => (
+                            <div
+                              key={srv.id || srvIdx}
+                              className="p-3 rounded-xl bg-black/60 border border-zinc-800 flex items-center justify-between gap-3"
+                            >
+                              <div className="space-y-0.5">
+                                <div className="text-xs font-bold text-white flex items-center gap-1.5">
+                                  <span className="w-2 h-2 rounded-full bg-emerald-400" />
+                                  <span>{srv.name}</span>
+                                </div>
+                                <div className="text-[10px] font-mono text-zinc-400 truncate max-w-[200px]">
+                                  {srv.embedUrl}
+                                </div>
+                              </div>
+
+                              <button
+                                onClick={() => {
+                                  if (onTestPlayer && inspectingItem) {
+                                    const testItem: MediaItem = {
+                                      ...inspectingItem,
+                                      servers: [srv],
+                                      seasons: inspectingItem.seasons
+                                    };
+                                    onTestPlayer(testItem);
+                                  }
+                                }}
+                                className="px-3 py-1.5 rounded-lg bg-orange-600 hover:bg-orange-500 text-white font-bold text-xs flex items-center gap-1 shadow cursor-pointer shrink-0"
+                              >
+                                <Play className="w-3 h-3 fill-white" />
+                                <span>Tester</span>
+                              </button>
+                            </div>
+                          ))}
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Action Buttons Footer */}
+                  <div className="flex flex-col sm:flex-row items-center justify-between gap-3 pt-4 border-t border-zinc-800">
+                    <button
+                      onClick={() => setInspectModalOpen(false)}
+                      className="w-full sm:w-auto px-5 py-2.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-zinc-200 font-bold text-xs cursor-pointer"
+                    >
+                      Fermer l'inspecteur
+                    </button>
+
+                    <button
+                      onClick={() => {
+                        if (inspectingItem) {
+                          onImportItems([inspectingItem]);
+                          showToast(`✅ "${inspectingItem.title}" importé dans le catalogue !`, 'success');
+                          setInspectModalOpen(false);
+                        }
+                      }}
+                      className="w-full sm:w-auto px-6 py-2.5 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white font-black text-xs shadow-lg shadow-emerald-600/30 flex items-center justify-center gap-2 cursor-pointer"
+                    >
+                      <CheckCircle2 className="w-4 h-4" />
+                      <span>Ajouter au Catalogue & Synchroniser Mobile</span>
+                    </button>
+                  </div>
+                </>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* BATCH IMPORT PROGRESS MODAL */}
+      {isBatchImporting && batchProgress && (
+        <div className="fixed inset-0 z-50 bg-black/85 backdrop-blur-md flex items-center justify-center p-4">
+          <div className="w-full max-w-xl bg-[#12141d] border border-orange-500/40 rounded-3xl p-6 space-y-5 shadow-2xl">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2.5">
+                <div className="p-2 rounded-xl bg-orange-600/20 text-orange-400">
+                  <Flame className="w-5 h-5 animate-pulse" />
+                </div>
+                <div>
+                  <h3 className="font-bold text-base text-white">Importation de Masse French-Manga</h3>
+                  <p className="text-xs text-zinc-400">Extraction des flux, saisons et métadonnées en cours...</p>
+                </div>
+              </div>
+
+              <span className="text-xs font-mono font-bold px-2.5 py-1 rounded-lg bg-zinc-800 text-orange-400">
+                {batchProgress.current} / {batchProgress.total}
+              </span>
+            </div>
+
+            {/* Progress Bar */}
+            <div className="space-y-2">
+              <div className="w-full h-3 bg-zinc-800 rounded-full overflow-hidden p-0.5">
+                <div
+                  className="h-full bg-gradient-to-r from-orange-600 via-red-600 to-emerald-500 rounded-full transition-all duration-300"
+                  style={{ width: `${(batchProgress.current / batchProgress.total) * 100}%` }}
+                />
+              </div>
+              <div className="text-xs text-zinc-300 font-semibold truncate">
+                {batchProgress.title}
+              </div>
+            </div>
+
+            {/* Stats */}
+            <div className="grid grid-cols-2 gap-3">
+              <div className="p-3 rounded-xl bg-zinc-900 border border-zinc-800 text-center">
+                <div className="text-lg font-black text-emerald-400">{batchProgress.importedCount}</div>
+                <div className="text-[11px] text-zinc-400">Animés Importés</div>
+              </div>
+              <div className="p-3 rounded-xl bg-zinc-900 border border-zinc-800 text-center">
+                <div className="text-lg font-black text-amber-400">{batchProgress.skippedCount}</div>
+                <div className="text-[11px] text-zinc-400">Doublons Évités</div>
+              </div>
+            </div>
+
+            {/* Live Terminal Logs */}
+            <div className="p-3 rounded-2xl bg-black border border-zinc-800 font-mono text-[11px] text-zinc-300 h-36 overflow-y-auto space-y-1 scrollbar-thin">
+              {batchProgress.logs.map((log, idx) => (
+                <div key={idx} className="leading-relaxed">
+                  {log}
+                </div>
+              ))}
+            </div>
+
+            {/* Finish Button */}
+            {batchProgress.isDone && (
+              <button
+                onClick={() => setIsBatchImporting(false)}
+                className="w-full py-3 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white font-bold text-xs shadow-lg shadow-emerald-600/30 transition-all cursor-pointer"
+              >
+                Terminer & Retourner au Studio
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};

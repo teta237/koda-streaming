@@ -1,0 +1,44 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Media Catalog: Publicly readable for stream visitors and mobile apps
+    match /catalog/{mediaId} {
+      allow read: if true;
+      allow write: if true;
+    }
+
+    // Video collection alias for mobile apps
+    match /videos/{mediaId} {
+      allow read: if true;
+      allow write: if true;
+    }
+
+    // Remote app config and monetization settings
+    match /config/{configId} {
+      allow read: if true;
+      allow write: if true;
+    }
+
+    // Analytics and live visitor telemetry
+    match /analytics/{document=**} {
+      allow read, write: if true;
+    }
+
+    // Active mobile sessions & real-time heartbeats
+    match /active_sessions/{sessionId} {
+      allow read, write: if true;
+    }
+
+    // Push notifications campaigns
+    match /push_notifications/{pushId} {
+      allow read: if true;
+      allow write: if true;
+    }
+
+    // In-app announcements, banners and popups
+    match /announcements/{announcementId} {
+      allow read: if true;
+      allow write: if true;
+    }
+  }
+}

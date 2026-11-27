@@ -1,0 +1,12 @@
+services:
+  - type: web
+    name: koda-backoffice
+    runtime: node
+    rootDir: backoffice
+    plan: free
+    buildCommand: npm install && npm run build
+    startCommand: npx tsx server.ts
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_ENV
+        value: production

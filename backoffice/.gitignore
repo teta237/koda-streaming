@@ -1,0 +1,5 @@
+node_modules/
+dist/
+firebase-service-account.json
+.firestore_quota_marker.json
+*.log

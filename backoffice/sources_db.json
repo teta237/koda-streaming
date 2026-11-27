@@ -1,0 +1,133 @@
+[
+  {
+    "id": "french-stream",
+    "name": "French-Stream (Films & Séries HD)",
+    "domain": "french-stream.net",
+    "searchUrlTemplate": "https://french-stream.net/index.php?do=search",
+    "category": "films_series",
+    "engine": "dle",
+    "enabled": true,
+    "priority": 1,
+    "supportedTypes": [
+      "movie",
+      "series",
+      "anime"
+    ],
+    "pingMs": 5000,
+    "status": "dead",
+    "statusDetails": "🔴 Inaccessible (Code 408 - Délai d'attente dépassé (Timeout > 5s)) - Vérifier nouveau domaine miroir",
+    "lastTested": "2026-11-27T14:45:41.897Z",
+    "lastError": "Délai d'attente dépassé (Timeout > 5s)"
+  },
+  {
+    "id": "jazzabelfort",
+    "name": "JazzaBelfort (Films & Séries Streaming)",
+    "domain": "jazzabelfort.fr",
+    "searchUrlTemplate": "https://jazzabelfort.fr/?s={query}",
+    "category": "films_series",
+    "engine": "wp",
+    "enabled": true,
+    "priority": 2,
+    "supportedTypes": [
+      "movie",
+      "series"
+    ],
+    "pingMs": 1185,
+    "status": "degraded",
+    "statusDetails": "🟡 Dégradé (Code 403) - Cloudflare/Protection active",
+    "lastTested": "2026-11-27T14:45:32.511Z"
+  },
+  {
+    "id": "papstream-vip",
+    "name": "PapStream VIP (Nouveautés VF)",
+    "domain": "papstream.vip",
+    "searchUrlTemplate": "https://papstream.vip/?s={query}",
+    "category": "films_series",
+    "engine": "wp",
+    "enabled": true,
+    "priority": 3,
+    "supportedTypes": [
+      "movie",
+      "series"
+    ],
+    "pingMs": 5000,
+    "status": "dead",
+    "statusDetails": "🔴 Inaccessible (Code 408 - Délai d'attente dépassé (Timeout > 5s)) - Vérifier nouveau domaine miroir",
+    "lastTested": "2026-11-27T14:45:37.078Z",
+    "lastError": "Délai d'attente dépassé (Timeout > 5s)"
+  },
+  {
+    "id": "anime-sama",
+    "name": "Anime-Sama (Mangas & Animes)",
+    "domain": "anime-sama.to",
+    "searchUrlTemplate": "https://anime-sama.to/catalogue/?search={query}",
+    "category": "anime",
+    "engine": "custom",
+    "enabled": true,
+    "priority": 4,
+    "supportedTypes": [
+      "anime",
+      "series"
+    ],
+    "pingMs": 1602,
+    "status": "degraded",
+    "statusDetails": "🟡 Latence élevée (1602ms)",
+    "lastTested": "2026-11-27T14:45:32.930Z"
+  },
+  {
+    "id": "voir-anime",
+    "name": "Voir-Anime (Animes VF & VOSTFR)",
+    "domain": "voir-anime.to",
+    "searchUrlTemplate": "https://voir-anime.to/?s={query}",
+    "category": "anime",
+    "engine": "wp",
+    "enabled": true,
+    "priority": 5,
+    "supportedTypes": [
+      "anime",
+      "series"
+    ],
+    "pingMs": 5000,
+    "status": "dead",
+    "statusDetails": "🔴 Inaccessible (Code 500 - ENOTFOUND) - Vérifier nouveau domaine miroir",
+    "lastError": "ENOTFOUND",
+    "lastTested": "2026-11-27T14:45:31.332Z"
+  },
+  {
+    "id": "papstream-sbs",
+    "name": "PapStream SBS (Miroir Sécurisé)",
+    "domain": "www.papstream.sbs",
+    "searchUrlTemplate": "https://www.papstream.sbs/?s={query}",
+    "category": "films_series",
+    "engine": "wp",
+    "enabled": true,
+    "priority": 6,
+    "supportedTypes": [
+      "movie",
+      "series"
+    ],
+    "pingMs": 2491,
+    "status": "degraded",
+    "statusDetails": "🟡 Latence élevée (2491ms)",
+    "lastTested": "2026-11-27T14:45:33.820Z"
+  },
+  {
+    "id": "skstream",
+    "name": "SKStream (Films, Séries & Animes)",
+    "domain": "wvw.skstream.rip",
+    "searchUrlTemplate": "https://wvw.skstream.rip/?s={query}",
+    "category": "films_series",
+    "engine": "wp",
+    "enabled": true,
+    "priority": 7,
+    "supportedTypes": [
+      "movie",
+      "series",
+      "anime"
+    ],
+    "pingMs": 4920,
+    "status": "degraded",
+    "statusDetails": "🟡 Latence élevée (4920ms)",
+    "lastTested": "2026-11-27T14:45:36.250Z"
+  }
+]

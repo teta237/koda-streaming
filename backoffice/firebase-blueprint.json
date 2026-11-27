@@ -1,0 +1,117 @@
+{
+  "entities": {
+    "MediaItem": {
+      "title": "MediaItem",
+      "description": "Représente un film ou une série du catalogue de streaming",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "title": { "type": "string" },
+        "originalTitle": { "type": "string" },
+        "type": { "type": "string", "enum": ["movie", "series"] },
+        "year": { "type": "number" },
+        "quality": { "type": "string" },
+        "rating": { "type": "number" },
+        "matchRate": { "type": "number" },
+        "duration": { "type": "string" },
+        "ageLimit": { "type": "string" },
+        "synopsis": { "type": "string" },
+        "poster": { "type": "string" },
+        "backdrop": { "type": "string" },
+        "director": { "type": "string" },
+        "isPublished": { "type": "boolean" },
+        "featured": { "type": "boolean" },
+        "publishedAt": { "type": "string" }
+      },
+      "required": ["id", "title", "type"]
+    },
+    "AppConfig": {
+      "title": "AppConfig",
+      "description": "Configuration globale de l'application mobile et du lecteur",
+      "type": "object",
+      "properties": {
+        "appName": { "type": "string" },
+        "maintenanceMode": { "type": "boolean" },
+        "maintenanceMessage": { "type": "string" },
+        "minAppVersion": { "type": "string" },
+        "latestAppVersion": { "type": "string" }
+      },
+      "required": ["appName", "maintenanceMode"]
+    },
+    "AdSettings": {
+      "title": "AdSettings",
+      "description": "Paramètres publicitaires pour le lecteur et l'application",
+      "type": "object",
+      "properties": {
+        "enabled": { "type": "boolean" },
+        "provider": { "type": "string" },
+        "skipOffset": { "type": "number" }
+      },
+      "required": ["enabled"]
+    },
+    "PushNotification": {
+      "title": "PushNotification",
+      "description": "Campagnes de notification push envoyées aux applications mobiles",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "title": { "type": "string" },
+        "body": { "type": "string" },
+        "imageUrl": { "type": "string" },
+        "actionType": { "type": "string", "enum": ["media", "url", "tab", "none"] },
+        "targetMediaId": { "type": "string" },
+        "targetUrl": { "type": "string" },
+        "targetTab": { "type": "string" },
+        "targetAudience": { "type": "string", "enum": ["all", "android", "ios", "free", "vip"] },
+        "priority": { "type": "string", "enum": ["normal", "high"] },
+        "status": { "type": "string", "enum": ["sent", "scheduled", "draft"] },
+        "sentAt": { "type": "string" },
+        "recipientsCount": { "type": "number" },
+        "clickCount": { "type": "number" }
+      },
+      "required": ["id", "title", "body", "sentAt"]
+    },
+    "InAppAnnouncement": {
+      "title": "InAppAnnouncement",
+      "description": "Annonces in-app (modales, bannières, popups) affichées dans l'application mobile",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "title": { "type": "string" },
+        "message": { "type": "string" },
+        "format": { "type": "string", "enum": ["modal", "banner_top", "banner_bottom", "bottom_sheet", "fullscreen"] },
+        "theme": { "type": "string", "enum": ["cinema_red", "promo_gold", "info_blue", "warning_amber"] },
+        "imageUrl": { "type": "string" },
+        "actionLabel": { "type": "string" },
+        "actionType": { "type": "string", "enum": ["media", "url", "tab", "dismiss"] },
+        "targetMediaId": { "type": "string" },
+        "targetUrl": { "type": "string" },
+        "dismissible": { "type": "boolean" },
+        "active": { "type": "boolean" },
+        "frequency": { "type": "string", "enum": ["always", "once_session", "once_device"] },
+        "targetAudience": { "type": "string", "enum": ["all", "android", "ios", "free", "vip"] },
+        "createdAt": { "type": "string" },
+        "expiresAt": { "type": "string" }
+      },
+      "required": ["id", "title", "message", "format", "active"]
+    }
+  },
+  "firestore": {
+    "/catalog/{mediaId}": {
+      "schema": { "$ref": "#/entities/MediaItem" },
+      "description": "Collection de tous les films et séries publiés ou en brouillon"
+    },
+    "/config/{configId}": {
+      "schema": { "$ref": "#/entities/AppConfig" },
+      "description": "Paramètres d'administration de l'application et de la régie publicitaire"
+    },
+    "/push_notifications/{pushId}": {
+      "schema": { "$ref": "#/entities/PushNotification" },
+      "description": "Notifications push mobiles diffusées aux terminaux"
+    },
+    "/announcements/{announcementId}": {
+      "schema": { "$ref": "#/entities/InAppAnnouncement" },
+      "description": "Annonces in-app et popups mobiles interactives"
+    }
+  }
+}

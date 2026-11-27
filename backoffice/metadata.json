@@ -1,0 +1,8 @@
+{
+  "name": "Remix CinéStream - Plateforme Streaming \u0026 Mass Grabber",
+  "description": "Plateforme de streaming style Netflix \u0026 Prime Video avec technologie Mass Grabber, Mass Embedder multi-serveurs et lecteur vidéo sur-mesure.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

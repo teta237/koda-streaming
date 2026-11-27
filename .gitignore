@@ -1,0 +1,14 @@
+node_modules/
+dist/
+*.apk
+*.log
+scratch/
+scratch_*.js
+scratch_*.cjs
+zip_contents/
+mobile/android/.gradle/
+mobile/android/build/
+mobile/android/app/build/
+mobile/android/app/google-services.json
+backoffice/firebase-service-account.json
+backoffice/.firestore_quota_marker.json
