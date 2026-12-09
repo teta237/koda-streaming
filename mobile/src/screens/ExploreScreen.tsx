@@ -2,10 +2,18 @@ import React, { useState, useMemo, useEffect } from 'react';
 import { MediaItem } from '../types';
 import { Search, X } from 'lucide-react';
 import { MediaPosterCard } from '../components/MediaPosterCard';
+import { HeroBanner } from '../components/HeroBanner';
 
 interface ExploreScreenProps {
   catalog: MediaItem[];
   onSelectMedia: (item: MediaItem) => void;
+  onPlayDirect?: (item: MediaItem) => void;
+  onOpenVip?: () => void;
+  onOpenSearch?: () => void;
+  onOpenAccount?: () => void;
+  onOpenNotifications?: () => void;
+  unreadNotificationsCount?: number;
+  isVip?: boolean;
   initialCategory?: string;
   defaultType?: 'all' | 'movie' | 'series' | 'drama-short';
 }
@@ -29,6 +37,13 @@ const CATEGORIES = [
 export const ExploreScreen: React.FC<ExploreScreenProps> = ({
   catalog,
   onSelectMedia,
+  onPlayDirect,
+  onOpenVip,
+  onOpenSearch,
+  onOpenAccount,
+  onOpenNotifications,
+  unreadNotificationsCount = 0,
+  isVip = false,
   initialCategory = 'all',
   defaultType = 'all',
 }) => {
@@ -131,8 +146,39 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
     });
   }, [catalog, searchQuery, selectedCategory, typeFilter]);
 
+  const heroItems = useMemo(() => {
+    if (defaultType !== 'movie' && defaultType !== 'series') return [];
+    return catalog
+      .filter((item) => {
+        const isShort = item.category === 'drama-short' || (item as any).isShortDrama || item.id?.startsWith('dramawave-') || item.id?.startsWith('flextv-');
+        if (isShort) return false;
+        return defaultType === 'movie' ? item.type === 'movie' : item.type === 'series';
+      })
+      .slice(0, 6);
+  }, [catalog, defaultType]);
+
   return (
-    <div className="w-full min-h-screen px-3.5 pt-2 pb-24 max-w-md mx-auto select-none bg-black">
+    <div className="w-full min-h-screen pb-24 max-w-md mx-auto select-none bg-black">
+      {/* Top Hero Slider strictly filtered to Movies (on Films tab) or Series (on Séries tab) */}
+      {heroItems.length > 0 && (
+        <div className="mb-3">
+          <HeroBanner
+            items={heroItems}
+            onPlay={onPlayDirect || onSelectMedia}
+            onOpenDetail={onSelectMedia}
+            onOpenVip={onOpenVip || (() => {})}
+            onOpenSearch={onOpenSearch || (() => {})}
+            onOpenAccount={onOpenAccount || (() => {})}
+            onOpenNotifications={onOpenNotifications}
+            unreadNotificationsCount={unreadNotificationsCount}
+            searchQuery={searchQuery}
+            onSearchChange={setSearchQuery}
+            isVip={isVip}
+          />
+        </div>
+      )}
+
+      <div className="px-3.5 pt-2">
       {/* Title (épuré style Netflix) */}
       <div className="mb-3 flex items-center justify-between">
         <h1 className="text-lg font-black text-white tracking-tight">
@@ -236,6 +282,7 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
           <p className="text-xs font-semibold">Aucun média trouvé dans cette catégorie.</p>
         </div>
       )}
+      </div>
     </div>
   );
 };

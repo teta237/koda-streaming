@@ -1,6 +1,8 @@
 import React, { useState, useEffect } from 'react';
+import { Capacitor } from '@capacitor/core';
 import { Bell, X, Play, ExternalLink, ChevronRight, Sparkles } from 'lucide-react';
 import { MediaItem } from '../types';
+import { getBaseApiUrl } from '../services/api';
 
 export interface PushNotificationPayload {
   id: string;
@@ -75,8 +77,8 @@ export const PushNotificationBanner: React.FC<PushNotificationBannerProps> = ({
 
   const rawImage = notification.imageUrl || linkedMedia?.poster || linkedMedia?.backdrop;
   const displayImage = rawImage
-    ? rawImage.startsWith('http')
-      ? `/api/proxy-image?url=${encodeURIComponent(rawImage)}`
+    ? rawImage.startsWith('http') && !Capacitor.isNativePlatform()
+      ? `${getBaseApiUrl()}/api/proxy-image?url=${encodeURIComponent(rawImage)}`
       : rawImage
     : null;
 

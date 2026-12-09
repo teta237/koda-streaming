@@ -1,7 +1,16 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
+import { Capacitor } from '@capacitor/core';
 import { MediaItem } from '../types';
 import { Bookmark, Play, Trash2, Clock, DownloadCloud, Film, CheckCircle2 } from 'lucide-react';
 import { MediaPosterCard } from '../components/MediaPosterCard';
+import {
+  OfflineDownloadItem,
+  getOfflineDownloads,
+  removeOfflineDownload,
+  formatFileSize,
+} from '../services/downloadsDb';
+import { deleteNativeDownload } from '../services/videoDownloader';
+import { playWithNativeExoPlayer } from '../services/nativeVideoPlayer';
 
 interface MyListScreenProps {
   favorites: MediaItem[];
@@ -19,6 +28,32 @@ export const MyListScreen: React.FC<MyListScreenProps> = ({
   onClearHistory,
 }) => {
   const [subTab, setSubTab] = useState<'favorites' | 'history' | 'downloads'>('favorites');
+  const [downloads, setDownloads] = useState<OfflineDownloadItem[]>(() => getOfflineDownloads());
+
+  useEffect(() => {
+    if (subTab === 'downloads') {
+      setDownloads(getOfflineDownloads());
+    }
+  }, [subTab]);
+
+  const handlePlayOffline = async (dl: OfflineDownloadItem) => {
+    if (Capacitor.isNativePlatform() && dl.localUri) {
+      await playWithNativeExoPlayer({
+        url: dl.localUri,
+        title: dl.title,
+        subtitle: dl.episodeTitle,
+      }).catch(() => {});
+      return;
+    }
+    const match = favorites.find((f) => f.id === dl.mediaId);
+    if (match) onSelectMedia(match);
+  };
+
+  const handleDeleteOffline = async (dl: OfflineDownloadItem, e: React.MouseEvent) => {
+    e.stopPropagation();
+    await deleteNativeDownload(dl.filePath, dl.publicUri);
+    setDownloads(removeOfflineDownload(dl.id));
+  };
 
   return (
     <div className="w-full min-h-screen px-3.5 pt-3 pb-28 max-w-md mx-auto select-none bg-black text-white">
@@ -153,50 +188,55 @@ export const MyListScreen: React.FC<MyListScreenProps> = ({
         <div className="space-y-3">
           <div className="p-3 rounded-xl bg-emerald-500/10 border border-emerald-500/20 text-emerald-300 text-xs font-bold flex items-center gap-2">
             <CheckCircle2 className="w-4 h-4 flex-shrink-0" />
-            <span>Mode Hors-ligne disponible • Visionnez sans connexion Internet</span>
+            <span>Mode Hors-ligne • Fichiers enregistrés dans Téléchargements / Koda</span>
           </div>
 
-          <div className="space-y-2">
-            <div
-              onClick={() => onSelectMedia(favorites[0] || ({ id: 'blade-runner-2099', title: 'Blade Runner 2099' } as any))}
-              className="flex items-center gap-3 p-2.5 rounded-xl bg-[#10141f] border border-white/5 cursor-pointer hover:bg-[#182030] transition-colors"
-            >
-              <div className="relative w-16 aspect-video rounded-lg overflow-hidden flex-shrink-0 bg-slate-800">
-                <img
-                  src="https://images.unsplash.com/photo-1508739773434-c26b3d09e071?w=500&auto=format&fit=crop&q=80"
-                  alt="Blade Runner 2099"
-                  className="w-full h-full object-cover"
-                />
-              </div>
-              <div className="min-w-0 flex-1">
-                <h4 className="text-xs font-bold text-white truncate">Blade Runner 2099 (Épisode 1)</h4>
-                <p className="text-[10px] text-slate-400 mt-0.5">Fichier local 1080p FHD • 840 Mo</p>
-              </div>
-              <div className="w-7 h-7 rounded-full bg-emerald-400 text-black flex items-center justify-center flex-shrink-0">
-                <Play className="w-3.5 h-3.5 fill-current ml-0.5" />
-              </div>
+          {downloads.length === 0 ? (
+            <div className="py-12 text-center bg-[#0d111a] rounded-2xl border border-white/5 px-4">
+              <DownloadCloud className="w-10 h-10 text-slate-600 mx-auto mb-2.5" />
+              <p className="text-sm font-bold text-slate-300">Aucun téléchargement hors-ligne</p>
+              <p className="text-xs text-slate-500 mt-1">
+                Ouvrez un film ou un épisode de série et appuyez sur « Télécharger » pour le regarder sans connexion.
+              </p>
             </div>
-
-            <div
-              onClick={() => onSelectMedia(favorites[1] || ({ id: 'steps-movie-2026', title: 'Steps' } as any))}
-              className="flex items-center gap-3 p-2.5 rounded-xl bg-[#10141f] border border-white/5 cursor-pointer hover:bg-[#182030] transition-colors"
-            >
-              <div className="relative w-16 aspect-video rounded-lg overflow-hidden flex-shrink-0 bg-slate-800">
-                <img
-                  src="https://images.unsplash.com/photo-1514525253161-7a46d19cd819?w=500&auto=format&fit=crop&q=80"
-                  alt="Steps"
-                  className="w-full h-full object-cover"
-                />
-              </div>
-              <div className="min-w-0 flex-1">
-                <h4 className="text-xs font-bold text-white truncate">Steps (Film complet)</h4>
-                <p className="text-[10px] text-slate-400 mt-0.5">Fichier local 4K Ultra HD • 1.4 Go</p>
-              </div>
-              <div className="w-7 h-7 rounded-full bg-emerald-400 text-black flex items-center justify-center flex-shrink-0">
-                <Play className="w-3.5 h-3.5 fill-current ml-0.5" />
-              </div>
+          ) : (
+            <div className="space-y-2">
+              {downloads.map((dl) => (
+                <div
+                  key={dl.id}
+                  onClick={() => handlePlayOffline(dl)}
+                  className="flex items-center gap-3 p-2.5 rounded-xl bg-[#10141f] border border-white/5 cursor-pointer hover:bg-[#182030] transition-colors"
+                >
+                  <div className="relative w-16 aspect-video rounded-lg overflow-hidden flex-shrink-0 bg-slate-800">
+                    <img
+                      src={dl.backdrop || dl.poster}
+                      alt={dl.title}
+                      className="w-full h-full object-cover"
+                    />
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <h4 className="text-xs font-bold text-white truncate">
+                      {dl.title}
+                      {dl.episodeTitle ? ` (${dl.episodeTitle})` : ''}
+                    </h4>
+                    <p className="text-[10px] text-slate-400 mt-0.5 truncate">
+                      Fichier local • {formatFileSize(dl.sizeBytes)}
+                    </p>
+                  </div>
+                  <button
+                    onClick={(e) => handleDeleteOffline(dl, e)}
+                    className="p-1.5 rounded-lg text-slate-400 hover:text-red-400 hover:bg-red-500/10 transition-colors flex-shrink-0"
+                    title="Supprimer du téléphone"
+                  >
+                    <Trash2 className="w-4 h-4" />
+                  </button>
+                  <div className="w-7 h-7 rounded-full bg-emerald-400 text-black flex items-center justify-center flex-shrink-0">
+                    <Play className="w-3.5 h-3.5 fill-current ml-0.5" />
+                  </div>
+                </div>
+              ))}
             </div>
-          </div>
+          )}
         </div>
       )}
     </div>

@@ -339,18 +339,42 @@ export const DramasShortsStudio: React.FC<DramasShortsStudioProps> = ({
 
     setIsBulkImporting(true);
     try {
-      const res = await fetch('/api/dramas/bulk-import', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ dramas: toImport }),
-      });
-      const data = await res.json();
-      if (data.success && Array.isArray(data.dramas)) {
-        onUpdateCatalog([...data.dramas, ...catalog.filter((m) => !data.dramas.some((d: any) => d.id === m.id))]);
-        showToast(`🎉 ${data.dramas.length} dramas courts et leurs épisodes (1 à 80+) importés avec succès !`);
+      const allImported: any[] = [];
+      let totalSkipped = 0;
+      let workingCatalog = [...catalog];
+      for (let i = 0; i < toImport.length; i += 2) {
+        const chunk = toImport.slice(i, i + 2);
+        showToast(`⏳ Importation des Shorts : ${Math.min(i + chunk.length, toImport.length)} / ${toImport.length}...`);
+        const res = await fetch('/api/dramas/bulk-import', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ dramas: chunk }),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok || !data.success) {
+          throw new Error(data.error || `Erreur serveur HTTP ${res.status}`);
+        }
+        totalSkipped += Number(data.skippedCount || 0);
+        if (Array.isArray(data.dramas) && data.dramas.length > 0) {
+          allImported.push(...data.dramas);
+          workingCatalog = [
+            ...data.dramas,
+            ...workingCatalog.filter((m) => !data.dramas.some((d: any) => d.id === m.id)),
+          ];
+          onUpdateCatalog(workingCatalog);
+        }
+      }
+      if (allImported.length > 0) {
+        showToast(
+          `🎉 ${allImported.length} nouveaux dramas importés !${totalSkipped > 0 ? ` (${totalSkipped} déjà présents)` : ''}`
+        );
+        setSelectedDramaIds(new Set());
+        handleScrapeDramas();
+      } else if (totalSkipped > 0) {
+        showToast(`ℹ️ Les ${totalSkipped} dramas sélectionnés étaient déjà dans votre catalogue.`);
         setSelectedDramaIds(new Set());
       } else {
-        showToast('Erreur : ' + (data.error || 'Impossible d’importer'));
+        showToast('Aucun drama importé.');
       }
     } catch (e: any) {
       showToast('Erreur importation en masse : ' + e.message);

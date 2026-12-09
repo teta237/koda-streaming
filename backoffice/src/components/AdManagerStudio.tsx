@@ -55,7 +55,7 @@ export const AdManagerStudio: React.FC<AdManagerStudioProps> = ({
       },
       preRoll: {
         enabled: true,
-        title: 'Partenaire Officiel CinéStream',
+        title: 'Partenaire Officiel Koda',
         videoUrl: 'https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ForBiggerBlazes.mp4',
         targetUrl: 'https://google.com',
         skipDelaySeconds: 5,
@@ -82,7 +82,7 @@ export const AdManagerStudio: React.FC<AdManagerStudioProps> = ({
       },
       pauseBanner: {
         enabled: true,
-        title: 'Offre Spéciale CinéStream VIP',
+        title: 'Offre Spéciale Koda VIP',
         subtitle: 'Bénéficiez du streaming ultra rapide sans interruption',
         imageUrl: 'https://images.unsplash.com/photo-1594909122845-11baa439b7bf?w=800&auto=format&fit=crop&q=80',
         targetUrl: 'https://google.com',
@@ -267,13 +267,13 @@ export const AdManagerStudio: React.FC<AdManagerStudioProps> = ({
     setConfig(updated);
   };
 
-  // Metrics calculation
+  // Metrics calculation (real tracked values only, zero fake defaults)
   const campaigns = config.campaigns || [];
-  const totalImpressions = campaigns.reduce((acc, c) => acc + c.impressions, 139100);
-  const totalClicks = campaigns.reduce((acc, c) => acc + c.clicks, 4410);
-  const totalRevenue = campaigns.reduce((acc, c) => acc + c.spent, 423.17);
-  const globalCtr = totalImpressions > 0 ? ((totalClicks / totalImpressions) * 100).toFixed(2) : '3.17';
-  const averageCpm = totalImpressions > 0 ? ((totalRevenue / totalImpressions) * 1000).toFixed(2) : '3.04';
+  const totalImpressions = campaigns.reduce((acc, c) => acc + (c.impressions || 0), 0);
+  const totalClicks = campaigns.reduce((acc, c) => acc + (c.clicks || 0), 0);
+  const totalRevenue = campaigns.reduce((acc, c) => acc + (c.spent || 0), 0);
+  const globalCtr = totalImpressions > 0 ? ((totalClicks / totalImpressions) * 100).toFixed(2) : '0.00';
+  const averageCpm = totalImpressions > 0 ? ((totalRevenue / totalImpressions) * 1000).toFixed(2) : '0.00';
 
   return (
     <div className="space-y-6">
@@ -529,6 +529,27 @@ export const AdManagerStudio: React.FC<AdManagerStudioProps> = ({
       {/* TAB 2: VIDEO ADS (PRE-ROLL, MID-ROLL, POST-ROLL) */}
       {activeTab === 'video' && (
         <div className="space-y-6">
+          {/* Global Video Ad Count Cap */}
+          <div className="p-5 rounded-2xl bg-[#12141e] border border-emerald-500/30 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div>
+              <h3 className="font-bold text-sm text-white">Nombre maximum de publicités par Film / Épisode</h3>
+              <p className="text-xs text-zinc-400">Contrôlez exactement combien de coupures pub (Pre-Roll + Mid-Roll) un utilisateur voit par vidéo (0 = aucune pub).</p>
+            </div>
+            <select
+              value={config.maxAdsPerVideo ?? -1}
+              onChange={(e) => setConfig({ ...config, maxAdsPerVideo: parseInt(e.target.value, 10) })}
+              className="bg-black/70 border border-zinc-700 rounded-xl px-4 py-2.5 text-white text-xs font-bold cursor-pointer"
+            >
+              <option value={0}>0 (Aucune publicité)</option>
+              <option value={1}>1 publicité max / vidéo</option>
+              <option value={2}>2 publicités max / vidéo</option>
+              <option value={3}>3 publicités max / vidéo</option>
+              <option value={4}>4 publicités max / vidéo</option>
+              <option value={5}>5 publicités max / vidéo</option>
+              <option value={-1}>Illimité (selon règles actives)</option>
+            </select>
+          </div>
+
           {/* Format 1: Video Pre-Roll */}
           <div className="p-6 rounded-2xl bg-[#12141e] border border-zinc-800/90 space-y-4">
             <div className="flex items-center justify-between border-b border-zinc-800 pb-3">
@@ -1532,6 +1553,29 @@ export const AdManagerStudio: React.FC<AdManagerStudioProps> = ({
                 </h4>
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs">
+                  <div>
+                    <label className="block text-zinc-400 mb-1.5 font-semibold">
+                      Nombre maximum de pubs par vidéo Short
+                    </label>
+                    <select
+                      value={config.shortsAds?.maxAdsPerVideo ?? -1}
+                      onChange={(e) => setConfig({
+                        ...config,
+                        shortsAds: {
+                          ...(config.shortsAds || {}),
+                          maxAdsPerVideo: parseInt(e.target.value, 10)
+                        }
+                      })}
+                      className="w-full bg-black/60 border border-zinc-700 rounded-xl p-2.5 text-white font-medium"
+                    >
+                      <option value={0}>0 (Aucune publicité)</option>
+                      <option value={1}>1 publicité max / épisode</option>
+                      <option value={2}>2 publicités max / épisode</option>
+                      <option value={3}>3 publicités max / épisode</option>
+                      <option value={-1}>Illimité (selon fréquence)</option>
+                    </select>
+                  </div>
+
                   <div>
                     <label className="block text-zinc-400 mb-1.5 font-semibold">
                       Fréquence d'apparition (Interstitiel)

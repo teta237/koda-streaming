@@ -87,6 +87,94 @@ export const MobileControlStudio: React.FC<MobileControlStudioProps> = ({ showTo
   const [otaVersion, setOtaVersion] = useState('1.0.1');
   const [otaNotes, setOtaNotes] = useState('Nouvelles fonctionnalités, améliorations visuelles et corrections.');
   const [isPublishingOta, setIsPublishingOta] = useState(false);
+  const [apkFile, setApkFile] = useState<File | null>(null);
+  const [apkVersion, setApkVersion] = useState('1.0.1');
+  const [apkChangelog, setApkChangelog] = useState('Nouvelle version Koda disponible : améliorations lecteur, saisons et performances.');
+  const [apkForceUpdate, setApkForceUpdate] = useState(true);
+  const [isUploadingApk, setIsUploadingApk] = useState(false);
+  const [apkUploadProgress, setApkUploadProgress] = useState(0);
+
+  const handleUploadApk = async () => {
+    if (!apkFile) {
+      showToast('⚠️ Sélectionnez d\'abord un fichier .apk');
+      return;
+    }
+    setIsUploadingApk(true);
+    setApkUploadProgress(0);
+    try {
+      const CHUNK_SIZE = 1024 * 1024; // 1 MB chunks (never times out or OOMs)
+      const totalChunks = Math.ceil(apkFile.size / CHUNK_SIZE);
+      for (let i = 0; i < totalChunks; i++) {
+        const start = i * CHUNK_SIZE;
+        const end = Math.min(apkFile.size, start + CHUNK_SIZE);
+        const chunk = apkFile.slice(start, end);
+        const chunkRes = await fetch('/api/mobile/apk/upload-chunk', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/octet-stream',
+            'x-chunk-index': String(i),
+          },
+          body: chunk,
+        });
+        const chunkData = await chunkRes.json();
+        if (!chunkRes.ok || !chunkData.success) {
+          throw new Error(chunkData.error || `Erreur envoi bloc ${i + 1}/${totalChunks}`);
+        }
+        setApkUploadProgress(Math.round(((i + 1) / totalChunks) * 100));
+      }
+
+      const finRes = await fetch('/api/mobile/apk/finalize', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          version: apkVersion,
+          changelog: apkChangelog,
+          forceUpdate: apkForceUpdate,
+        }),
+      });
+      const data = await finRes.json();
+      if (data.success) {
+        showToast(`🚀 APK v${data.version} publié (${Math.round(data.sizeBytes / 1024 / 1024)} Mo) ! Tous les téléphones vont recevoir la mise à jour.`);
+        fetchData();
+      } else {
+        showToast('❌ Erreur finalisation APK : ' + (data.error || 'Échec'));
+      }
+    } catch (e: any) {
+      showToast('❌ Erreur upload APK : ' + e.message);
+    } finally {
+      setIsUploadingApk(false);
+    }
+  };
+
+  const handleRemoteCommand = async (command: string, deviceId = 'all') => {
+    try {
+      const res = await fetch('/api/analytics/live-users/command', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ deviceId, command }),
+      });
+      const data = await res.json();
+      if (data.success) {
+        showToast(`✅ Commande "${command}" envoyée (${deviceId === 'all' ? 'Tous les appareils' : deviceId})`);
+      }
+    } catch {}
+  };
+
+  const handleToggleBlockDevice = async (deviceId: string, ip: string, isBlocked: boolean) => {
+    try {
+      const endpoint = isBlocked ? '/api/analytics/live-users/unblock' : '/api/analytics/live-users/block';
+      const res = await fetch(endpoint, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ deviceId, ip }),
+      });
+      const data = await res.json();
+      if (data.success) {
+        showToast(isBlocked ? `🔓 Appareil ${deviceId} débloqué` : `🚫 Appareil ${deviceId} (${ip}) bloqué !`);
+        fetchData();
+      }
+    } catch {}
+  };
 
   const handlePublishOta = async () => {
     setIsPublishingOta(true);
@@ -203,7 +291,7 @@ export const MobileControlStudio: React.FC<MobileControlStudioProps> = ({ showTo
               )}
             </div>
             <h1 className="font-bebas text-3xl sm:text-4xl text-white tracking-wider">
-              PILOTAGE STREAMFLIX MOBILE & TÉLÉMÉTRIE
+              PILOTAGE KODA MOBILE & TÉLÉMÉTRIE
             </h1>
             <p className="text-xs text-zinc-400 max-w-2xl mt-1">
               Pilotez en direct l'application mobile de vos utilisateurs : activez la maintenance, imposez des mises à jour APK, diffusez des annonces pop-up, gérez les abonnements VIP et observez les visiteurs en direct.
@@ -238,7 +326,7 @@ export const MobileControlStudio: React.FC<MobileControlStudioProps> = ({ showTo
               <span className="w-2 h-2 rounded-full bg-emerald-500 animate-ping" />
             </div>
             <div className="font-bebas text-2xl text-emerald-400">
-              {stats?.activeVisitorsCount ?? 0}
+              {(stats as any)?.liveSessionsCount ?? stats?.activeVisitorsCount ?? 0}
             </div>
             <span className="text-[10px] text-zinc-500">Actifs dans les 90 dernières secondes</span>
           </div>
@@ -486,6 +574,103 @@ export const MobileControlStudio: React.FC<MobileControlStudioProps> = ({ showTo
               </div>
             </div>
           </div>
+
+          {/* LIVE SESSIONS TABLE: IP, DEVICE, GEO, CURRENTLY WATCHING & BLOCK CONTROL */}
+          <div className="bg-[#12141d] border border-zinc-800/80 rounded-2xl p-5 space-y-4">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div>
+                <h3 className="font-bebas text-xl text-white tracking-wide flex items-center gap-2">
+                  <Users className="w-4 h-4 text-emerald-400" />
+                  UTILISATEURS EN LIGNE EN DIRECT ({((stats as any)?.liveSessions || []).length})
+                </h3>
+                <p className="text-[11px] text-zinc-400">
+                  Surveillez en temps réel chaque appareil connecté : adresse IP, localisation, modèle, contenu regardé et contrôle à distance.
+                </p>
+              </div>
+              <div className="flex items-center gap-2">
+                <button
+                  onClick={() => handleRemoteCommand('refresh_catalog')}
+                  className="px-3 py-1.5 rounded-lg bg-sky-500/15 border border-sky-500/30 text-sky-300 text-[11px] font-bold hover:bg-sky-500/25 cursor-pointer"
+                >
+                  🔄 Rafraîchir Catalogue Mobile
+                </button>
+                <button
+                  onClick={() => handleRemoteCommand('clear_cache')}
+                  className="px-3 py-1.5 rounded-lg bg-amber-500/15 border border-amber-500/30 text-amber-300 text-[11px] font-bold hover:bg-amber-500/25 cursor-pointer"
+                >
+                  🧹 Vider Cache Mobile
+                </button>
+              </div>
+            </div>
+
+            {(!((stats as any)?.liveSessions) || (stats as any).liveSessions.length === 0) ? (
+              <div className="text-center py-8 text-zinc-500 text-xs">
+                Aucun appareil mobile actif détecté dans les dernières 90 secondes.
+              </div>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-xs">
+                  <thead>
+                    <tr className="border-b border-zinc-800 text-zinc-400 text-[10px] uppercase">
+                      <th className="py-2 pr-3">Appareil</th>
+                      <th className="py-2 pr-3">IP & Localisation</th>
+                      <th className="py-2 pr-3">Activité / Lecture en cours</th>
+                      <th className="py-2 pr-3">Version</th>
+                      <th className="py-2 text-right">Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-zinc-800/60">
+                    {((stats as any).liveSessions as any[]).map((sess) => {
+                      const blocked = (stats as any)?.blockedClients;
+                      const isBlocked = Boolean(
+                        blocked?.deviceIds?.includes(sess.deviceId) || blocked?.ips?.includes(sess.ip)
+                      );
+                      return (
+                        <tr key={sess.deviceId} className="hover:bg-white/[0.02]">
+                          <td className="py-2.5 pr-3">
+                            <div className="font-bold text-white">{sess.deviceModel}</div>
+                            <div className="text-[10px] text-zinc-500 font-mono">{sess.os} • {sess.deviceId}</div>
+                          </td>
+                          <td className="py-2.5 pr-3">
+                            <div className="font-mono text-sky-300">{sess.ip}</div>
+                            <div className="text-[10px] text-zinc-400">
+                              {sess.flagEmoji} {sess.city}, {sess.country} ({sess.networkType})
+                            </div>
+                          </td>
+                          <td className="py-2.5 pr-3">
+                            {sess.playingMedia ? (
+                              <div>
+                                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-emerald-500/15 text-emerald-300 font-bold text-[10px]">
+                                  ▶ {sess.playingMedia.title}
+                                  {sess.playingMedia.episodeNumber ? ` (Ép. ${sess.playingMedia.episodeNumber})` : ''}
+                                </span>
+                                <div className="text-[10px] text-zinc-500 mt-0.5">{sess.currentScreen}</div>
+                              </div>
+                            ) : (
+                              <span className="text-zinc-300">{sess.currentScreen || 'Navigation'}</span>
+                            )}
+                          </td>
+                          <td className="py-2.5 pr-3 font-mono text-zinc-400">v{sess.appVersion}</td>
+                          <td className="py-2.5 text-right space-x-1.5">
+                            <button
+                              onClick={() => handleToggleBlockDevice(sess.deviceId, sess.ip, isBlocked)}
+                              className={`px-2.5 py-1 rounded-lg text-[10px] font-bold cursor-pointer ${
+                                isBlocked
+                                  ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/30'
+                                  : 'bg-rose-500/20 text-rose-300 border border-rose-500/30'
+                              }`}
+                            >
+                              {isBlocked ? 'Débloquer' : 'Bloquer'}
+                            </button>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
         </div>
       )}
 
@@ -529,6 +714,7 @@ export const MobileControlStudio: React.FC<MobileControlStudioProps> = ({ showTo
               />
             </div>
           </div>
+
         </div>
       )}
 
@@ -606,6 +792,72 @@ export const MobileControlStudio: React.FC<MobileControlStudioProps> = ({ showTo
             </div>
           </div>
 
+          {/* UPLOAD DIRECT APK VERS LE SERVEUR */}
+          <div className="p-5 rounded-2xl bg-gradient-to-br from-sky-950/40 via-[#12141d] to-indigo-950/30 border border-sky-500/30 space-y-4">
+            <div>
+              <h4 className="text-sm font-black text-sky-300 flex items-center gap-2">
+                <Download className="w-4 h-4" />
+                PUBLIER UN NOUVEL APK DIRECTEMENT AUX UTILISATEURS
+              </h4>
+              <p className="text-xs text-zinc-300 mt-1">
+                Uploadez le fichier <code className="text-sky-300">.apk</code> compilé ici. Dès l'ouverture de l'application, tous les téléphones seront notifiés (et bloqués si « Obligatoire » est activé) pour télécharger et installer la nouvelle version automatiquement.
+              </p>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="block text-xs font-bold text-zinc-300 mb-1">Version du nouvel APK :</label>
+                <input
+                  type="text"
+                  value={apkVersion}
+                  onChange={(e) => setApkVersion(e.target.value)}
+                  className="w-full bg-black/60 border border-zinc-700 rounded-xl p-2.5 text-white text-xs font-mono"
+                  placeholder="1.0.2"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-bold text-zinc-300 mb-1">Fichier APK (.apk) :</label>
+                <input
+                  type="file"
+                  accept=".apk,application/vnd.android.package-archive"
+                  onChange={(e) => setApkFile(e.target.files?.[0] || null)}
+                  className="w-full bg-black/60 border border-zinc-700 rounded-xl p-2 text-zinc-300 text-xs file:mr-3 file:py-1 file:px-3 file:rounded-lg file:border-0 file:bg-sky-500 file:text-black file:font-bold"
+                />
+              </div>
+            </div>
+
+            <div>
+              <label className="block text-xs font-bold text-zinc-300 mb-1">Message / Nouveautés affiché sur le téléphone :</label>
+              <input
+                type="text"
+                value={apkChangelog}
+                onChange={(e) => setApkChangelog(e.target.value)}
+                className="w-full bg-black/60 border border-zinc-700 rounded-xl p-2.5 text-white text-xs"
+              />
+            </div>
+
+            <div className="flex items-center justify-between pt-1">
+              <label className="flex items-center gap-2 text-xs font-bold text-zinc-200 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={apkForceUpdate}
+                  onChange={(e) => setApkForceUpdate(e.target.checked)}
+                  className="rounded accent-sky-500"
+                />
+                <span>Bloquer l'application jusqu'à l'installation</span>
+              </label>
+
+              <button
+                onClick={handleUploadApk}
+                disabled={isUploadingApk || !apkFile}
+                className="px-5 py-2.5 rounded-xl bg-gradient-to-r from-sky-400 to-cyan-400 hover:brightness-110 text-black font-black text-xs flex items-center gap-2 cursor-pointer disabled:opacity-50"
+              >
+                <Download className="w-4 h-4" />
+                <span>{isUploadingApk ? `Envoi de l'APK (${apkUploadProgress}%)...` : 'Publier l\'APK vers tous les téléphones'}</span>
+              </button>
+            </div>
+          </div>
+
           {/* OTA LIVE UPDATE CARD (SANS RECOMPILER L'APK) */}
           <div className="p-5 rounded-2xl bg-gradient-to-br from-emerald-950/40 via-[#12141d] to-sky-950/30 border border-emerald-500/30 space-y-4">
             <div>
@@ -649,6 +901,7 @@ export const MobileControlStudio: React.FC<MobileControlStudioProps> = ({ showTo
               <span>{isPublishingOta ? 'Compilation & envoi OTA en cours...' : 'Publier la mise à jour OTA vers les téléphones'}</span>
             </button>
           </div>
+
         </div>
       )}
 
@@ -755,6 +1008,7 @@ export const MobileControlStudio: React.FC<MobileControlStudioProps> = ({ showTo
               />
             </div>
           </div>
+
         </div>
       )}
 
@@ -842,6 +1096,7 @@ export const MobileControlStudio: React.FC<MobileControlStudioProps> = ({ showTo
               </div>
             ))}
           </div>
+
         </div>
       )}
     </div>

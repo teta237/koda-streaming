@@ -70,7 +70,7 @@ class ExoPlayerAdsActivity : AppCompatActivity() {
     private var adsLoader: ImaAdsLoader? = null
     private lateinit var playerView: PlayerView
 
-    // ⚡ Balise VAST générée dynamiquement par votre serveur CinéStream :
+    // ⚡ Balise VAST générée dynamiquement par votre serveur Koda :
     private val vastAdTagUri = Uri.parse("${vastAdTagUrl}")
 
     override fun onCreate(savedInstanceState: Bundle?) {

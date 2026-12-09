@@ -174,7 +174,7 @@ export const OnboardingScreen: React.FC<OnboardingScreenProps> = ({ onFinish }) 
               <div className="flex items-center justify-around pt-1.5 border-t border-white/10 text-[8px] text-slate-400">
                 <span className="flex flex-col items-center text-amber-400 font-bold"><Home className="w-3.5 h-3.5" />Accueil</span>
                 <span className="flex flex-col items-center"><Compass className="w-3.5 h-3.5" />Explorer</span>
-                <span className="flex flex-col items-center"><Clapperboard className="w-3.5 h-3.5" />Shorts</span>
+                <span className="flex flex-col items-center"><Clapperboard className="w-3.5 h-3.5" />Drama</span>
                 <span className="flex flex-col items-center"><Bookmark className="w-3.5 h-3.5" />Ma Liste</span>
               </div>
             </div>

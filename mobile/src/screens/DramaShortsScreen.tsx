@@ -1,7 +1,9 @@
 import React, { useState, useEffect, useRef } from 'react';
 import Hls from 'hls.js';
 import { MediaItem, Episode, AdConfig } from '../types';
-import { getBaseApiUrl } from '../services/api';
+import { getBaseApiUrl, fetchRealComments, postRealComment, likeRealComment, RealComment } from '../services/api';
+import { extractStreamLocally } from '../services/nativeStreamExtractor';
+import { registerNativeStreamHeaders } from '../services/nativeVideoPlayer';
 import {
   ArrowLeft,
   Play,
@@ -34,6 +36,7 @@ interface DramaShortsScreenProps {
   isVip: boolean;
   onOpenVip: () => void;
   adConfig?: AdConfig;
+  currentUsername?: string;
 }
 
 export const DramaShortsScreen: React.FC<DramaShortsScreenProps> = ({
@@ -44,6 +47,7 @@ export const DramaShortsScreen: React.FC<DramaShortsScreenProps> = ({
   isVip,
   onOpenVip,
   adConfig,
+  currentUsername,
 }) => {
   // Current Drama Index
   const initialIndex = Math.max(
@@ -118,6 +122,7 @@ export const DramaShortsScreen: React.FC<DramaShortsScreenProps> = ({
   const [currentTime, setCurrentTime] = useState<number>(0);
   const [duration, setDuration] = useState<number>(0);
   const [isBuffering, setIsBuffering] = useState<boolean>(false);
+  const [streamUnavailable, setStreamUnavailable] = useState<boolean>(false);
 
   // Auto-hide UI Controls after 3.5s of user inactivity (exact request)
   const [showControls, setShowControls] = useState<boolean>(true);
@@ -153,12 +158,20 @@ export const DramaShortsScreen: React.FC<DramaShortsScreenProps> = ({
   // Sheets / Drawers
   const [showEpisodeSheet, setShowEpisodeSheet] = useState<boolean>(false);
   const [showCommentSheet, setShowCommentSheet] = useState<boolean>(false);
-  const [comments, setComments] = useState<{ id: string; user: string; text: string; time: string; likes: number }[]>([
-    { id: '1', user: 'Camille_Drama', text: 'Impossible de m’arrêter ! Le retournement de situation à l’épisode 4 est dingue.', time: 'Il y a 10m', likes: 24 },
-    { id: '2', user: 'Julien92', text: 'La VF est super bien doublée, on dirait une vraie série.', time: 'Il y a 25m', likes: 18 },
-    { id: '3', user: 'Sarah_Love', text: 'Le CEO est trop charismatique, vivement la suite !', time: 'Il y a 1h', likes: 9 },
-  ]);
+  const [comments, setComments] = useState<RealComment[]>([]);
   const [newComment, setNewComment] = useState<string>('');
+  const [replyingTo, setReplyingTo] = useState<{ id: string; author: string } | null>(null);
+
+  useEffect(() => {
+    if (!currentDrama?.id) return;
+    let cancelled = false;
+    fetchRealComments(currentDrama.id).then((list) => {
+      if (!cancelled) setComments(list);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [currentDrama?.id]);
 
   // DramaBox Ads / Monetization Gate
   const [isPaidMonetizationActive, setIsPaidMonetizationActive] = useState<boolean>(false);
@@ -171,8 +184,10 @@ export const DramaShortsScreen: React.FC<DramaShortsScreenProps> = ({
 
   // ─── 100% BACKOFFICE CONTROLLED SHORTS ADS SYSTEM ───
   const shortsAds = adConfig?.shortsAds;
-  // If user is VIP, areAdsActive is strictly FALSE (100% Zero Ads)
-  const areAdsActive = !isVip && Boolean(adConfig?.enabled ?? true) && Boolean(shortsAds?.enabled ?? true);
+  const maxShortAds = shortsAds?.maxAdsPerVideo ?? -1;
+  // If user is VIP or maxAdsPerVideo === 0, areAdsActive is strictly FALSE (100% Zero Ads)
+  const areAdsActive = !isVip && Boolean(adConfig?.enabled ?? true) && Boolean(shortsAds?.enabled ?? true) && maxShortAds !== 0;
+  const shortsAdsShownRef = useRef<number>(0);
 
   // Interstitial Ad State (Triggered between episodes according to frequency)
   const [showInterstitialAd, setShowInterstitialAd] = useState<boolean>(false);
@@ -189,28 +204,36 @@ export const DramaShortsScreen: React.FC<DramaShortsScreenProps> = ({
   // In-Player Closeable VIP Modal State (does NOT kick the user out of the player)
   const [isVipModalOpen, setIsVipModalOpen] = useState<boolean>(false);
 
-  // Interstitial countdown ticker
+  // Interstitial countdown ticker (auto-advances when countdown reaches 0)
   useEffect(() => {
     if (!showInterstitialAd) return;
     const interval = setInterval(() => {
       setInterstitialCountdown((prev) => {
         if (prev <= 1) {
           setCanSkipInterstitial(true);
+          setShowInterstitialAd(false);
+          const target = pendingTargetEp || (currentEpNum + 1);
+          executeEpisodeSwitch(target);
           return 0;
         }
         return prev - 1;
       });
     }, 1000);
     return () => clearInterval(interval);
-  }, [showInterstitialAd]);
+  }, [showInterstitialAd, pendingTargetEp, currentEpNum]);
 
-  // Mid-roll countdown ticker
+  // Mid-roll countdown ticker (auto-resumes when countdown reaches 0)
   useEffect(() => {
     if (!showMidRollAd) return;
     const interval = setInterval(() => {
       setMidRollCountdown((prev) => {
         if (prev <= 1) {
           setCanSkipMidRoll(true);
+          setShowMidRollAd(false);
+          if (videoRef.current) {
+            videoRef.current.play().catch(() => {});
+            setIsPlaying(true);
+          }
           return 0;
         }
         return prev - 1;
@@ -219,19 +242,46 @@ export const DramaShortsScreen: React.FC<DramaShortsScreenProps> = ({
     return () => clearInterval(interval);
   }, [showMidRollAd]);
 
+  const stopCurrentMedia = () => {
+    if (hlsRef.current) {
+      try {
+        hlsRef.current.destroy();
+      } catch {}
+      hlsRef.current = null;
+    }
+    const v = videoRef.current;
+    if (v) {
+      try {
+        v.pause();
+        v.muted = true;
+        v.removeAttribute('src');
+        v.load();
+      } catch {}
+    }
+  };
+
+  // Ensure audio/video is completely stopped on unmount (leaving DramaShortsScreen)
+  useEffect(() => {
+    return () => {
+      stopCurrentMedia();
+    };
+  }, []);
+
   // Setup video stream on drama / episode change (avec résolution dynamique du flux distant)
   useEffect(() => {
+    stopCurrentMedia();
     if (!currentDrama) return;
 
     // Check if episode is locked
     if (!isEpisodeUnlocked) {
-      if (videoRef.current) videoRef.current.pause();
       setIsPlaying(false);
       return;
     }
 
     let isCancelled = false;
     setIsBuffering(true);
+    setStreamUnavailable(false);
+    shortsAdsShownRef.current = 0;
 
     const flexWatchUrl = flexId
       ? `https://flextv.dramafren.org/index.php?page=watch&id=${flexId}&no=${currentEpNum}`
@@ -258,9 +308,13 @@ export const DramaShortsScreen: React.FC<DramaShortsScreenProps> = ({
         allCandidates.push(u);
       }
     };
-    pushCandidate(candidateUrl);
-    for (const srv of currentEpisode?.servers || []) {
-      pushCandidate(srv.embedUrl || (srv as any).url);
+    // Prioritize instant non-expiring direct .m3u8/.mp4 URLs first (0ms start),
+    // and only prioritize watch-page refresh first for expirable flextv.cc auth_key links
+    const hasExpiringAuthKey = candidateUrl.includes('flextv.cc') && candidateUrl.includes('auth_key=');
+    const isDirectPlayable =
+      !hasExpiringAuthKey && (candidateUrl.includes('.m3u8') || candidateUrl.includes('.mp4'));
+    if (isDirectPlayable) {
+      pushCandidate(candidateUrl);
     }
     if (dwWatchUrl) {
       pushCandidate(dwWatchUrl);
@@ -272,15 +326,48 @@ export const DramaShortsScreen: React.FC<DramaShortsScreenProps> = ({
       pushCandidate(`${flexWatchUrl}&server=2`);
       pushCandidate(`${flexWatchUrl}&server=3`);
     }
+    if (!isDirectPlayable) {
+      pushCandidate(candidateUrl);
+    }
+    for (const srv of currentEpisode?.servers || []) {
+      pushCandidate(srv.embedUrl || (srv as any).url);
+    }
     candidateUrlsRef.current = allCandidates;
     currentCandidateIdxRef.current = 0;
 
     const baseApi = getBaseApiUrl();
 
-    const playStream = (url: string) => {
+    const safePlayVideo = (video: HTMLVideoElement) => {
+      video.play().then(() => {
+        setIsPlaying(true);
+        setIsBuffering(false);
+      }).catch(() => {
+        video.muted = true;
+        setIsMuted(true);
+        video.play().then(() => {
+          setIsPlaying(true);
+          setIsBuffering(false);
+        }).catch(() => {
+          setIsPlaying(false);
+          setIsBuffering(false);
+        });
+      });
+    };
+
+    const playStream = (url: string, explicitHeaders?: Record<string, string>) => {
       if (isCancelled || !videoRef.current) return;
+      setStreamUnavailable(false);
       setIsBuffering(false);
       const video = videoRef.current;
+
+      // Activate native Android HttpURLConnection interceptor for direct Drama streams
+      if (!url.includes('/api/proxy-stream') && url.startsWith('http')) {
+        let fallbackOrigin = 'https://dramafren.org/';
+        try {
+          fallbackOrigin = `${new URL(url).origin}/`;
+        } catch {}
+        registerNativeStreamHeaders(url, explicitHeaders || { Referer: fallbackOrigin }).catch(() => {});
+      }
 
       if (hlsRef.current) {
         hlsRef.current.destroy();
@@ -289,20 +376,42 @@ export const DramaShortsScreen: React.FC<DramaShortsScreenProps> = ({
 
       if (url.includes('.m3u8')) {
         if (Hls.isSupported()) {
-          const hls = new Hls({ enableWorker: true, lowLatencyMode: true });
+          let stallRecoveryCount = 0;
+          const hls = new Hls({
+            enableWorker: true,
+            lowLatencyMode: false,
+            startLevel: 0,
+            abrEwmaDefaultEstimate: 500000,
+            maxBufferLength: 25,
+            maxMaxBufferLength: 45,
+            fragLoadingMaxRetry: 5,
+            manifestLoadingMaxRetry: 4,
+            fragLoadingTimeOut: 12000,
+            manifestLoadingTimeOut: 10000,
+          });
           hlsRef.current = hls;
           hls.loadSource(url);
           hls.attachMedia(video);
           hls.on(Hls.Events.MANIFEST_PARSED, () => {
+            if (isCancelled) return;
+            video.muted = isMuted;
             video.currentTime = 0;
-            video.play().catch(() => {});
-            setIsPlaying(true);
+            safePlayVideo(video);
           });
           hls.on(Hls.Events.ERROR, (_, errData) => {
             if (errData.fatal) {
-              if (errData.type === Hls.ErrorTypes.NETWORK_ERROR || errData.type === Hls.ErrorTypes.MEDIA_ERROR) {
-                hls.destroy();
-                tryNextBackupServer();
+              hls.destroy();
+              tryNextBackupServer();
+            } else if (
+              errData.details === Hls.ErrorDetails.BUFFER_STALLED_ERROR ||
+              errData.details === Hls.ErrorDetails.FRAG_LOAD_TIMEOUT ||
+              errData.details === Hls.ErrorDetails.FRAG_LOAD_ERROR
+            ) {
+              stallRecoveryCount++;
+              if (stallRecoveryCount <= 2) {
+                try {
+                  hls.startLoad();
+                } catch {}
               } else {
                 hls.destroy();
                 tryNextBackupServer();
@@ -310,18 +419,18 @@ export const DramaShortsScreen: React.FC<DramaShortsScreenProps> = ({
             }
           });
         } else if (video.canPlayType('application/vnd.apple.mpegurl')) {
+          video.muted = isMuted;
           video.src = url;
           video.currentTime = 0;
-          video.play().catch(() => {});
-          setIsPlaying(true);
+          safePlayVideo(video);
         }
       } else {
+        video.muted = isMuted;
         if (video.src !== url) {
           video.src = url;
         }
         video.currentTime = 0;
-        video.play().catch(() => {});
-        setIsPlaying(true);
+        safePlayVideo(video);
       }
     };
 
@@ -331,29 +440,65 @@ export const DramaShortsScreen: React.FC<DramaShortsScreenProps> = ({
         currentCandidateIdxRef.current = i;
         const u = candidateUrlsRef.current[i];
         try {
+          if (u.startsWith(`${baseApi}/api/proxy-stream`) || u.includes('/api/proxy-stream')) {
+            playStream(u);
+            return;
+          }
           if (u.includes('.m3u8') || u.includes('.mp4')) {
-            playStream(`${baseApi}/api/proxy-stream?url=${encodeURIComponent(u)}`);
+            // Direct CDN first for instant speed (no VPS bottleneck)
+            const proxyBackup = `${baseApi}/api/proxy-stream?url=${encodeURIComponent(u)}`;
+            if (!candidateUrlsRef.current.includes(proxyBackup)) {
+              candidateUrlsRef.current.splice(i + 1, 0, proxyBackup);
+            }
+            playStream(u);
+            return;
+          }
+          const localRes = await extractStreamLocally(u).catch(() => null);
+          if (isCancelled) return;
+          if (localRes?.streamUrl && !localRes.streamUrl.includes('/sample.mp4')) {
+            await registerNativeStreamHeaders(localRes.streamUrl, localRes.headers);
+            const proxyBackup = `${baseApi}/api/proxy-stream?url=${encodeURIComponent(localRes.streamUrl)}`;
+            if (!candidateUrlsRef.current.includes(proxyBackup)) {
+              candidateUrlsRef.current.splice(i + 1, 0, proxyBackup);
+            }
+            playStream(localRes.streamUrl, localRes.headers);
             return;
           }
           const res = await fetch(`${baseApi}/api/stream-url?url=${encodeURIComponent(u)}`);
           const data = await res.json();
           if (isCancelled) return;
           if (data.success && data.streamUrl && !data.streamUrl.includes('/sample.mp4')) {
-            const streamToPlay = data.proxyUrl ? `${baseApi}${data.proxyUrl}` : data.streamUrl;
-            playStream(streamToPlay);
+            if (data.proxyUrl) {
+              const proxyBackup = `${baseApi}${data.proxyUrl}`;
+              if (!candidateUrlsRef.current.includes(proxyBackup)) {
+                candidateUrlsRef.current.splice(i + 1, 0, proxyBackup);
+              }
+            }
+            playStream(data.streamUrl);
             return;
           }
         } catch {
           // silently try next server
         }
       }
-      if (!isCancelled) setIsBuffering(false);
+      if (!isCancelled) {
+        setIsBuffering(false);
+        setIsPlaying(false);
+        // Silent auto-advance to next drama instead of showing an error screen
+        if (dramas.length > 1) {
+          setCurrentDramaIndex((idx) => (idx + 1) % dramas.length);
+          setCurrentEpNum(1);
+        } else {
+          setStreamUnavailable(true);
+        }
+      }
     };
 
     // Resolve first working server from candidateUrlsRef
     (async () => {
       if (allCandidates.length === 0) {
         setIsBuffering(false);
+        setStreamUnavailable(true);
         return;
       }
       for (let i = 0; i < allCandidates.length; i++) {
@@ -361,29 +506,78 @@ export const DramaShortsScreen: React.FC<DramaShortsScreenProps> = ({
         currentCandidateIdxRef.current = i;
         const u = allCandidates[i];
         if (u.includes('.m3u8') || u.includes('.mp4')) {
-          playStream(`${baseApi}/api/proxy-stream?url=${encodeURIComponent(u)}`);
+          const proxyBackup = `${baseApi}/api/proxy-stream?url=${encodeURIComponent(u)}`;
+          if (!candidateUrlsRef.current.includes(proxyBackup)) {
+            candidateUrlsRef.current.splice(i + 1, 0, proxyBackup);
+          }
+          playStream(u);
           return;
         }
         try {
+          const localRes = await extractStreamLocally(u).catch(() => null);
+          if (isCancelled) return;
+          if (localRes?.streamUrl && !localRes.streamUrl.includes('/sample.mp4')) {
+            await registerNativeStreamHeaders(localRes.streamUrl, localRes.headers);
+            const proxyBackup = `${baseApi}/api/proxy-stream?url=${encodeURIComponent(localRes.streamUrl)}`;
+            if (!candidateUrlsRef.current.includes(proxyBackup)) {
+              candidateUrlsRef.current.splice(i + 1, 0, proxyBackup);
+            }
+            playStream(localRes.streamUrl, localRes.headers);
+            return;
+          }
           const res = await fetch(`${baseApi}/api/stream-url?url=${encodeURIComponent(u)}`);
           const data = await res.json();
           if (isCancelled) return;
           if (data.success && data.streamUrl && !data.streamUrl.includes('/sample.mp4')) {
-            const streamToPlay = data.proxyUrl ? `${baseApi}${data.proxyUrl}` : data.streamUrl;
-            playStream(streamToPlay);
+            if (data.proxyUrl) {
+              const proxyBackup = `${baseApi}${data.proxyUrl}`;
+              if (!candidateUrlsRef.current.includes(proxyBackup)) {
+                candidateUrlsRef.current.splice(i + 1, 0, proxyBackup);
+              }
+            }
+            playStream(data.streamUrl);
             return;
           }
         } catch {
           // try next server
         }
       }
-      if (!isCancelled) setIsBuffering(false);
+      if (!isCancelled) {
+        setIsBuffering(false);
+        setIsPlaying(false);
+        if (dramas.length > 1) {
+          setCurrentDramaIndex((idx) => (idx + 1) % dramas.length);
+          setCurrentEpNum(1);
+        } else {
+          setStreamUnavailable(true);
+        }
+      }
     })();
 
     return () => {
       isCancelled = true;
+      stopCurrentMedia();
     };
   }, [currentDramaIndex, currentEpNum, isEpisodeUnlocked]);
+
+  // Background pre-resolution of Episode N+1 so switching episodes is instant
+  useEffect(() => {
+    if (!currentDrama || currentEpNum >= totalEpCount) return;
+    const nextEpNum = currentEpNum + 1;
+    const nextEpObj = episodesList.find((e) => e.episodeNumber === nextEpNum);
+    const nextDirect = nextEpObj?.directVideoUrl || nextEpObj?.servers?.[0]?.embedUrl || '';
+    const nextWatchUrl =
+      dramawaveId && sourcePlatform
+        ? `https://${sourcePlatform}.dramafren.org/index.php?page=watch&id=${dramawaveId}&ep=${nextEpNum}&lang=${sourcePlatform === 'dramapops' ? 'fr' : 'fr-FR'}`
+        : flexId
+        ? `https://flextv.dramafren.org/index.php?page=watch&id=${flexId}&no=${nextEpNum}`
+        : nextDirect;
+    if (!nextWatchUrl || !nextWatchUrl.startsWith('http')) return;
+    const timer = setTimeout(() => {
+      extractStreamLocally(nextWatchUrl).catch(() => {});
+    }, 800);
+    return () => clearTimeout(timer);
+  }, [currentDrama?.id, currentEpNum, totalEpCount]);
 
   // Video event handlers
   const handleTimeUpdate = () => {
@@ -393,16 +587,18 @@ export const DramaShortsScreen: React.FC<DramaShortsScreenProps> = ({
     setCurrentTime(cur);
     setDuration(dur);
 
-    // Mid-Roll Trigger (100% Backoffice configured timing)
+    // Mid-Roll Trigger (100% Backoffice configured timing & maxAdsPerVideo cap)
     const midRollSeconds = shortsAds?.midRollSeconds ?? 25;
     if (
       areAdsActive &&
+      (maxShortAds < 0 || shortsAdsShownRef.current < maxShortAds) &&
       !showInterstitialAd &&
       !showMidRollAd &&
       dur > 20 &&
       cur >= midRollSeconds &&
       midRollTriggeredForEpRef.current !== currentEpNum
     ) {
+      shortsAdsShownRef.current += 1;
       midRollTriggeredForEpRef.current = currentEpNum;
       videoRef.current.pause();
       setIsPlaying(false);
@@ -452,11 +648,12 @@ export const DramaShortsScreen: React.FC<DramaShortsScreenProps> = ({
   const handleSelectEpisode = (epNum: number) => {
     if (epNum === currentEpNum) return;
 
-    // Check if Interstitial Ad should trigger (every N episodes)
+    // Check if Interstitial Ad should trigger (every N episodes, respecting maxAdsPerVideo)
     const freq = shortsAds?.interstitialFrequency ?? 2;
-    const shouldTriggerInterstitial = areAdsActive && epNum > 1 && (epNum % freq === 0);
+    const shouldTriggerInterstitial = areAdsActive && (maxShortAds < 0 || shortsAdsShownRef.current < maxShortAds) && epNum > 1 && (epNum % freq === 0);
 
     if (shouldTriggerInterstitial) {
+      shortsAdsShownRef.current += 1;
       if (videoRef.current) videoRef.current.pause();
       setIsPlaying(false);
       setPendingTargetEp(epNum);
@@ -502,6 +699,8 @@ export const DramaShortsScreen: React.FC<DramaShortsScreenProps> = ({
     }, 1000);
   };
 
+  const touchStartYRef = useRef<number | null>(null);
+
   // Switch Dramas (Swipe Up / Down or Switch buttons)
   const handleNextDrama = () => {
     if (currentDramaIndex < dramas.length - 1) {
@@ -517,20 +716,18 @@ export const DramaShortsScreen: React.FC<DramaShortsScreenProps> = ({
     }
   };
 
-  const handleAddComment = (e: React.FormEvent) => {
+  const handleAddComment = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!newComment.trim()) return;
-    setComments([
-      {
-        id: String(Date.now()),
-        user: 'Moi',
-        text: newComment.trim(),
-        time: 'À l’instant',
-        likes: 0,
-      },
-      ...comments,
-    ]);
+    if (!newComment.trim() || !currentDrama?.id) return;
+    const updated = await postRealComment(currentDrama.id, {
+      author: currentUsername || 'Visiteur',
+      text: newComment.trim(),
+      rating: 5,
+      parentId: replyingTo?.id,
+    });
+    if (updated.length > 0) setComments(updated);
     setNewComment('');
+    setReplyingTo(null);
   };
 
   return (
@@ -547,16 +744,46 @@ export const DramaShortsScreen: React.FC<DramaShortsScreenProps> = ({
           }
         }}
         onDoubleClick={handleDoubleTap}
-        onTouchStart={resetControlsTimeout}
+        onTouchStart={(e) => {
+          resetControlsTimeout();
+          touchStartYRef.current = e.touches?.[0]?.clientY ?? null;
+        }}
+        onTouchEnd={(e) => {
+          const startY = touchStartYRef.current;
+          touchStartYRef.current = null;
+          if (startY === null) return;
+          const endY = e.changedTouches?.[0]?.clientY;
+          if (typeof endY !== 'number') return;
+          const dy = startY - endY;
+          if (dy > 55) {
+            handleNextDrama();
+          } else if (dy < -55) {
+            handlePrevDrama();
+          }
+        }}
         onMouseMove={resetControlsTimeout}
       >
         <video
           ref={videoRef}
+          poster={currentEpisode?.thumbnail || currentDrama?.poster}
           playsInline
           muted={isMuted}
           onTimeUpdate={handleTimeUpdate}
           onWaiting={() => setIsBuffering(true)}
-          onPlaying={() => setIsBuffering(false)}
+          onCanPlay={() => setIsBuffering(false)}
+          onLoadedData={() => setIsBuffering(false)}
+          onPlaying={() => {
+            setIsBuffering(false);
+            setIsPlaying(true);
+            setStreamUnavailable(false);
+            // Pre-resolve next drama's episode 1 locally on device for instant swipe (0 VPS load)
+            const nextDrama = dramas[currentDramaIndex + 1];
+            const nextDramaEp1 = nextDrama?.seasons?.[0]?.episodes?.[0];
+            const nextDramaUrl = nextDramaEp1?.directVideoUrl || nextDramaEp1?.servers?.[0]?.embedUrl || (nextDramaEp1?.servers?.[0] as any)?.url;
+            if (nextDramaUrl && !nextDramaUrl.includes('.m3u8') && !nextDramaUrl.includes('.mp4')) {
+              extractStreamLocally(nextDramaUrl).catch(() => {});
+            }
+          }}
           onEnded={handleEnded}
           onError={() => {
             const baseApi = getBaseApiUrl();
@@ -564,9 +791,9 @@ export const DramaShortsScreen: React.FC<DramaShortsScreenProps> = ({
             if (nextIdx < candidateUrlsRef.current.length) {
               currentCandidateIdxRef.current = nextIdx;
               const u = candidateUrlsRef.current[nextIdx];
-              if (u.includes('.m3u8') || u.includes('.mp4')) {
+              if (u.startsWith(`${baseApi}/api/proxy-stream`) || u.includes('/api/proxy-stream') || u.includes('.m3u8') || u.includes('.mp4')) {
                 if (videoRef.current) {
-                  videoRef.current.src = `${baseApi}/api/proxy-stream?url=${encodeURIComponent(u)}`;
+                  videoRef.current.src = u;
                   videoRef.current.play().catch(() => {});
                 }
               } else {
@@ -574,7 +801,7 @@ export const DramaShortsScreen: React.FC<DramaShortsScreenProps> = ({
                   .then((r) => r.json())
                   .then((d) => {
                     if (d.success && d.streamUrl && !d.streamUrl.includes('/sample.mp4') && videoRef.current) {
-                      videoRef.current.src = d.proxyUrl ? `${baseApi}${d.proxyUrl}` : d.streamUrl;
+                      videoRef.current.src = d.streamUrl;
                       videoRef.current.play().catch(() => {});
                     }
                   })
@@ -593,7 +820,7 @@ export const DramaShortsScreen: React.FC<DramaShortsScreenProps> = ({
         )}
 
         {/* Center Pause Indicator */}
-        {!isPlaying && isEpisodeUnlocked && (
+        {!isPlaying && !isBuffering && isEpisodeUnlocked && (
           <div className="absolute inset-0 flex items-center justify-center pointer-events-none z-20">
             <div className="w-16 h-16 rounded-full bg-black/60 backdrop-blur-md flex items-center justify-center border border-white/20">
               <Play className="w-8 h-8 fill-current ml-1 text-white" />
@@ -602,9 +829,31 @@ export const DramaShortsScreen: React.FC<DramaShortsScreenProps> = ({
         )}
 
         {/* Buffering Spinner */}
-        {isBuffering && (
+        {isBuffering && !streamUnavailable && (
           <div className="absolute inset-0 flex items-center justify-center pointer-events-none z-20">
             <div className="w-10 h-10 rounded-full border-4 border-rose-500/20 border-t-rose-500 animate-spin" />
+          </div>
+        )}
+
+        {/* Stream Unavailable Notice (only when all servers for this episode are dead) */}
+        {streamUnavailable && isEpisodeUnlocked && (
+          <div className="absolute inset-0 flex flex-col items-center justify-center bg-black/75 backdrop-blur-xs z-25 p-6 text-center gap-3">
+            <p className="text-xs font-bold text-rose-300">Flux indisponible sur cet épisode sur la source distante.</p>
+            <button
+              onClick={(e) => {
+                e.stopPropagation();
+                if (currentDramaIndex < dramas.length - 1) {
+                  setCurrentDramaIndex((idx) => idx + 1);
+                  setCurrentEpNum(1);
+                } else {
+                  setCurrentDramaIndex(0);
+                  setCurrentEpNum(1);
+                }
+              }}
+              className="px-4 py-2 rounded-full bg-rose-500 text-black font-black text-xs cursor-pointer"
+            >
+              Passer au Drama suivant ▶
+            </button>
           </div>
         )}
       </div>
@@ -944,23 +1193,68 @@ export const DramaShortsScreen: React.FC<DramaShortsScreenProps> = ({
             </div>
 
             <div className="flex-1 overflow-y-auto no-scrollbar space-y-2.5">
-              {comments.map((c) => (
-                <div key={c.id} className="p-2.5 rounded-xl bg-white/5 space-y-1">
-                  <div className="flex items-center justify-between">
-                    <span className="text-xs font-bold text-rose-400">{c.user}</span>
-                    <span className="text-[10px] text-slate-500">{c.time}</span>
+              {comments.length === 0 ? (
+                <p className="text-center py-6 text-xs text-slate-400">
+                  Aucun commentaire pour le moment. Soyez le premier à commenter !
+                </p>
+              ) : (
+                comments.map((c) => (
+                  <div key={c.id} className="p-2.5 rounded-xl bg-white/5 space-y-1.5">
+                    <div className="flex items-center justify-between">
+                      <span className="text-xs font-bold text-rose-400">{c.author}</span>
+                      <span className="text-[10px] text-slate-500">
+                        {new Date(c.createdAt).toLocaleDateString('fr-FR')}
+                      </span>
+                    </div>
+                    <p className="text-xs text-slate-200">{c.text}</p>
+                    <div className="flex items-center justify-between pt-0.5">
+                      <button
+                        onClick={() => setReplyingTo({ id: c.id, author: c.author })}
+                        className="text-[11px] font-bold text-slate-400 hover:text-rose-400"
+                      >
+                        Répondre
+                      </button>
+                      <button
+                        onClick={async () => {
+                          if (!currentDrama?.id) return;
+                          const updated = await likeRealComment(currentDrama.id, c.id);
+                          if (updated.length > 0) setComments(updated);
+                        }}
+                        className="text-[11px] font-bold text-slate-400 hover:text-rose-400"
+                      >
+                        ♥ {c.likes || 0}
+                      </button>
+                    </div>
+                    {Array.isArray(c.replies) && c.replies.length > 0 && (
+                      <div className="pl-3 ml-1 border-l border-white/10 space-y-1.5 pt-1">
+                        {c.replies.map((rep) => (
+                          <div key={rep.id} className="p-2 rounded-lg bg-black/40 space-y-0.5">
+                            <span className="text-[11px] font-bold text-cyan-300">{rep.author}</span>
+                            <p className="text-[11px] text-slate-200">{rep.text}</p>
+                          </div>
+                        ))}
+                      </div>
+                    )}
                   </div>
-                  <p className="text-xs text-slate-200">{c.text}</p>
-                </div>
-              ))}
+                ))
+              )}
             </div>
+
+            {replyingTo && (
+              <div className="flex items-center justify-between px-2.5 py-1 rounded-lg bg-rose-500/15 border border-rose-500/30 text-[11px] text-rose-300">
+                <span>Réponse à <strong>@{replyingTo.author}</strong></span>
+                <button type="button" onClick={() => setReplyingTo(null)} className="text-slate-300 hover:text-white">
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            )}
 
             <form onSubmit={handleAddComment} className="flex gap-2 pt-2 border-t border-white/10">
               <input
                 type="text"
                 value={newComment}
                 onChange={(e) => setNewComment(e.target.value)}
-                placeholder="Votre avis sur cet épisode..."
+                placeholder={replyingTo ? `Répondre à @${replyingTo.author}...` : 'Votre avis sur ce drama...'}
                 className="flex-1 bg-black/50 border border-white/15 rounded-xl px-3 py-2 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-rose-500"
               />
               <button
@@ -995,24 +1289,19 @@ export const DramaShortsScreen: React.FC<DramaShortsScreenProps> = ({
             <div className="absolute inset-0 bg-gradient-to-b from-black/80 via-black/60 to-black" />
           </div>
 
-          {/* Top Bar: Sponsor Label + Skip Timer */}
-          <div className="relative z-10 flex items-center justify-between pt-2">
-            <div className="flex items-center gap-1.5 px-3 py-1 rounded-full bg-amber-500/20 border border-amber-500/40 text-amber-300 text-[10px] font-black uppercase tracking-wider">
-              <Sparkles className="w-3 h-3 text-amber-400" />
-              <span>Sponsorisé • {shortsAds?.title || 'Koda Shorts'}</span>
-            </div>
-
+          {/* Top Bar: Minimal Skip Timer (no extra ad labels) */}
+          <div className="relative z-10 flex items-center justify-end pt-2">
             {canSkipInterstitial ? (
               <button
                 onClick={handleSkipInterstitial}
                 className="px-3.5 py-1.5 rounded-full bg-white text-black font-black text-xs flex items-center gap-1 shadow-xl hover:bg-slate-100 active:scale-95 transition-all cursor-pointer"
               >
-                <span>Passer l'annonce</span>
+                <span>Passer</span>
                 <SkipForward className="w-3.5 h-3.5 fill-current" />
               </button>
             ) : (
               <div className="px-3 py-1 rounded-full bg-black/70 border border-white/20 text-white font-mono text-[11px] font-bold">
-                Passer dans {interstitialCountdown}s
+                {interstitialCountdown}s
               </div>
             )}
           </div>
@@ -1075,24 +1364,19 @@ export const DramaShortsScreen: React.FC<DramaShortsScreenProps> = ({
             <div className="absolute inset-0 bg-gradient-to-b from-black/80 via-black/60 to-black" />
           </div>
 
-          {/* Top Bar: Sponsor Label + Skip Timer */}
-          <div className="relative z-10 flex items-center justify-between pt-2">
-            <div className="flex items-center gap-1.5 px-3 py-1 rounded-full bg-rose-500/20 border border-rose-500/40 text-rose-300 text-[10px] font-black uppercase tracking-wider">
-              <Sparkles className="w-3 h-3 text-rose-400" />
-              <span>Coupure Publicitaire • Koda</span>
-            </div>
-
+          {/* Top Bar: Minimal Skip Timer (no extra ad labels) */}
+          <div className="relative z-10 flex items-center justify-end pt-2">
             {canSkipMidRoll ? (
               <button
                 onClick={handleSkipMidRoll}
                 className="px-3.5 py-1.5 rounded-full bg-white text-black font-black text-xs flex items-center gap-1 shadow-xl hover:bg-slate-100 active:scale-95 transition-all cursor-pointer"
               >
-                <span>Reprendre la vidéo</span>
+                <span>Reprendre</span>
                 <Play className="w-3.5 h-3.5 fill-current ml-0.5" />
               </button>
             ) : (
               <div className="px-3 py-1 rounded-full bg-black/70 border border-white/20 text-white font-mono text-[11px] font-bold">
-                Passer dans {midRollCountdown}s
+                {midRollCountdown}s
               </div>
             )}
           </div>

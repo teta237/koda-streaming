@@ -16,6 +16,8 @@ interface HomeScreenProps {
   onSeeAllCategory: (categoryName: string) => void;
   onOpenSearch: () => void;
   onOpenAccount: () => void;
+  onOpenNotifications?: () => void;
+  unreadNotificationsCount?: number;
   searchQuery: string;
   onSearchChange: (q: string) => void;
   isVip: boolean;
@@ -31,6 +33,8 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
   onSeeAllCategory,
   onOpenSearch,
   onOpenAccount,
+  onOpenNotifications,
+  unreadNotificationsCount = 0,
   searchQuery,
   onSearchChange,
   isVip,
@@ -183,6 +187,8 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
         onOpenVip={onOpenVip}
         onOpenSearch={onOpenSearch}
         onOpenAccount={onOpenAccount}
+        onOpenNotifications={onOpenNotifications}
+        unreadNotificationsCount={unreadNotificationsCount}
         searchQuery={searchQuery}
         onSearchChange={onSearchChange}
         isVip={isVip}

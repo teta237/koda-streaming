@@ -75,7 +75,7 @@ export const HeroBanner: React.FC<HeroBannerProps> = ({
             <span>•</span>
             <span>{(current.genres || ['Action']).join(', ')}</span>
             <span>•</span>
-            <span className="text-zinc-400">Source: {current.sourceSite || 'CinéStream'}</span>
+            <span className="text-zinc-400">Source: {current.sourceSite || 'Koda'}</span>
           </div>
 
           {/* Synopsis */}

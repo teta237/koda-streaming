@@ -30,7 +30,8 @@ import {
   ChevronsRight,
   Copy,
   Flame,
-  Globe2
+  Globe2,
+  Upload
 } from 'lucide-react';
 import { MediaItem, Season, Episode } from '../types/streaming';
 import { safeJsonStringify } from '../utils/safeJson';
@@ -72,6 +73,7 @@ interface MassExportStudioProps {
   onSwitchToFrontOffice: () => void;
   showToast: (msg: string) => void;
   onOpenRadar?: () => void;
+  initialMode?: 'import' | 'export';
 }
 
 // Preset popular suggestions
@@ -163,9 +165,12 @@ export const MassExportStudio: React.FC<MassExportStudioProps> = ({
   onSwitchToFrontOffice,
   showToast,
   onOpenRadar,
+  initialMode = 'import',
 }) => {
   // Main Studio Mode: 'import' (Extraction & Scraping) vs 'export' (Exporter le catalogue par genre / format)
-  const [studioMode, setStudioMode] = useState<'import' | 'export'>('import');
+  const [studioMode, setStudioMode] = useState<'import' | 'export'>(initialMode);
+  const [isRestoringJson, setIsRestoringJson] = useState<boolean>(false);
+  const [restoreProgress, setRestoreProgress] = useState<{ done: number; total: number } | null>(null);
 
   // Source Platform for Mass Import: 'french-stream' (Films & Séries) vs 'french-manga' (Animés & Mangas)
   const [sourcePlatform, setSourcePlatform] = useState<'french-stream' | 'french-manga'>('french-stream');
@@ -727,9 +732,104 @@ export const MassExportStudio: React.FC<MassExportStudioProps> = ({
 
       {studioMode === 'export' ? (
         /* ========================================================================= */
-        /* SECTION 2: EXPORTATION STUDIO PAR GENRE & TYPE                            */
+        /* SECTION 2: EXPORTATION & RESTAURATION DU CATALOGUE                        */
         /* ========================================================================= */
         <div className="space-y-6">
+          {/* Restauration rapide depuis un fichier JSON */}
+          <div className="p-5 rounded-2xl bg-gradient-to-r from-emerald-950/40 via-zinc-900 to-teal-950/30 border border-emerald-500/25 shadow-xl flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div className="space-y-1">
+              <div className="inline-flex items-center gap-2 px-2.5 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-500/30 text-emerald-300 text-[11px] font-bold uppercase tracking-wider">
+                <Upload className="w-3.5 h-3.5" />
+                <span>Restauration JSON</span>
+              </div>
+              <h3 className="text-base sm:text-lg font-black text-white">
+                Restaurer un catalogue complet depuis un fichier JSON
+              </h3>
+              <p className="text-xs text-zinc-400">
+                Importez un fichier de sauvegarde (ex. <code className="text-emerald-300">local_catalog_backup.json</code>) par paquets sécurisés vers la base du serveur.
+              </p>
+              {restoreProgress && (
+                <div className="pt-1 space-y-1">
+                  <div className="text-xs font-bold text-emerald-300">
+                    Restauration en cours : {restoreProgress.done} / {restoreProgress.total} médias...
+                  </div>
+                  <div className="w-full max-w-md h-2 rounded-full bg-black/60 overflow-hidden border border-white/10">
+                    <div
+                      className="h-full bg-emerald-500 transition-all duration-200"
+                      style={{
+                        width: `${Math.min(100, Math.round((restoreProgress.done / Math.max(1, restoreProgress.total)) * 100))}%`,
+                      }}
+                    />
+                  </div>
+                </div>
+              )}
+            </div>
+            <label
+              className={`shrink-0 inline-flex items-center justify-center gap-2 px-5 py-3 rounded-xl font-black text-xs uppercase tracking-wider cursor-pointer transition-all shadow-lg ${
+                isRestoringJson
+                  ? 'bg-zinc-700 text-zinc-300 cursor-wait'
+                  : 'bg-emerald-500 hover:bg-emerald-400 text-black active:scale-95'
+              }`}
+            >
+              <Upload className="w-4 h-4" />
+              <span>{isRestoringJson ? 'Restauration...' : 'Choisir un fichier JSON'}</span>
+              <input
+                type="file"
+                accept=".json,application/json"
+                disabled={isRestoringJson}
+                className="hidden"
+                onChange={async (e) => {
+                  const file = e.target.files?.[0];
+                  e.target.value = '';
+                  if (!file) return;
+                  try {
+                    setIsRestoringJson(true);
+                    const text = await file.text();
+                    const parsed = JSON.parse(text);
+                    const items: MediaItem[] = Array.isArray(parsed)
+                      ? parsed
+                      : Array.isArray(parsed?.items)
+                      ? parsed.items
+                      : Array.isArray(parsed?.catalog)
+                      ? parsed.catalog
+                      : [];
+                    if (items.length === 0) {
+                      showToast('Fichier JSON vide ou format invalide.');
+                      return;
+                    }
+                    setRestoreProgress({ done: 0, total: items.length });
+                    const token = localStorage.getItem('koda_admin_token') || '';
+                    let restoredCount = 0;
+                    for (let i = 0; i < items.length; i += 5) {
+                      const batch = items.slice(i, i + 5);
+                      const resp = await fetch('/api/catalog/upsert', {
+                        method: 'POST',
+                        headers: {
+                          'Content-Type': 'application/json',
+                          ...(token ? { Authorization: `Bearer ${token}` } : {}),
+                        },
+                        credentials: 'include',
+                        body: JSON.stringify({ items: batch }),
+                      });
+                      if (!resp.ok) {
+                        const errData = await resp.json().catch(() => ({}));
+                        throw new Error(errData?.error || `Erreur HTTP ${resp.status}`);
+                      }
+                      restoredCount = Math.min(i + batch.length, items.length);
+                      setRestoreProgress({ done: restoredCount, total: items.length });
+                    }
+                    onImportCompleted(items);
+                    showToast(`✅ ${restoredCount} médias restaurés avec succès !`);
+                  } catch (err: any) {
+                    showToast(`Erreur restauration : ${err?.message || 'inconnue'}`);
+                  } finally {
+                    setIsRestoringJson(false);
+                  }
+                }}
+              />
+            </label>
+          </div>
+
           <div className="p-6 rounded-2xl bg-gradient-to-r from-sky-950/40 via-zinc-900 to-indigo-950/30 border border-sky-500/20 shadow-2xl relative overflow-hidden">
             <div className="max-w-3xl space-y-2">
               <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-sky-600/20 border border-sky-500/40 text-sky-300 text-xs font-bold uppercase tracking-wider">
@@ -1792,7 +1892,7 @@ export const MassExportStudio: React.FC<MassExportStudioProps> = ({
             <div className="flex items-center justify-between text-[11px] text-zinc-400 pt-2 border-t border-zinc-800">
               <div className="flex items-center gap-1.5 text-emerald-400 font-semibold">
                 <Shield className="w-3.5 h-3.5" />
-                <span>Compatible lecteur CinéStream & publicité</span>
+                <span>Compatible lecteur Koda & publicité</span>
               </div>
               <span>Sauvegarde automatique dans catalog_db.json</span>
             </div>

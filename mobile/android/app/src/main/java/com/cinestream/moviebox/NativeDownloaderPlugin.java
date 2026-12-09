@@ -1,0 +1,450 @@
+package com.cinestream.moviebox;
+
+import android.content.ContentResolver;
+import android.content.ContentValues;
+import android.content.Context;
+import android.net.Uri;
+import android.os.Build;
+import android.os.Environment;
+import android.provider.MediaStore;
+import com.getcapacitor.JSObject;
+import com.getcapacitor.Plugin;
+import com.getcapacitor.PluginCall;
+import com.getcapacitor.PluginMethod;
+import com.getcapacitor.annotation.CapacitorPlugin;
+import java.io.BufferedInputStream;
+import java.io.BufferedReader;
+import java.io.ByteArrayOutputStream;
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.FileOutputStream;
+import java.io.InputStream;
+import java.io.InputStreamReader;
+import java.io.OutputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+import javax.crypto.Cipher;
+import javax.crypto.spec.IvParameterSpec;
+import javax.crypto.spec.SecretKeySpec;
+
+@CapacitorPlugin(name = "NativeDownloader")
+public class NativeDownloaderPlugin extends Plugin {
+    private static final String DEFAULT_UA =
+        "Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36";
+
+    private final ExecutorService executor = Executors.newFixedThreadPool(2);
+    private final ConcurrentHashMap<String, Boolean> cancelledDownloads = new ConcurrentHashMap<>();
+
+    @PluginMethod
+    public void downloadVideo(PluginCall call) {
+        String downloadId = call.getString("downloadId", String.valueOf(System.currentTimeMillis()));
+        String streamUrl = call.getString("url", "");
+        String rawFileName = call.getString("fileName", "koda_video_" + downloadId);
+        String referer = call.getString("referer", "");
+        String userAgent = call.getString("userAgent", DEFAULT_UA);
+        if (userAgent == null || userAgent.trim().isEmpty()) {
+            userAgent = DEFAULT_UA;
+        }
+
+        if (streamUrl == null || streamUrl.trim().isEmpty()) {
+            call.reject("URL vidéo manquante.");
+            return;
+        }
+
+        cancelledDownloads.remove(downloadId);
+        final String finalUa = userAgent;
+        final String finalReferer = referer != null ? referer : "";
+        final String safeBaseName = sanitizeFileName(rawFileName);
+
+        executor.execute(() -> {
+            File outFile = null;
+            try {
+                Context ctx = getContext();
+                File baseDir = new File(ctx.getFilesDir(), "koda_downloads");
+                if (!baseDir.exists()) {
+                    baseDir.mkdirs();
+                }
+
+                boolean isHls = streamUrl.toLowerCase().contains(".m3u8");
+                if (!isHls) {
+                    String sniffedType = headContentType(streamUrl, finalReferer, finalUa);
+                    if (sniffedType != null && sniffedType.toLowerCase().contains("mpegurl")) {
+                        isHls = true;
+                    }
+                }
+
+                String ext = isHls ? ".ts" : ".mp4";
+                String finalFileName = safeBaseName.endsWith(".mp4") || safeBaseName.endsWith(".ts")
+                    ? safeBaseName
+                    : safeBaseName + ext;
+
+                outFile = new File(baseDir, finalFileName);
+                if (outFile.exists()) {
+                    outFile.delete();
+                }
+
+                if (isHls) {
+                    downloadHlsStream(downloadId, streamUrl, finalReferer, finalUa, outFile);
+                } else {
+                    downloadDirectFile(downloadId, streamUrl, finalReferer, finalUa, outFile);
+                }
+
+                if (Boolean.TRUE.equals(cancelledDownloads.get(downloadId))) {
+                    if (outFile.exists()) outFile.delete();
+                    call.reject("Téléchargement annulé.");
+                    return;
+                }
+
+                if (!outFile.exists() || outFile.length() < 1024) {
+                    if (outFile.exists()) outFile.delete();
+                    call.reject("Le fichier vidéo téléchargé est vide ou invalide.");
+                    return;
+                }
+
+                JSObject res = new JSObject();
+                res.put("downloadId", downloadId);
+                res.put("fileName", finalFileName);
+                res.put("filePath", outFile.getAbsolutePath());
+                res.put("localUri", Uri.fromFile(outFile).toString());
+                res.put("publicUri", "");
+                res.put("sizeBytes", outFile.length());
+                emitProgress(downloadId, 100, outFile.length(), outFile.length(), "completed");
+                call.resolve(res);
+            } catch (Exception e) {
+                if (outFile != null && outFile.exists()) {
+                    outFile.delete();
+                }
+                emitProgress(downloadId, 0, 0, 0, "error");
+                call.reject("Erreur téléchargement: " + e.getMessage());
+            } finally {
+                cancelledDownloads.remove(downloadId);
+            }
+        });
+    }
+
+    @PluginMethod
+    public void cancelDownload(PluginCall call) {
+        String downloadId = call.getString("downloadId", "");
+        if (downloadId != null && !downloadId.isEmpty()) {
+            cancelledDownloads.put(downloadId, true);
+        }
+        call.resolve();
+    }
+
+    @PluginMethod
+    public void deleteDownload(PluginCall call) {
+        String filePath = call.getString("filePath", "");
+        String publicUri = call.getString("publicUri", "");
+        try {
+            if (filePath != null && !filePath.isEmpty()) {
+                File f = new File(filePath);
+                if (f.exists()) f.delete();
+            }
+            if (publicUri != null && publicUri.startsWith("content://")) {
+                getContext().getContentResolver().delete(Uri.parse(publicUri), null, null);
+            }
+            call.resolve();
+        } catch (Exception e) {
+            call.reject("Suppression impossible: " + e.getMessage());
+        }
+    }
+
+    private void emitProgress(String downloadId, int progress, long bytesDownloaded, long totalBytes, String status) {
+        JSObject data = new JSObject();
+        data.put("downloadId", downloadId);
+        data.put("progress", Math.max(0, Math.min(100, progress)));
+        data.put("bytesDownloaded", bytesDownloaded);
+        data.put("totalBytes", totalBytes);
+        data.put("status", status);
+        notifyListeners("downloadProgress", data);
+    }
+
+    private String sanitizeFileName(String name) {
+        String clean = name == null ? "koda_video" : name.replaceAll("[^a-zA-Z0-9._\\- ]", "_").trim();
+        clean = clean.replaceAll("\\s+", "_");
+        if (clean.length() > 72) clean = clean.substring(0, 72);
+        return clean.isEmpty() ? "koda_video" : clean;
+    }
+
+    private HttpURLConnection openConnectionWithRedirects(String urlStr, String referer, String userAgent) throws Exception {
+        String current = urlStr;
+        for (int hops = 0; hops < 6; hops++) {
+            HttpURLConnection conn = (HttpURLConnection) new URL(current).openConnection();
+            conn.setInstanceFollowRedirects(false);
+            conn.setConnectTimeout(15000);
+            conn.setReadTimeout(30000);
+            conn.setRequestProperty("User-Agent", userAgent);
+            if (referer != null && !referer.isEmpty()) {
+                conn.setRequestProperty("Referer", referer);
+            }
+            int code = conn.getResponseCode();
+            if (code == HttpURLConnection.HTTP_MOVED_PERM ||
+                code == HttpURLConnection.HTTP_MOVED_TEMP ||
+                code == HttpURLConnection.HTTP_SEE_OTHER ||
+                code == 307 || code == 308) {
+                String loc = conn.getHeaderField("Location");
+                conn.disconnect();
+                if (loc == null || loc.isEmpty()) {
+                    throw new Exception("Redirection vide");
+                }
+                current = new URL(new URL(current), loc).toString();
+                continue;
+            }
+            if (code >= 400) {
+                conn.disconnect();
+                throw new Exception("HTTP " + code);
+            }
+            return conn;
+        }
+        throw new Exception("Trop de redirections");
+    }
+
+    private String headContentType(String urlStr, String referer, String userAgent) {
+        HttpURLConnection conn = null;
+        try {
+            conn = (HttpURLConnection) new URL(urlStr).openConnection();
+            conn.setRequestMethod("HEAD");
+            conn.setConnectTimeout(6000);
+            conn.setReadTimeout(6000);
+            conn.setRequestProperty("User-Agent", userAgent);
+            if (referer != null && !referer.isEmpty()) {
+                conn.setRequestProperty("Referer", referer);
+            }
+            return conn.getContentType();
+        } catch (Exception ignored) {
+            return null;
+        } finally {
+            if (conn != null) conn.disconnect();
+        }
+    }
+
+    private byte[] fetchBytes(String urlStr, String referer, String userAgent) throws Exception {
+        HttpURLConnection conn = openConnectionWithRedirects(urlStr, referer, userAgent);
+        try (InputStream in = new BufferedInputStream(conn.getInputStream());
+             ByteArrayOutputStream out = new ByteArrayOutputStream()) {
+            byte[] buf = new byte[16384];
+            int n;
+            while ((n = in.read(buf)) != -1) {
+                out.write(buf, 0, n);
+            }
+            return out.toByteArray();
+        } finally {
+            conn.disconnect();
+        }
+    }
+
+    private void downloadDirectFile(String downloadId, String urlStr, String referer, String userAgent, File outFile) throws Exception {
+        HttpURLConnection conn = openConnectionWithRedirects(urlStr, referer, userAgent);
+        long totalBytes = conn.getContentLengthLong();
+        long downloaded = 0;
+        int lastPct = -1;
+        try (InputStream in = new BufferedInputStream(conn.getInputStream());
+             FileOutputStream out = new FileOutputStream(outFile)) {
+            byte[] buf = new byte[32768];
+            int n;
+            while ((n = in.read(buf)) != -1) {
+                if (Boolean.TRUE.equals(cancelledDownloads.get(downloadId))) {
+                    return;
+                }
+                out.write(buf, 0, n);
+                downloaded += n;
+                int pct = totalBytes > 0 ? (int) ((downloaded * 99L) / totalBytes) : 50;
+                if (pct != lastPct) {
+                    lastPct = pct;
+                    emitProgress(downloadId, pct, downloaded, totalBytes, "downloading");
+                }
+            }
+            out.flush();
+        } finally {
+            conn.disconnect();
+        }
+    }
+
+    private void downloadHlsStream(String downloadId, String playlistUrl, String referer, String userAgent, File outFile) throws Exception {
+        String activeUrl = playlistUrl;
+        String playlistText = new String(fetchBytes(activeUrl, referer, userAgent), StandardCharsets.UTF_8);
+
+        // If master playlist, pick highest bandwidth variant
+        if (playlistText.contains("#EXT-X-STREAM-INF")) {
+            String bestVariant = null;
+            long bestBandwidth = -1;
+            String[] lines = playlistText.split("\\r?\\n");
+            for (int i = 0; i < lines.length; i++) {
+                String line = lines[i].trim();
+                if (line.startsWith("#EXT-X-STREAM-INF")) {
+                    long bw = 0;
+                    Matcher m = Pattern.compile("BANDWIDTH=(\\d+)").matcher(line);
+                    if (m.find()) {
+                        bw = Long.parseLong(m.group(1));
+                    }
+                    for (int j = i + 1; j < lines.length; j++) {
+                        String next = lines[j].trim();
+                        if (!next.isEmpty() && !next.startsWith("#")) {
+                            if (bw >= bestBandwidth || bestVariant == null) {
+                                bestBandwidth = bw;
+                                bestVariant = new URL(new URL(activeUrl), next).toString();
+                            }
+                            break;
+                        }
+                    }
+                }
+            }
+            if (bestVariant != null) {
+                activeUrl = bestVariant;
+                playlistText = new String(fetchBytes(activeUrl, referer, userAgent), StandardCharsets.UTF_8);
+            }
+        }
+
+        List<String> segmentUrls = new ArrayList<>();
+        String initSegmentUrl = null;
+        byte[] aesKey = null;
+        byte[] aesIv = null;
+        int mediaSequence = 0;
+
+        String[] lines = playlistText.split("\\r?\\n");
+        for (String rawLine : lines) {
+            String line = rawLine.trim();
+            if (line.isEmpty()) continue;
+
+            if (line.startsWith("#EXT-X-MEDIA-SEQUENCE:")) {
+                try {
+                    mediaSequence = Integer.parseInt(line.substring("#EXT-X-MEDIA-SEQUENCE:".length()).trim());
+                } catch (Exception ignored) {}
+            } else if (line.startsWith("#EXT-X-MAP:")) {
+                Matcher m = Pattern.compile("URI=\"([^\"]+)\"").matcher(line);
+                if (m.find()) {
+                    initSegmentUrl = new URL(new URL(activeUrl), m.group(1)).toString();
+                }
+            } else if (line.startsWith("#EXT-X-KEY:")) {
+                if (line.contains("METHOD=AES-128")) {
+                    Matcher uriM = Pattern.compile("URI=\"([^\"]+)\"").matcher(line);
+                    if (uriM.find()) {
+                        String keyUrl = new URL(new URL(activeUrl), uriM.group(1)).toString();
+                        aesKey = fetchBytes(keyUrl, referer, userAgent);
+                    }
+                    Matcher ivM = Pattern.compile("IV=0x([0-9a-fA-F]+)").matcher(line);
+                    if (ivM.find()) {
+                        aesIv = hexToBytes(ivM.group(1));
+                    }
+                }
+            } else if (!line.startsWith("#")) {
+                segmentUrls.add(new URL(new URL(activeUrl), line).toString());
+            }
+        }
+
+        if (segmentUrls.isEmpty()) {
+            throw new Exception("Aucun segment vidéo trouvé dans le flux HLS.");
+        }
+
+        long totalBytes = 0;
+        int totalSegs = segmentUrls.size();
+        int lastPct = -1;
+
+        try (FileOutputStream out = new FileOutputStream(outFile)) {
+            if (initSegmentUrl != null) {
+                byte[] initData = fetchBytes(initSegmentUrl, referer, userAgent);
+                out.write(initData);
+                totalBytes += initData.length;
+            }
+
+            for (int i = 0; i < totalSegs; i++) {
+                if (Boolean.TRUE.equals(cancelledDownloads.get(downloadId))) {
+                    return;
+                }
+                byte[] segBytes = fetchBytes(segmentUrls.get(i), referer, userAgent);
+                if (aesKey != null && aesKey.length == 16) {
+                    byte[] iv = aesIv != null ? aesIv : sequenceIv(mediaSequence + i);
+                    Cipher cipher = Cipher.getInstance("AES/CBC/PKCS5Padding");
+                    cipher.init(Cipher.DECRYPT_MODE, new SecretKeySpec(aesKey, "AES"), new IvParameterSpec(iv));
+                    segBytes = cipher.doFinal(segBytes);
+                }
+                out.write(segBytes);
+                totalBytes += segBytes.length;
+
+                int pct = (int) (((i + 1) * 99L) / totalSegs);
+                if (pct != lastPct) {
+                    lastPct = pct;
+                    emitProgress(downloadId, pct, totalBytes, 0, "downloading");
+                }
+            }
+            out.flush();
+        }
+    }
+
+    private byte[] hexToBytes(String hex) {
+        String padded = hex;
+        while (padded.length() < 32) padded = "0" + padded;
+        byte[] data = new byte[16];
+        for (int i = 0; i < 16; i++) {
+            data[i] = (byte) Integer.parseInt(padded.substring(i * 2, i * 2 + 2), 16);
+        }
+        return data;
+    }
+
+    private byte[] sequenceIv(int seq) {
+        byte[] iv = new byte[16];
+        iv[12] = (byte) ((seq >> 24) & 0xFF);
+        iv[13] = (byte) ((seq >> 16) & 0xFF);
+        iv[14] = (byte) ((seq >> 8) & 0xFF);
+        iv[15] = (byte) (seq & 0xFF);
+        return iv;
+    }
+
+    private String exportToPublicDownloads(Context ctx, File sourceFile, String fileName, String mimeType) {
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                ContentValues values = new ContentValues();
+                values.put(MediaStore.Downloads.DISPLAY_NAME, fileName);
+                values.put(MediaStore.Downloads.MIME_TYPE, mimeType);
+                values.put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/Koda");
+                values.put(MediaStore.Downloads.IS_PENDING, 1);
+
+                ContentResolver resolver = ctx.getContentResolver();
+                Uri collection = MediaStore.Downloads.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY);
+                Uri itemUri = resolver.insert(collection, values);
+                if (itemUri != null) {
+                    try (InputStream in = new FileInputStream(sourceFile);
+                         OutputStream out = resolver.openOutputStream(itemUri)) {
+                        if (out != null) {
+                            byte[] buf = new byte[32768];
+                            int n;
+                            while ((n = in.read(buf)) != -1) {
+                                out.write(buf, 0, n);
+                            }
+                            out.flush();
+                        }
+                    }
+                    values.clear();
+                    values.put(MediaStore.Downloads.IS_PENDING, 0);
+                    resolver.update(itemUri, values, null, null);
+                    return itemUri.toString();
+                }
+            } else {
+                File dlDir = new File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), "Koda");
+                if (!dlDir.exists()) dlDir.mkdirs();
+                File dest = new File(dlDir, fileName);
+                try (InputStream in = new FileInputStream(sourceFile);
+                     OutputStream out = new FileOutputStream(dest)) {
+                    byte[] buf = new byte[32768];
+                    int n;
+                    while ((n = in.read(buf)) != -1) {
+                        out.write(buf, 0, n);
+                    }
+                    out.flush();
+                }
+                return Uri.fromFile(dest).toString();
+            }
+        } catch (Exception ignored) {
+            // Keep internal file even if public MediaStore export fails
+        }
+        return null;
+    }
+}

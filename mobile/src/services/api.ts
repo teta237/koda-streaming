@@ -1,21 +1,77 @@
 import { MediaItem, AdConfig, MovieBoxSections, SubscriptionPlan } from '../types';
-import { Capacitor } from '@capacitor/core';
+import { Capacitor, CapacitorHttp } from '@capacitor/core';
 import { db } from './firebase';
 import { collection, onSnapshot, getDocs } from 'firebase/firestore';
+import catalogSeed from './catalogSeed.json';
+import {
+  loadCatalogFromIndexedDb,
+  saveCatalogToIndexedDb,
+  upsertItemInIndexedDb,
+} from './localCatalogDb';
 
 const API_STORAGE_KEY = 'swimbox_custom_api_url';
 const CATALOG_CACHE_KEY = 'swimbox_firestore_catalog_cache';
-const DEFAULT_NATIVE_API_URL = 'http://192.168.8.108:3005';
+const DEFAULT_NATIVE_API_URL = 'https://koda-edge-api.koda-app-stream.workers.dev';
 
 export function getBaseApiUrl(): string {
   if (typeof window !== 'undefined') {
     const saved = localStorage.getItem(API_STORAGE_KEY);
-    if (saved) return saved.replace(/\/+$/, '');
+    if (saved) {
+      const cleaned = saved.replace(/\/+$/, '');
+      if (cleaned === 'http://koda-edge-api.koda-app-stream.workers.dev') {
+        return DEFAULT_NATIVE_API_URL;
+      }
+      return cleaned;
+    }
     if (Capacitor.isNativePlatform()) {
       return DEFAULT_NATIVE_API_URL;
     }
   }
   return ''; // Relative '/api' (proxied by Vite to localhost:3005)
+}
+
+async function resilientJsonRequest(
+  path: string,
+  options: { method?: 'GET' | 'POST' | 'PUT' | 'DELETE'; body?: any } = {}
+): Promise<{ ok: boolean; status: number; data: any }> {
+  const method = options.method || 'GET';
+  const base = getBaseApiUrl();
+  const candidates = [base];
+  if (Capacitor.isNativePlatform() && base !== DEFAULT_NATIVE_API_URL) {
+    candidates.push(DEFAULT_NATIVE_API_URL);
+  }
+
+  for (const b of candidates) {
+    const url = `${b}${path}`;
+    try {
+      if (Capacitor.isNativePlatform()) {
+        const res = await CapacitorHttp.request({
+          url,
+          method,
+          headers: { 'Content-Type': 'application/json' },
+          data: options.body,
+          connectTimeout: 8000,
+          readTimeout: 8000,
+        });
+        const parsed = typeof res.data === 'string' ? JSON.parse(res.data) : res.data;
+        if (res.status >= 200 && res.status < 500) {
+          return { ok: res.status >= 200 && res.status < 300, status: res.status, data: parsed };
+        }
+      } else {
+        const res = await fetch(url, {
+          method,
+          headers: options.body ? { 'Content-Type': 'application/json' } : undefined,
+          body: options.body ? JSON.stringify(options.body) : undefined,
+          cache: 'no-store',
+        });
+        const parsed = await res.json().catch(() => null);
+        return { ok: res.ok, status: res.status, data: parsed };
+      }
+    } catch {
+      // try next candidate
+    }
+  }
+  throw new Error('Serveur inaccessible');
 }
 
 export function setBaseApiUrl(url: string) {
@@ -87,19 +143,58 @@ export function normalizeRawItem(raw: any, index: number = 0): MediaItem {
 
   const rawTitle = String(raw.title || '').toLowerCase();
   const isMovieTitle = /\b(film|movie|le\s*film)\b/i.test(rawTitle);
-  const hasGenuineSeasons = Array.isArray(raw.seasons) && raw.seasons.length > 0 && raw.seasons.some((s: any) => Array.isArray(s.episodes) && s.episodes.length > 0);
-  const detectedType: 'movie' | 'series' = (!isMovieTitle && (raw.type === 'series' || hasGenuineSeasons)) ? 'series' : 'movie';
+  const validSeasons = Array.isArray(raw.seasons)
+    ? raw.seasons.filter((s: any) => s && Array.isArray(s.episodes) && s.episodes.length > 0)
+    : [];
+  const totalSeasonEpisodes = validSeasons.reduce((sum: number, s: any) => sum + s.episodes.length, 0);
+  const hasRuntimeLikeMovie = /^\s*(\d+\s*h\s*\d*|\d{2,3}\s*min)/i.test(String(raw.duration || ''));
+  const hasMultiEpisodes = validSeasons.length > 1 || totalSeasonEpisodes > 1;
+  const isExplicitMovie =
+    isMovieTitle ||
+    raw.category === 'movie' ||
+    (raw.type === 'movie' && !hasMultiEpisodes) ||
+    (totalSeasonEpisodes <= 1 && hasRuntimeLikeMovie && raw.type !== 'series');
+  const detectedType: 'movie' | 'series' =
+    !isExplicitMovie && (raw.type === 'series' || hasMultiEpisodes) ? 'series' : 'movie';
+
+  const normalizedDuration =
+    detectedType === 'movie'
+      ? raw.duration && !/saison/i.test(String(raw.duration))
+        ? raw.duration
+        : 'Film • 1h 45min'
+      : raw.duration ||
+        (validSeasons.length > 0
+          ? `${validSeasons.length} ${validSeasons.length > 1 ? 'Saisons' : 'Saison'}`
+          : '1 Saison');
+
+  const isDramaCategory =
+    raw.category === 'drama-short' ||
+    raw.category === 'drama' ||
+    raw.type === 'short-drama' ||
+    Boolean(raw.isShortDrama) ||
+    String(raw.id || '').startsWith('flextv-') ||
+    String(raw.id || '').startsWith('dramapops-') ||
+    String(raw.id || '').startsWith('reelshort-') ||
+    String(raw.id || '').startsWith('shortmax-') ||
+    String(raw.id || '').startsWith('drama-short-');
 
   return {
     id: String(raw.id || `item-${index}`),
     title: raw.title || 'Titre non disponible',
     originalTitle: raw.originalTitle || raw.title || '',
-    type: detectedType,
+    type: isDramaCategory ? 'series' : detectedType,
+    category: raw.category || (isDramaCategory ? 'drama-short' : undefined),
+    isShortDrama: isDramaCategory ? true : Boolean(raw.isShortDrama),
+    episodesCount: raw.episodesCount,
+    dramaId: raw.dramaId,
+    sourcePlatform: raw.sourcePlatform,
+    flextvId: raw.flextvId,
+    dramawaveId: raw.dramawaveId,
     year: raw.year || 2026,
     quality: raw.quality || (index % 3 === 0 ? '4K ULTRA HD' : '1080p FHD'),
     rating: raw.rating ? Number(raw.rating) : Number((8.8 + (index % 10) * 0.1).toFixed(1)),
     matchRate: raw.matchRate || 96,
-    duration: raw.duration || (raw.type === 'series' ? '3 Saisons' : '1h 48min'),
+    duration: normalizedDuration,
     ageLimit: raw.ageLimit || '16+',
     synopsis: raw.synopsis || raw.overview || raw.description || 'Synopsis disponible prochainement.',
     genres,
@@ -116,6 +211,15 @@ export function normalizeRawItem(raw: any, index: number = 0): MediaItem {
   };
 }
 
+export function getEmbeddedSeedCatalog(): MediaItem[] {
+  try {
+    if (Array.isArray(catalogSeed) && catalogSeed.length > 0) {
+      return (catalogSeed as any[]).map((item, idx) => normalizeRawItem(item, idx));
+    }
+  } catch {}
+  return [];
+}
+
 export function getCachedCatalog(): MediaItem[] {
   try {
     const raw = localStorage.getItem(CATALOG_CACHE_KEY);
@@ -124,6 +228,121 @@ export function getCachedCatalog(): MediaItem[] {
       if (Array.isArray(parsed)) {
         return parsed.map((item, idx) => normalizeRawItem(item, idx));
       }
+    }
+  } catch {}
+  return getEmbeddedSeedCatalog();
+}
+
+export async function fetchLiteCatalog(): Promise<MediaItem[]> {
+  const base = getBaseApiUrl();
+  try {
+    const res = await fetch(`${base}/api/mobile/catalog?lite=1`, { cache: 'no-store' });
+    if (res.ok) {
+      const data = await res.json();
+      const rawList = Array.isArray(data.items)
+        ? data.items
+        : Array.isArray(data.catalog)
+          ? data.catalog
+          : [];
+      const normalized = rawList
+        .filter((item: any) => item && item.isPublished !== false && item.published !== false)
+        .map((item: any, idx: number) => normalizeRawItem(item, idx));
+      if (normalized.length > 0) {
+        const existingLocal = await loadCatalogFromIndexedDb();
+        const existingMap = new Map(existingLocal.map((m) => [m.id, m]));
+        const merged = normalized.map((item: MediaItem) => {
+          const prev = existingMap.get(item.id);
+          if (prev && Array.isArray(prev.seasons) && prev.seasons.length > 0 && (!item.seasons || item.seasons.length === 0)) {
+            return { ...item, seasons: prev.seasons };
+          }
+          return item;
+        });
+        saveCatalogToIndexedDb(merged).catch(() => {});
+        return merged;
+      }
+      return normalized;
+    }
+  } catch {}
+  return [];
+}
+
+export async function fetchMediaById(id: string): Promise<MediaItem | null> {
+  const base = getBaseApiUrl();
+  try {
+    const res = await fetch(`${base}/api/catalog/${encodeURIComponent(id)}`, { cache: 'no-store' });
+    if (res.ok) {
+      const data = await res.json();
+      const raw = data?.item || data?.media || data;
+      if (raw && raw.id) {
+        const normalized = normalizeRawItem(raw, 0);
+        upsertItemInIndexedDb(normalized).catch(() => {});
+        return normalized;
+      }
+    }
+  } catch {}
+  return null;
+}
+
+export interface RealCommentReply {
+  id: string;
+  author: string;
+  text: string;
+  createdAt: string;
+  likes: number;
+}
+
+export interface RealComment {
+  id: string;
+  author: string;
+  text: string;
+  rating: number;
+  createdAt: string;
+  likes: number;
+  replies: RealCommentReply[];
+}
+
+export async function authenticateAccount(
+  mode: 'register' | 'login',
+  payload: { username?: string; email: string; password: string }
+): Promise<{ ok: boolean; data: any }> {
+  const endpoint = mode === 'register' ? '/api/auth/register' : '/api/auth/login';
+  return await resilientJsonRequest(endpoint, { method: 'POST', body: payload });
+}
+
+export async function fetchRealComments(mediaId: string): Promise<RealComment[]> {
+  try {
+    const res = await resilientJsonRequest(`/api/comments/${encodeURIComponent(mediaId)}`);
+    if (res.ok && res.data?.success && Array.isArray(res.data.comments)) {
+      return res.data.comments;
+    }
+  } catch {}
+  return [];
+}
+
+export async function postRealComment(
+  mediaId: string,
+  payload: { author: string; text: string; rating?: number; parentId?: string }
+): Promise<RealComment[]> {
+  try {
+    const res = await resilientJsonRequest(`/api/comments/${encodeURIComponent(mediaId)}`, {
+      method: 'POST',
+      body: payload,
+    });
+    if (res.ok && res.data?.success && Array.isArray(res.data.comments)) {
+      return res.data.comments;
+    }
+  } catch {}
+  return [];
+}
+
+export async function likeRealComment(mediaId: string, commentId: string): Promise<RealComment[]> {
+  try {
+    const res = await resilientJsonRequest(
+      `/api/comments/${encodeURIComponent(mediaId)}/${encodeURIComponent(commentId)}/like`,
+      { method: 'POST' }
+    );
+    if (res.ok && res.data?.success && Array.isArray(res.data.comments)) {
+      return res.data.comments;
     }
   } catch {}
   return [];
@@ -135,16 +354,39 @@ export function getCachedCatalog(): MediaItem[] {
  */
 export function subscribeToLiveCatalog(onUpdate: (items: MediaItem[]) => void): () => void {
   let isClosed = false;
+  let isSyncing = false;
+  let hasLoadedFull = false;
   let evtSource: EventSource | null = null;
 
   const syncFromBackOffice = async () => {
-    const items = await fetchAllCatalog();
-    if (!isClosed) {
-      onUpdate(items);
+    if (isSyncing || isClosed) return;
+    isSyncing = true;
+    try {
+      const liteItems = await fetchLiteCatalog();
+      if (!isClosed && liteItems.length > 0) {
+        hasLoadedFull = true;
+        onUpdate(liteItems);
+        return;
+      }
+      const items = await fetchAllCatalog();
+      if (!isClosed && items.length > 0) {
+        hasLoadedFull = true;
+        saveCatalogToIndexedDb(items).catch(() => {});
+        onUpdate(items);
+      }
+    } finally {
+      isSyncing = false;
     }
   };
 
-  // 1. Immediate sync from Back-Office
+  // 0. Instant local IndexedDB load before network
+  loadCatalogFromIndexedDb().then((localItems) => {
+    if (!isClosed && localItems.length > 0 && !hasLoadedFull) {
+      onUpdate(localItems);
+    }
+  });
+
+  // 1. Background sync from Back-Office (?lite=1 fast Edge-cached sync)
   syncFromBackOffice();
 
   // 2. Listen to Back-Office SSE catalog_updated events
@@ -173,8 +415,8 @@ export function subscribeToLiveCatalog(onUpdate: (items: MediaItem[]) => void): 
   };
   connectSse();
 
-  // 3. Periodic safety-net poll (every 10s)
-  const pollInterval = setInterval(syncFromBackOffice, 10000);
+  // 3. Periodic safety-net poll (every 120s — SSE handles instant updates)
+  const pollInterval = setInterval(syncFromBackOffice, 120000);
 
   return () => {
     isClosed = true;

@@ -129,7 +129,7 @@ export const MassGrabberStudio: React.FC<MassGrabberStudioProps> = ({
       directVideoUrl: extractedServers.find(s => s.host === 'direct')?.embedUrl || 'https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/BigBuckBunny.mp4',
       servers: extractedServers,
       cast: ['Technologie WPS Embedder'],
-      director: 'CinéStream Engine',
+      director: 'Koda Engine',
       sourceSite: 'mass_grabbed',
     };
     onTestPlayer(testItem);

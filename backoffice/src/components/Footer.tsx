@@ -17,7 +17,7 @@ export const Footer: React.FC<FooterProps> = ({ onOpenBackOffice }) => {
             </div>
             <div>
               <div className="font-bebas text-xl text-white tracking-wider">
-                CINÉSTREAM FRONT-OFFICE
+                KODA FRONT-OFFICE
               </div>
               <p className="text-[11px] text-zinc-400">
                 Plateforme de streaming haute définition avec lecteurs multi-serveurs et bouclier anti-pub.
@@ -81,7 +81,7 @@ export const Footer: React.FC<FooterProps> = ({ onOpenBackOffice }) => {
         {/* Bottom copyright & disclaimer */}
         <div className="pt-6 border-t border-zinc-800/80 flex flex-col sm:flex-row items-center justify-between gap-4 text-[11px] text-zinc-500">
           <div>
-            © {new Date().getFullYear()} CinéStream Front-Office. Tous droits réservés.
+            © {new Date().getFullYear()} Koda Front-Office. Tous droits réservés.
           </div>
           <div className="flex items-center gap-1 text-zinc-400">
             <span>Diffusion vidéo multi-serveurs sécurisée</span>

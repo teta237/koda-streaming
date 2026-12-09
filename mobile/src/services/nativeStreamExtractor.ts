@@ -1,0 +1,472 @@
+import { Capacitor, CapacitorHttp } from '@capacitor/core';
+
+export interface ExtractedStreamResult {
+  streamUrl: string;
+  type: 'hls' | 'mp4';
+  host: string;
+  headers?: Record<string, string>;
+  requiresHeaders?: boolean;
+  resolvedLocally: boolean;
+}
+
+const DEFAULT_UA =
+  'Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36';
+
+const DRAMAFRE_CDN_PLATFORMS = new Set([
+  'dramawave',
+  'reelshort',
+  'shortmax',
+  'goodshort',
+  'moboreels',
+  'dramabite',
+  'kalostv',
+  'shotshort',
+  'microdrama',
+  'tvseries',
+  'idrama',
+  'flickreels',
+]);
+
+const localStreamCache = new Map<string, { result: ExtractedStreamResult; expiresAt: number }>();
+
+async function nativeGetText(url: string, headers: Record<string, string> = {}): Promise<string> {
+  if (Capacitor.isNativePlatform()) {
+    const res = await CapacitorHttp.get({
+      url,
+      headers: {
+        'User-Agent': DEFAULT_UA,
+        Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,application/json,*/*;q=0.8',
+        ...headers,
+      },
+      connectTimeout: 6000,
+      readTimeout: 6000,
+      responseType: 'text',
+    });
+    if (res.status >= 200 && res.status < 400) {
+      return typeof res.data === 'string' ? res.data : JSON.stringify(res.data ?? '');
+    }
+    throw new Error(`HTTP ${res.status}`);
+  }
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 5000);
+  try {
+    const resp = await fetch(url, { headers, signal: controller.signal });
+    if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+    return await resp.text();
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+function decodeVidzy(s: string, hostname: string = 'vidzy.cc'): string {
+  let H = 0;
+  for (let j = 0; j < hostname.length; j++) {
+    H = (H + hostname.charCodeAt(j)) & 255;
+  }
+  const binary = atob(s);
+  const reversed = binary.split('').reverse().join('');
+  let out = '';
+  for (let i = 0; i < reversed.length; i++) {
+    const kk = (0x3d + i * 89 + H) & 255;
+    out += String.fromCharCode(reversed.charCodeAt(i) ^ kk);
+  }
+  return out;
+}
+
+function unpackPackedJs(code: string): string {
+  try {
+    const trimmed = code.trim();
+    if (trimmed.startsWith('eval(')) {
+      const fn = new Function('return ' + trimmed.replace(/^eval\(/, '(').replace(/;\s*$/, ''));
+      const depacked = fn();
+      if (typeof depacked === 'string') return depacked;
+    }
+  } catch {
+    // ignore unpack errors
+  }
+  return code;
+}
+
+function extractM3u8OrMp4FromScripts(html: string): { url: string; type: 'hls' | 'mp4' } | null {
+  const scriptRegex = /<script[^>]*>([\s\S]*?)<\/script>/gi;
+  let sMatch: RegExpExecArray | null;
+  while ((sMatch = scriptRegex.exec(html)) !== null) {
+    const body = sMatch[1].trim();
+    if (!body.startsWith('eval(')) continue;
+    const unpacked = unpackPackedJs(body);
+    const m3u8Match =
+      unpacked.match(/sources:\s*\[\{\s*src:\s*["'](https?:\/\/[^"']+\.m3u8[^"']*)["']/i) ||
+      unpacked.match(/["'](https?:\/\/[^\s"'<>]+\/hls2\/[^\s"'<>]+master\.m3u8[^\s"'<>]*)["']/i) ||
+      unpacked.match(/["'](https?:\/\/[^"']+\.m3u8[^"']*)["']/i);
+    if (m3u8Match) {
+      return { url: m3u8Match[1], type: 'hls' };
+    }
+    const mp4Match = unpacked.match(/["'](https?:\/\/[^"']+\.mp4[^"']*)["']/i);
+    if (mp4Match) {
+      return { url: mp4Match[1], type: 'mp4' };
+    }
+  }
+  return null;
+}
+
+export async function extractStreamLocally(embedUrl: string): Promise<ExtractedStreamResult | null> {
+  if (!embedUrl || !embedUrl.startsWith('http')) return null;
+
+  const now = Date.now();
+  const cached = localStreamCache.get(embedUrl);
+  if (cached && cached.expiresAt > now) {
+    return cached.result;
+  }
+
+  let host = '';
+  let origin = '';
+  try {
+    const parsed = new URL(embedUrl);
+    host = parsed.hostname.toLowerCase();
+    origin = parsed.origin;
+  } catch {
+    return null;
+  }
+
+  const cleanUrl = embedUrl.split('?')[0].toLowerCase();
+  if (cleanUrl.endsWith('.m3u8') || embedUrl.includes('.m3u8')) {
+    const result: ExtractedStreamResult = {
+      streamUrl: embedUrl,
+      type: 'hls',
+      host: 'direct',
+      resolvedLocally: true,
+    };
+    localStreamCache.set(embedUrl, { result, expiresAt: now + 3600000 * 12 });
+    return result;
+  }
+  if (cleanUrl.endsWith('.mp4') || cleanUrl.endsWith('.webm') || embedUrl.includes('storage.googleapis.com')) {
+    const result: ExtractedStreamResult = {
+      streamUrl: embedUrl,
+      type: 'mp4',
+      host: 'direct',
+      resolvedLocally: true,
+    };
+    localStreamCache.set(embedUrl, { result, expiresAt: now + 3600000 * 12 });
+    return result;
+  }
+
+  // On web browsers (non-native), cross-origin HTML scraping is blocked by CORS,
+  // so return null immediately to let the edge/backend resolver handle it.
+  if (!Capacitor.isNativePlatform()) {
+    return null;
+  }
+
+  // 0. DramaPops (dramapops.dramafren.org)
+  if (host.includes('dramapops.dramafren.org')) {
+    try {
+      const parsed = new URL(embedUrl);
+      const dramaId = parsed.searchParams.get('id');
+      const epNo = parsed.searchParams.get('ep') || parsed.searchParams.get('no') || '1';
+      const lang = parsed.searchParams.get('lang') || 'fr';
+      const watchUrl = dramaId
+        ? `https://dramapops.dramafren.org/index.php?page=watch&id=${encodeURIComponent(dramaId)}&ep=${encodeURIComponent(epNo)}&lang=${encodeURIComponent(lang)}`
+        : embedUrl;
+      const html = await nativeGetText(watchUrl, { Referer: 'https://dramapops.dramafren.org/' });
+      const srcMatch =
+        html.match(/<source[^>]+src=["'](https?:\/\/[^"']+)["']/i) ||
+        html.match(/["'](https?:\/\/[^\s"'<>]+\.(?:mp4|m3u8)[^\s"'<>]*)["']/i);
+      if (srcMatch) {
+        const streamUrl = srcMatch[1];
+        const result: ExtractedStreamResult = {
+          streamUrl,
+          type: streamUrl.includes('.m3u8') ? 'hls' : 'mp4',
+          host: 'dramapops',
+          headers: { Referer: 'https://dramapops.dramafren.org/', 'User-Agent': DEFAULT_UA },
+          resolvedLocally: true,
+        };
+        localStreamCache.set(embedUrl, { result, expiresAt: now + 3600000 * 2 });
+        return result;
+      }
+    } catch {
+      // fall through
+    }
+  }
+
+  // 1. DramaFren CDN platforms (DramaWave, ReelShort, ShortMax, etc.) — race servers in parallel for fastest response
+  const dramafrenSubMatch = (host || embedUrl).match(/(?:cdn-)?([a-z0-9-]+)\.dramafren\.org/i);
+  const dramafrenSub = dramafrenSubMatch ? dramafrenSubMatch[1].toLowerCase() : '';
+  if (dramafrenSub && DRAMAFRE_CDN_PLATFORMS.has(dramafrenSub)) {
+    try {
+      const parsed = new URL(embedUrl);
+      const dramaId = parsed.searchParams.get('id');
+      const epNo = parsed.searchParams.get('ep') || parsed.searchParams.get('no') || '1';
+      const lang = parsed.searchParams.get('lang') || 'fr-FR';
+      const srvParam = parsed.searchParams.get('server');
+      const serversToTry = srvParam ? [Number(srvParam) || 1] : [1, 2, 3];
+      if (dramaId) {
+        const fastest = await Promise.any(
+          serversToTry.map(async (srv) => {
+            const apiUrl = `https://cdn-${dramafrenSub}.dramafren.org/index.php?action=watch_source&id=${encodeURIComponent(dramaId)}&ep=${encodeURIComponent(epNo)}&server=${srv}&lang=${encodeURIComponent(lang)}`;
+            const text = await nativeGetText(apiUrl, {
+              Origin: `https://${dramafrenSub}.dramafren.org`,
+              Referer: `https://${dramafrenSub}.dramafren.org/`,
+            });
+            const json = JSON.parse(text);
+            if (json?.status === 'success' && json?.data?.url) {
+              const streamUrl = String(json.data.url);
+              return {
+                streamUrl,
+                type: (streamUrl.includes('.m3u8') || json.data.type === 'hls' ? 'hls' : 'mp4') as 'hls' | 'mp4',
+                host: dramafrenSub,
+                headers: { Referer: `https://${dramafrenSub}.dramafren.org/`, 'User-Agent': DEFAULT_UA },
+                resolvedLocally: true,
+              };
+            }
+            throw new Error('No stream URL');
+          })
+        );
+        localStreamCache.set(embedUrl, { result: fastest, expiresAt: now + 3600000 * 2 });
+        return fastest;
+      }
+    } catch {
+      // fall through
+    }
+  }
+
+  // 2. FlexTV watch page (auto-resolve ep_id if missing)
+  if (host.includes('flextv.dramafren.org')) {
+    try {
+      let targetWatchUrl = embedUrl;
+      if (!embedUrl.includes('ep_id=')) {
+        const idMatch = embedUrl.match(/[?&]id=(\d+)/);
+        const noMatch = embedUrl.match(/[?&](?:no|ep)=(\d+)/);
+        const dramaId = idMatch ? idMatch[1] : '';
+        const epNo = noMatch ? noMatch[1] : '1';
+        if (dramaId) {
+          const detailUrl = `https://flextv.dramafren.org/index.php?page=detail&id=${dramaId}`;
+          const detailHtml = await nativeGetText(detailUrl, { Cookie: 'app_lang=fr' });
+          const epRegex = new RegExp(`href="([^"]*page=watch&id=${dramaId}&ep_id=\\d+&no=${epNo}[^"]*)"`, 'i');
+          const m =
+            detailHtml.match(epRegex) ||
+            detailHtml.match(/href="([^"]*page=watch&id=\d+&ep_id=\d+&no=\d+[^"]*)"/i);
+          if (m) {
+            targetWatchUrl = m[1].startsWith('http')
+              ? m[1]
+              : `https://flextv.dramafren.org/${m[1].replace(/^\//, '')}`;
+          }
+        }
+      }
+      const watchHtml = await nativeGetText(targetWatchUrl, { Cookie: 'app_lang=fr' });
+      const atobMatch = watchHtml.match(/atob\(\s*["']([A-Za-z0-9+/=]{20,})["']\s*\)/);
+      if (atobMatch) {
+        const decoded = atob(atobMatch[1]);
+        if (decoded.startsWith('http')) {
+          const result: ExtractedStreamResult = {
+            streamUrl: decoded,
+            type: decoded.includes('.m3u8') ? 'hls' : 'mp4',
+            host: 'flextv',
+            resolvedLocally: true,
+          };
+          localStreamCache.set(embedUrl, { result, expiresAt: now + 3600000 * 2 });
+          return result;
+        }
+      }
+      const mp4Match = watchHtml.match(/https?:\/\/[^\s"'<>]+\.mp4[^\s"'<>]*/);
+      if (mp4Match) {
+        const result: ExtractedStreamResult = {
+          streamUrl: mp4Match[0],
+          type: 'mp4',
+          host: 'flextv',
+          resolvedLocally: true,
+        };
+        localStreamCache.set(embedUrl, { result, expiresAt: now + 3600000 * 2 });
+        return result;
+      }
+    } catch {
+      // fall through
+    }
+  }
+
+  // 3. VIDZY (vidzy.cc, vidzy.live, vidzy.org, etc.)
+  if (host.includes('vidzy')) {
+    try {
+      const html = await nativeGetText(embedUrl, { Referer: 'https://french-stream.net/' });
+      const vidzyHeaders = { Referer: `${origin}/`, 'User-Agent': DEFAULT_UA };
+
+      const directSrcMatch = html.match(/sources:\s*\[\{\s*src:\s*["'](https?:\/\/[^"']+\.m3u8[^"']*)["']/i);
+      if (directSrcMatch) {
+        const result: ExtractedStreamResult = {
+          streamUrl: directSrcMatch[1],
+          type: 'hls',
+          host: 'vidzy',
+          headers: vidzyHeaders,
+          requiresHeaders: true,
+          resolvedLocally: true,
+        };
+        localStreamCache.set(embedUrl, { result, expiresAt: now + 3600000 * 2 });
+        return result;
+      }
+
+      const unpackedMedia = extractM3u8OrMp4FromScripts(html);
+      if (unpackedMedia) {
+        const result: ExtractedStreamResult = {
+          streamUrl: unpackedMedia.url,
+          type: unpackedMedia.type,
+          host: 'vidzy',
+          headers: vidzyHeaders,
+          requiresHeaders: true,
+          resolvedLocally: true,
+        };
+        localStreamCache.set(embedUrl, { result, expiresAt: now + 3600000 * 2 });
+        return result;
+      }
+
+      const obfMatch = html.match(/sources:\s*\[\{src:\s*\(function[\s\S]*?\)\("([A-Za-z0-9+/=]+)"\)/);
+      if (obfMatch) {
+        const decoded = decodeVidzy(obfMatch[1], host);
+        if (decoded && decoded.startsWith('http')) {
+          const result: ExtractedStreamResult = {
+            streamUrl: decoded,
+            type: 'hls',
+            host: 'vidzy',
+            headers: vidzyHeaders,
+            requiresHeaders: true,
+            resolvedLocally: true,
+          };
+          localStreamCache.set(embedUrl, { result, expiresAt: now + 3600000 * 2 });
+          return result;
+        }
+      }
+
+      const fileMatch = html.match(/file:\s*["'](https?:\/\/[^"']+\.m3u8[^"']*)["']/i);
+      if (fileMatch) {
+        const result: ExtractedStreamResult = {
+          streamUrl: fileMatch[1],
+          type: 'hls',
+          host: 'vidzy',
+          headers: vidzyHeaders,
+          requiresHeaders: true,
+          resolvedLocally: true,
+        };
+        localStreamCache.set(embedUrl, { result, expiresAt: now + 3600000 * 2 });
+        return result;
+      }
+    } catch {
+      // fall through
+    }
+  }
+
+  // 4. SIBNET (video.sibnet.ru)
+  if (host.includes('sibnet.ru')) {
+    try {
+      const html = await nativeGetText(embedUrl, { Referer: 'https://video.sibnet.ru/' });
+      const sibMatch =
+        html.match(/src:\s*["'](\/v\/[^"']+\.mp4[^"']*)["']/i) ||
+        html.match(/player\.src\(.*?["'](\/v\/[^"']+)["']/i);
+      if (sibMatch) {
+        const fullUrl = `https://video.sibnet.ru${sibMatch[1]}`;
+        const result: ExtractedStreamResult = {
+          streamUrl: fullUrl,
+          type: 'mp4',
+          host: 'sibnet',
+          headers: { Referer: 'https://video.sibnet.ru/', 'User-Agent': DEFAULT_UA },
+          requiresHeaders: true,
+          resolvedLocally: true,
+        };
+        localStreamCache.set(embedUrl, { result, expiresAt: now + 3600000 * 2 });
+        return result;
+      }
+    } catch {
+      // fall through
+    }
+  }
+
+  // 5. VOE (voe.sx, etc.)
+  if (host.includes('voe')) {
+    try {
+      let html = await nativeGetText(embedUrl, { Referer: 'https://french-stream.net/' });
+      const redirMatch = html.match(/window\.location\.href\s*=\s*['"](https?:\/\/[^'"]+)['"]/i);
+      if (redirMatch) {
+        html = await nativeGetText(redirMatch[1], { Referer: embedUrl });
+      }
+      const voeMatch = html.match(/["']hls["']\s*:\s*["'](https?:\/\/[^"']+\.m3u8[^"']*)["']/i);
+      if (voeMatch) {
+        const result: ExtractedStreamResult = {
+          streamUrl: voeMatch[1],
+          type: 'hls',
+          host: 'voe',
+          headers: { Referer: `${origin}/`, 'User-Agent': DEFAULT_UA },
+          requiresHeaders: false,
+          resolvedLocally: true,
+        };
+        localStreamCache.set(embedUrl, { result, expiresAt: now + 3600000 * 2 });
+        return result;
+      }
+      const voeB64 = html.match(/["']hls["']\s*:\s*["']([A-Za-z0-9+/=]{24,})["']/i);
+      if (voeB64) {
+        try {
+          const decoded = atob(voeB64[1]);
+          if (decoded.startsWith('http')) {
+            const result: ExtractedStreamResult = {
+              streamUrl: decoded,
+              type: 'hls',
+              host: 'voe',
+              headers: { Referer: `${origin}/`, 'User-Agent': DEFAULT_UA },
+              requiresHeaders: false,
+              resolvedLocally: true,
+            };
+            localStreamCache.set(embedUrl, { result, expiresAt: now + 3600000 * 2 });
+            return result;
+          }
+        } catch {
+          // ignore invalid base64
+        }
+      }
+    } catch {
+      // fall through
+    }
+  }
+
+  // 6. FSVID / LULUVID / SENDVID / FILELIONS / STREAMWISH
+  if (
+    host.includes('fsvid') ||
+    host.includes('luluvid') ||
+    host.includes('sendvid') ||
+    host.includes('filelions') ||
+    host.includes('streamwish')
+  ) {
+    try {
+      const html = await nativeGetText(embedUrl, { Referer: 'https://french-stream.net/' });
+      const hostHeaders = { Referer: `${origin}/`, 'User-Agent': DEFAULT_UA };
+
+      const unpackedMedia = extractM3u8OrMp4FromScripts(html);
+      if (unpackedMedia) {
+        const result: ExtractedStreamResult = {
+          streamUrl: unpackedMedia.url,
+          type: unpackedMedia.type,
+          host,
+          headers: hostHeaders,
+          requiresHeaders: true,
+          resolvedLocally: true,
+        };
+        localStreamCache.set(embedUrl, { result, expiresAt: now + 3600000 * 2 });
+        return result;
+      }
+
+      const fileMatch = html.match(/(?:file|source|src):\s*["'](https?:\/\/[^"']+\.(?:m3u8|mp4)[^"']*)["']/i);
+      if (fileMatch) {
+        const directUrl = fileMatch[1];
+        const result: ExtractedStreamResult = {
+          streamUrl: directUrl,
+          type: directUrl.includes('.m3u8') ? 'hls' : 'mp4',
+          host,
+          headers: hostHeaders,
+          requiresHeaders: true,
+          resolvedLocally: true,
+        };
+        localStreamCache.set(embedUrl, { result, expiresAt: now + 3600000 * 2 });
+        return result;
+      }
+    } catch {
+      // fall through
+    }
+  }
+
+  return null;
+}

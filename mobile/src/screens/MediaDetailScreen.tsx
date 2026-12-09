@@ -1,8 +1,32 @@
 import React, { useState, useEffect, useRef } from 'react';
 import Hls from 'hls.js';
+import { Capacitor } from '@capacitor/core';
 import { MediaItem, Episode, AdConfig } from '../types';
-import { getBaseApiUrl } from '../services/api';
+import {
+  getBaseApiUrl,
+  fetchMediaById,
+  fetchRealComments,
+  postRealComment,
+  likeRealComment,
+  RealComment,
+} from '../services/api';
 import { setNativeOrientation } from '../services/otaUpdate';
+import { extractStreamLocally } from '../services/nativeStreamExtractor';
+import {
+  registerNativeStreamHeaders,
+  clearNativeStreamHeaders,
+  playWithNativeExoPlayer,
+} from '../services/nativeVideoPlayer';
+import {
+  buildDownloadKey,
+  getOfflineDownloadById,
+  getOfflineDownloads,
+} from '../services/downloadsDb';
+import {
+  subscribeActiveDownloads,
+  enqueueVideoDownload,
+  getActiveDownloads,
+} from '../services/videoDownloader';
 import {
   ArrowLeft,
   Play,
@@ -25,7 +49,8 @@ import {
   RotateCw,
   Sparkles,
   ExternalLink,
-  SkipForward
+  SkipForward,
+  Loader2
 } from 'lucide-react';
 
 interface MediaDetailScreenProps {
@@ -38,18 +63,11 @@ interface MediaDetailScreenProps {
   catalog?: MediaItem[];
   relatedItems?: MediaItem[];
   isVip?: boolean;
+  onOpenVip?: () => void;
+  onOpenDownloads?: () => void;
   adConfig?: AdConfig;
-}
-
-interface CommentItem {
-  id: string;
-  author: string;
-  avatar: string;
-  rating: number;
-  date: string;
-  text: string;
-  likes: number;
-  isLiked?: boolean;
+  autoPlay?: boolean;
+  currentUsername?: string;
 }
 
 export const MediaDetailScreen: React.FC<MediaDetailScreenProps> = ({
@@ -62,16 +80,27 @@ export const MediaDetailScreen: React.FC<MediaDetailScreenProps> = ({
   catalog = [],
   relatedItems = [],
   isVip = false,
+  onOpenVip,
+  onOpenDownloads,
   adConfig,
+  autoPlay = false,
+  currentUsername,
 }) => {
   // Video Player Refs
+  const topAnchorRef = useRef<HTMLDivElement>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
   const playerContainerRef = useRef<HTMLDivElement>(null);
   const hlsRef = useRef<Hls | null>(null);
 
+  // Hydrated media (ensures full seasons/episodes even when catalog loaded via ?lite=1)
+  const [hydratedMedia, setHydratedMedia] = useState<MediaItem>(media);
+  const activeMedia = hydratedMedia.id === media.id ? hydratedMedia : media;
+
   // Playback State
   const [isPlaying, setIsPlaying] = useState<boolean>(false);
   const [hasStarted, setHasStarted] = useState<boolean>(false);
+  const [isUserPaused, setIsUserPaused] = useState<boolean>(false);
+  const isUserPausedRef = useRef<boolean>(false);
   const [currentTime, setCurrentTime] = useState<number>(0);
   const [duration, setDuration] = useState<number>(0);
   const [isBuffering, setIsBuffering] = useState<boolean>(false);
@@ -82,24 +111,87 @@ export const MediaDetailScreen: React.FC<MediaDetailScreenProps> = ({
   // Server & Stream Resolution
   const candidateUrlsRef = useRef<string[]>([]);
   const currentCandidateIdxRef = useRef<number>(0);
+  const triedNativeExoRef = useRef<boolean>(false);
   const [resolvedStreamUrl, setResolvedStreamUrl] = useState<string | null>(null);
   const [streamError, setStreamError] = useState<string | null>(null);
+  const [streamHeaders, setStreamHeaders] = useState<Record<string, string> | undefined>(undefined);
   const [isResolvingStream, setIsResolvingStream] = useState<boolean>(false);
   const [selectedLanguage, setSelectedLanguage] = useState<'VF' | 'VOSTFR'>('VF');
   const [showLanguageMenu, setShowLanguageMenu] = useState<boolean>(false);
+  const [selectedSeasonNumber, setSelectedSeasonNumber] = useState<number>(
+    media.seasons?.[0]?.seasonNumber || 1
+  );
+  const [showSeasonMenu, setShowSeasonMenu] = useState<boolean>(false);
   const [selectedEpisode, setSelectedEpisode] = useState<Episode | undefined>(
     media.seasons?.[0]?.episodes?.[0]
   );
+  const [downloadProgress, setDownloadProgress] = useState<number | null>(null);
+  const [isDownloaded, setIsDownloaded] = useState<boolean>(false);
 
-  // Reset player paused on poster thumbnail when switching to a similar video
+  const activeDownloadKey = buildDownloadKey(
+    media.id,
+    media.type === 'series' ? selectedSeasonNumber : undefined,
+    media.type === 'series' ? selectedEpisode?.episodeNumber : undefined
+  );
+
   useEffect(() => {
-    setHasStarted(false);
+    setIsDownloaded(Boolean(getOfflineDownloadById(activeDownloadKey)));
+    return subscribeActiveDownloads((list) => {
+      const found = list.find((item) => item.id === activeDownloadKey);
+      setDownloadProgress(found ? found.progress : null);
+      setIsDownloaded(Boolean(getOfflineDownloadById(activeDownloadKey)));
+    });
+  }, [activeDownloadKey]);
+
+  const scrollToPlayerTop = () => {
+    try {
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+      document.documentElement.scrollTop = 0;
+      document.body.scrollTop = 0;
+      let el: HTMLElement | null = topAnchorRef.current?.parentElement || null;
+      while (el) {
+        if (el.scrollTop > 0) el.scrollTop = 0;
+        el = el.parentElement;
+      }
+      topAnchorRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    } catch {}
+  };
+
+  // Reset player paused on poster thumbnail & scroll to top when switching media
+  useEffect(() => {
+    setHydratedMedia(media);
+    scrollToPlayerTop();
+    setHasStarted(Boolean(autoPlay));
     setIsPlaying(false);
+    setIsUserPaused(false);
+    isUserPausedRef.current = false;
+    setIsBuffering(Boolean(autoPlay));
     setShowControls(true);
     setIsAdActive(false);
     setStreamError(null);
     setResolvedStreamUrl(null);
+    setShowSeasonMenu(false);
+    const firstSeasonNum = media.seasons?.[0]?.seasonNumber || 1;
+    setSelectedSeasonNumber(firstSeasonNum);
     setSelectedEpisode(media.seasons?.[0]?.episodes?.[0]);
+
+    // If media came from ?lite=1 without seasons, fetch full details immediately
+    if (!media.seasons || media.seasons.length === 0) {
+      let cancelled = false;
+      fetchMediaById(media.id).then((full) => {
+        if (!cancelled && full) {
+          setHydratedMedia(full);
+          if (full.seasons && full.seasons.length > 0) {
+            const s1 = full.seasons[0];
+            setSelectedSeasonNumber(s1.seasonNumber || 1);
+            setSelectedEpisode((prev) => prev || s1.episodes?.[0]);
+          }
+        }
+      });
+      return () => {
+        cancelled = true;
+      };
+    }
   }, [media.id]);
 
   // UI Tabs & Modals
@@ -115,54 +207,62 @@ export const MediaDetailScreen: React.FC<MediaDetailScreenProps> = ({
   const [showPauseBanner, setShowPauseBanner] = useState<boolean>(false);
   const [showUpcomingAdWarning, setShowUpcomingAdWarning] = useState<boolean>(false);
   const [consumedMidRolls, setConsumedMidRolls] = useState<Set<number>>(new Set());
+  const adsShownCountRef = useRef<number>(0);
 
-  // Interactive Comments State
-  const [comments, setComments] = useState<CommentItem[]>([
-    {
-      id: 'c-1',
-      author: 'Alexandre_D',
-      avatar: 'https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?w=100&auto=format&fit=crop&q=80',
-      rating: 5,
-      date: 'Il y a 2 heures',
-      text: 'Un chef-d\'œuvre absolu ! La qualité 4K sur le lecteur Koda est bluffante, zéro temps de chargement.',
-      likes: 42
-    },
-    {
-      id: 'c-2',
-      author: 'Sarah_K',
-      avatar: 'https://images.unsplash.com/photo-1494790108377-be9c29b29330?w=100&auto=format&fit=crop&q=80',
-      rating: 5,
-      date: 'Il y a 5 heures',
-      text: 'La version française est excellente, les voix collent parfaitement aux acteurs.',
-      likes: 19
-    },
-    {
-      id: 'c-3',
-      author: 'Lucas_Ciné',
-      avatar: 'https://images.unsplash.com/photo-1570295999919-56ceb5ecca61?w=100&auto=format&fit=crop&q=80',
-      rating: 4,
-      date: 'Hier',
-      text: 'Très bon film d\'action. Le lecteur fluide sans pubs en VIP vaut vraiment le coup.',
-      likes: 11
-    }
-  ]);
+  useEffect(() => {
+    adsShownCountRef.current = 0;
+    setConsumedMidRolls(new Set());
+  }, [media.id, selectedEpisode?.id]);
+
+  // Real Database Comments State (with replies)
+  const [comments, setComments] = useState<RealComment[]>([]);
   const [newCommentText, setNewCommentText] = useState<string>('');
   const [newCommentRating, setNewCommentRating] = useState<number>(5);
+  const [replyingTo, setReplyingTo] = useState<{ id: string; author: string } | null>(null);
 
-  const rawEpisodes = media.seasons?.[0]?.episodes || [];
-  const isDramaShort = media.category === 'drama-short' || media.isShortDrama || media.type === ('short-drama' as any);
-  const isSeries = media.type === 'series' || isDramaShort || rawEpisodes.length > 0;
+  useEffect(() => {
+    let cancelled = false;
+    fetchRealComments(media.id).then((list) => {
+      if (!cancelled) setComments(list);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [media.id]);
+
+  const availableSeasons = Array.isArray(activeMedia.seasons)
+    ? [...activeMedia.seasons]
+        .filter((s) => s && Array.isArray(s.episodes) && s.episodes.length > 0)
+        .sort((a, b) => (a.seasonNumber || 1) - (b.seasonNumber || 1))
+    : [];
+  const activeSeason =
+    availableSeasons.find((s) => (s.seasonNumber || 1) === selectedSeasonNumber) ||
+    availableSeasons[0];
+  const rawEpisodes = activeSeason?.episodes || [];
+  const totalSeasonEpisodes = availableSeasons.reduce((sum, s) => sum + (s.episodes?.length || 0), 0);
+  const isDramaShort = activeMedia.category === 'drama-short' || activeMedia.isShortDrama || activeMedia.type === ('short-drama' as any);
+  const hasMultiEpisodes = availableSeasons.length > 1 || totalSeasonEpisodes > 1 || (activeMedia.episodesCount || 0) > 1;
+  const hasMovieRuntime = /^\s*(\d+\s*h\s*\d*|\d{2,3}\s*min)/i.test(String(activeMedia.duration || ''));
+  const isExplicitMovie =
+    !isDramaShort &&
+    (/\b(film|movie|le\s*film)\b/i.test(activeMedia.title || '') ||
+      activeMedia.category === 'movie' ||
+      (activeMedia.type === 'movie' && !hasMultiEpisodes) ||
+      (totalSeasonEpisodes <= 1 && hasMovieRuntime && activeMedia.type !== 'series'));
+  const isSeries =
+    !isExplicitMovie &&
+    (isDramaShort || activeMedia.type === 'series' || hasMultiEpisodes);
   const hasEpisodes = isSeries;
-  const totalEpCount = Math.max(rawEpisodes.length, media.episodesCount || (isDramaShort ? 75 : 12));
+  const totalEpCount = Math.max(rawEpisodes.length, availableSeasons.length === 0 ? (activeMedia.episodesCount || (isDramaShort ? 75 : 12)) : 0);
   const displayEpisodes: Episode[] = rawEpisodes.length > 0
     ? rawEpisodes
     : Array.from({ length: totalEpCount }, (_, i) => ({
-        id: `ep-${media.id}-${i + 1}`,
+        id: `ep-${activeMedia.id}-${i + 1}`,
         episodeNumber: i + 1,
         title: `Épisode ${i + 1}`,
         duration: '1:35',
-        thumbnail: media.poster,
-        synopsis: `Épisode ${i + 1} de ${media.title}.`,
+        thumbnail: activeMedia.poster,
+        synopsis: `Épisode ${i + 1} de ${activeMedia.title}.`,
         isFree: true,
         directVideoUrl: media.directVideoUrl,
         servers: media.servers || []
@@ -252,15 +352,15 @@ export const MediaDetailScreen: React.FC<MediaDetailScreenProps> = ({
     let isCancelled = false;
     setIsResolvingStream(true);
 
-    const targetServer = (selectedEpisode?.servers || media.servers || []).find(
+    const targetServer = (selectedEpisode?.servers || activeMedia.servers || []).find(
       (s) => s.language === selectedLanguage
-    ) || (selectedEpisode?.servers || media.servers || [])[0];
+    ) || (selectedEpisode?.servers || activeMedia.servers || [])[0];
 
     let targetUrl =
       selectedEpisode?.directVideoUrl ||
       targetServer?.directUrl ||
       targetServer?.embedUrl ||
-      media.directVideoUrl ||
+      activeMedia.directVideoUrl ||
       '';
 
     // Extraction automatique de l'ID DramaWave / DramaPops / ReelShort / FlexTV si présent
@@ -300,7 +400,7 @@ export const MediaDetailScreen: React.FC<MediaDetailScreenProps> = ({
     const base = getBaseApiUrl();
 
     // Collect ALL available servers for this media/episode to try in priority order
-    const allServers = selectedEpisode?.servers || media.servers || [];
+    const allServers = selectedEpisode?.servers || activeMedia.servers || [];
     const serversForLang = allServers.filter((s) => s.language === selectedLanguage);
     const orderedServers = serversForLang.length > 0 ? serversForLang : allServers;
 
@@ -316,22 +416,46 @@ export const MediaDetailScreen: React.FC<MediaDetailScreenProps> = ({
     candidateUrlsRef.current = candidateUrls;
     currentCandidateIdxRef.current = 0;
 
-    // Try each candidate URL through the proxy resolver until one works
+    // Try each candidate URL locally on device first (0 VPS load), then fallback to edge/backend
     async function tryResolveStream() {
+      triedNativeExoRef.current = false;
+      setStreamHeaders(undefined);
       for (let i = 0; i < candidateUrls.length; i++) {
         const url = candidateUrls[i];
         if (isCancelled) return;
         try {
-          // Always resolve through the backend proxy (handles CORS, expiration, referer)
+          // 1. Direct client-side extraction via CapacitorHttp (uses phone IP, bypasses CORS & VPS)
+          const localRes = await extractStreamLocally(url).catch(() => null);
+          if (isCancelled) return;
+          if (localRes?.streamUrl && !localRes.streamUrl.includes('/sample.mp4') && !localRes.streamUrl.includes('BigBuckBunny')) {
+            await registerNativeStreamHeaders(localRes.streamUrl, localRes.headers);
+            if (isCancelled) return;
+            setStreamHeaders(localRes.headers);
+            const backupStream = `${base}/api/proxy-stream?url=${encodeURIComponent(localRes.streamUrl)}`;
+            if (!candidateUrlsRef.current.includes(backupStream)) {
+              candidateUrlsRef.current.splice(i + 1, 0, backupStream);
+            }
+            currentCandidateIdxRef.current = i;
+            setIsResolvingStream(false);
+            setResolvedStreamUrl(localRes.streamUrl);
+            return;
+          }
+
+          await clearNativeStreamHeaders();
+
+          // 2. Fallback to Edge / Backend resolver — still play direct streamUrl FIRST (proxy only as last resort)
           const resp = await fetch(`${base}/api/stream-url?url=${encodeURIComponent(url)}`);
           const data = await resp.json();
           if (isCancelled) return;
           if (data.success && data.streamUrl && !data.streamUrl.includes('/sample.mp4') && !data.streamUrl.includes('BigBuckBunny')) {
-            // Use proxy URL to avoid CORS — backend rewrites HLS playlists with proxy paths
-            const streamToPlay = data.proxyUrl ? `${base}${data.proxyUrl}` : data.streamUrl;
+            const primaryStream = data.streamUrl;
+            const backupStream = data.proxyUrl ? `${base}${data.proxyUrl}` : '';
+            if (backupStream && !candidateUrlsRef.current.includes(backupStream)) {
+              candidateUrlsRef.current.splice(i + 1, 0, backupStream);
+            }
             currentCandidateIdxRef.current = i;
             setIsResolvingStream(false);
-            setResolvedStreamUrl(streamToPlay);
+            setResolvedStreamUrl(primaryStream);
             return;
           }
         } catch {
@@ -360,21 +484,73 @@ export const MediaDetailScreen: React.FC<MediaDetailScreenProps> = ({
     };
   }, [media.id, selectedEpisode?.id, selectedLanguage]);
 
-  // Silent automatic failover to next backup server on playback/HLS error
+  // Silent automatic failover to Native ExoPlayer or next backup server on playback/HLS error
   const switchToNextBackupServer = async (): Promise<boolean> => {
+    if (
+      Capacitor.isNativePlatform() &&
+      resolvedStreamUrl &&
+      !resolvedStreamUrl.includes('/api/proxy-stream') &&
+      !triedNativeExoRef.current
+    ) {
+      triedNativeExoRef.current = true;
+      try {
+        const res = await playWithNativeExoPlayer({
+          url: resolvedStreamUrl,
+          title: activeMedia.title,
+          subtitle: selectedEpisode?.title || '',
+          headers: streamHeaders,
+          startPositionSec: videoRef.current?.currentTime || 0,
+        });
+        if (res && !res.error) {
+          if (videoRef.current && res.positionSec > 0) {
+            videoRef.current.currentTime = res.positionSec;
+            setCurrentTime(res.positionSec);
+          }
+          setIsBuffering(false);
+          setIsPlaying(false);
+          return true;
+        }
+      } catch {
+        // Fall through to next backup server
+      }
+    }
+
     const urls = candidateUrlsRef.current;
     const base = getBaseApiUrl();
     for (let nextIdx = currentCandidateIdxRef.current + 1; nextIdx < urls.length; nextIdx++) {
       currentCandidateIdxRef.current = nextIdx;
       const url = urls[nextIdx];
       try {
+        if (url.includes('/api/proxy-stream')) {
+          setStreamError(null);
+          setIsBuffering(true);
+          setResolvedStreamUrl(url);
+          return true;
+        }
+        const localRes = await extractStreamLocally(url).catch(() => null);
+        if (localRes?.streamUrl && !localRes.streamUrl.includes('/sample.mp4') && !localRes.streamUrl.includes('BigBuckBunny')) {
+          await registerNativeStreamHeaders(localRes.streamUrl, localRes.headers);
+          setStreamHeaders(localRes.headers);
+          const backupStream = `${base}/api/proxy-stream?url=${encodeURIComponent(localRes.streamUrl)}`;
+          if (!urls.includes(backupStream)) {
+            urls.splice(nextIdx + 1, 0, backupStream);
+          }
+          setStreamError(null);
+          setIsBuffering(true);
+          setResolvedStreamUrl(localRes.streamUrl);
+          return true;
+        }
         const resp = await fetch(`${base}/api/stream-url?url=${encodeURIComponent(url)}`);
         const data = await resp.json();
         if (data.success && data.streamUrl && !data.streamUrl.includes('/sample.mp4') && !data.streamUrl.includes('BigBuckBunny')) {
-          const streamToPlay = data.proxyUrl ? `${base}${data.proxyUrl}` : data.streamUrl;
+          const primaryStream = data.streamUrl;
+          const backupStream = data.proxyUrl ? `${base}${data.proxyUrl}` : '';
+          if (backupStream && !urls.includes(backupStream)) {
+            urls.splice(nextIdx + 1, 0, backupStream);
+          }
           setStreamError(null);
           setIsBuffering(true);
-          setResolvedStreamUrl(streamToPlay);
+          setResolvedStreamUrl(primaryStream);
           return true;
         }
       } catch {
@@ -384,7 +560,12 @@ export const MediaDetailScreen: React.FC<MediaDetailScreenProps> = ({
     return false;
   };
 
-  // 2. Video Player & HLS Stream Attachment
+  // 2. Video Player & HLS Stream Attachment (only re-attach when resolvedStreamUrl changes, NEVER destroy on Play/Ad!)
+  const hasStartedRef = useRef<boolean>(false);
+  const isAdActiveRef = useRef<boolean>(false);
+  useEffect(() => { hasStartedRef.current = hasStarted; }, [hasStarted]);
+  useEffect(() => { isAdActiveRef.current = isAdActive; }, [isAdActive]);
+
   useEffect(() => {
     if (!videoRef.current || !resolvedStreamUrl) return;
 
@@ -394,29 +575,44 @@ export const MediaDetailScreen: React.FC<MediaDetailScreenProps> = ({
       if (Hls.isSupported()) {
         if (hlsRef.current) hlsRef.current.destroy();
         let hlsRetryCount = 0;
-        const MAX_HLS_RETRIES = 3;
+        const MAX_HLS_RETRIES = 2;
         const hls = new Hls({
           enableWorker: true,
-          lowLatencyMode: true,
+          lowLatencyMode: false,
+          startLevel: 0,
+          abrEwmaDefaultEstimate: 500000,
+          maxBufferLength: 15,
+          maxMaxBufferLength: 30,
           fragLoadingMaxRetry: 3,
           manifestLoadingMaxRetry: 3,
-          levelLoadingMaxRetry: 3,
+          levelLoadingMaxRetry: 2,
         });
         hls.loadSource(resolvedStreamUrl);
         hls.attachMedia(video);
         hls.on(Hls.Events.MANIFEST_PARSED, () => {
-          setIsBuffering(false);
           hlsRetryCount = 0;
-          if (hasStarted && !isAdActive) {
-            video.play().catch(() => {});
-            setIsPlaying(true);
+          if (hasStartedRef.current && !isAdActiveRef.current && !isUserPausedRef.current) {
+            setIsBuffering(true);
+            video.play().then(() => {
+              setIsBuffering(false);
+              setIsPlaying(true);
+            }).catch((err) => {
+              if (err?.name === 'NotAllowedError') {
+                setIsBuffering(false);
+                setIsUserPaused(true);
+                isUserPausedRef.current = true;
+              }
+            });
+          } else {
+            setIsBuffering(false);
           }
         });
         hls.on(Hls.Events.ERROR, (_, errData) => {
           if (errData.fatal) {
-            console.warn('[HLS Fatal Error]', errData.type, errData.details, `retry ${hlsRetryCount}/${MAX_HLS_RETRIES}`);
+            const httpCode = (errData as any)?.response?.code;
+            console.warn('[HLS Fatal Error]', errData.type, errData.details, `code=${httpCode}`, `retry ${hlsRetryCount}/${MAX_HLS_RETRIES}`);
             hlsRetryCount++;
-            if (hlsRetryCount > MAX_HLS_RETRIES) {
+            if (httpCode === 403 || httpCode === 401 || httpCode === 404 || hlsRetryCount > MAX_HLS_RETRIES) {
               hls.destroy();
               switchToNextBackupServer().then((switched) => {
                 if (!switched) {
@@ -444,14 +640,14 @@ export const MediaDetailScreen: React.FC<MediaDetailScreenProps> = ({
         hlsRef.current = hls;
       } else if (video.canPlayType('application/vnd.apple.mpegurl')) {
         video.src = resolvedStreamUrl;
-        if (hasStarted && !isAdActive) {
+        if (hasStartedRef.current && !isAdActiveRef.current) {
           video.play().catch(() => {});
           setIsPlaying(true);
         }
       }
     } else {
       video.src = resolvedStreamUrl;
-      if (hasStarted && !isAdActive) {
+      if (hasStartedRef.current && !isAdActiveRef.current) {
         video.play().catch(() => {});
         setIsPlaying(true);
       }
@@ -463,22 +659,87 @@ export const MediaDetailScreen: React.FC<MediaDetailScreenProps> = ({
         hlsRef.current = null;
       }
     };
-  }, [resolvedStreamUrl, hasStarted, isAdActive]);
+  }, [resolvedStreamUrl]);
+
+  // Resume/start playback when user clicks Play or pre-roll ad ends:
+  // On Android native, launch Native ExoPlayer by default after pre-roll ads!
+  useEffect(() => {
+    if (hasStarted && !isAdActive && !isUserPaused && resolvedStreamUrl) {
+      if (
+        Capacitor.isNativePlatform() &&
+        !resolvedStreamUrl.includes('/api/proxy-stream') &&
+        !triedNativeExoRef.current
+      ) {
+        triedNativeExoRef.current = true;
+        setIsBuffering(true);
+        playWithNativeExoPlayer({
+          url: resolvedStreamUrl,
+          title: activeMedia.title,
+          subtitle: selectedEpisode?.title || '',
+          headers: streamHeaders,
+          startPositionSec: currentTime || 0,
+        })
+          .then((res) => {
+            setIsBuffering(false);
+            setIsPlaying(false);
+            setHasStarted(false);
+            if (res && res.positionSec > 0) {
+              setCurrentTime(res.positionSec);
+              if (videoRef.current) {
+                videoRef.current.currentTime = res.positionSec;
+              }
+            }
+            if (res?.error) {
+              switchToNextBackupServer();
+            } else {
+              triedNativeExoRef.current = false;
+            }
+          })
+          .catch(() => {
+            setIsBuffering(false);
+            switchToNextBackupServer();
+          });
+        return;
+      }
+
+      if (videoRef.current) {
+        setIsBuffering(true);
+        videoRef.current.play().then(() => {
+          setIsBuffering(false);
+          setIsPlaying(true);
+        }).catch((err) => {
+          if (err?.name === 'NotAllowedError') {
+            setIsBuffering(false);
+            setIsUserPaused(true);
+            isUserPausedRef.current = true;
+          }
+        });
+      }
+    }
+  }, [hasStarted, isAdActive, isUserPaused, resolvedStreamUrl]);
 
   // 3. Play / Pause Toggle
   const togglePlayPause = () => {
+    const maxAds = adConfig?.maxAdsPerVideo ?? -1;
+    const canShowAd = !isVip && Boolean(adConfig?.enabled) && maxAds !== 0 && (maxAds < 0 || adsShownCountRef.current < maxAds);
+
     if (!hasStarted) {
       setHasStarted(true);
-      if (!isVip && adConfig?.enabled && adConfig.preRoll?.enabled) {
+      setIsUserPaused(false);
+      isUserPausedRef.current = false;
+      if (canShowAd && adConfig?.preRoll?.enabled) {
+        adsShownCountRef.current += 1;
         setIsAdActive(true);
         setCurrentAdType('preroll');
         setAdCountdown(adConfig.preRoll.skipDelaySeconds || 5);
         setCanSkipAd(false);
       } else {
-        setIsBuffering(false);
-        if (videoRef.current) {
-          videoRef.current.play().catch(() => {});
-          setIsPlaying(true);
+        setIsBuffering(true);
+        if (videoRef.current && resolvedStreamUrl) {
+          videoRef.current.play().then(() => {
+            setIsBuffering(false);
+            setIsPlaying(true);
+          }).catch(() => {});
         }
       }
       return;
@@ -488,13 +749,21 @@ export const MediaDetailScreen: React.FC<MediaDetailScreenProps> = ({
     if (isPlaying) {
       videoRef.current.pause();
       setIsPlaying(false);
-      if (!isVip && adConfig?.enabled && adConfig.pauseBanner?.enabled) {
+      setIsUserPaused(true);
+      isUserPausedRef.current = true;
+      setIsBuffering(false);
+      if (!isVip && adConfig?.enabled && maxAds !== 0 && adConfig.pauseBanner?.enabled) {
         setShowPauseBanner(true);
       }
     } else {
       setShowPauseBanner(false);
-      videoRef.current.play().catch(() => {});
-      setIsPlaying(true);
+      setIsUserPaused(false);
+      isUserPausedRef.current = false;
+      setIsBuffering(true);
+      videoRef.current.play().then(() => {
+        setIsBuffering(false);
+        setIsPlaying(true);
+      }).catch(() => {});
     }
   };
 
@@ -504,6 +773,7 @@ export const MediaDetailScreen: React.FC<MediaDetailScreenProps> = ({
 
     try {
       if (!isFullscreen && !document.fullscreenElement) {
+        (window as any).AndroidFullscreen?.enterFullscreen?.();
         if (playerContainerRef.current.requestFullscreen) {
           await playerContainerRef.current.requestFullscreen().catch(() => {});
         } else if ((playerContainerRef.current as any).webkitRequestFullscreen) {
@@ -512,6 +782,7 @@ export const MediaDetailScreen: React.FC<MediaDetailScreenProps> = ({
         await setNativeOrientation('landscape');
         setIsFullscreen(true);
       } else {
+        (window as any).AndroidFullscreen?.exitFullscreen?.();
         if (document.fullscreenElement) {
           if (document.exitFullscreen) {
             await document.exitFullscreen().catch(() => {});
@@ -532,6 +803,7 @@ export const MediaDetailScreen: React.FC<MediaDetailScreenProps> = ({
       const isFs = !!document.fullscreenElement;
       if (!isFs) {
         setIsFullscreen(false);
+        (window as any).AndroidFullscreen?.exitFullscreen?.();
         setNativeOrientation('portrait');
       } else {
         setIsFullscreen(true);
@@ -540,6 +812,7 @@ export const MediaDetailScreen: React.FC<MediaDetailScreenProps> = ({
     document.addEventListener('fullscreenchange', handleFsChange);
     return () => {
       document.removeEventListener('fullscreenchange', handleFsChange);
+      (window as any).AndroidFullscreen?.exitFullscreen?.();
       setNativeOrientation('portrait');
     };
   }, []);
@@ -552,7 +825,9 @@ export const MediaDetailScreen: React.FC<MediaDetailScreenProps> = ({
     setCurrentTime(cur);
     setDuration(dur);
 
-    if (isVip || !adConfig?.enabled) return;
+    const maxAds = adConfig?.maxAdsPerVideo ?? -1;
+    if (isVip || !adConfig?.enabled || maxAds === 0 || adConfig.midRoll?.enabled === false) return;
+    if (maxAds > 0 && adsShownCountRef.current >= maxAds) return;
 
     // Mid-roll checkpoints at 25%, 50%, 75%
     if (dur > 60) {
@@ -561,6 +836,7 @@ export const MediaDetailScreen: React.FC<MediaDetailScreenProps> = ({
         if (cur >= p - 5 && cur < p && !consumedMidRolls.has(p)) {
           setShowUpcomingAdWarning(true);
         } else if (cur >= p && !consumedMidRolls.has(p)) {
+          adsShownCountRef.current += 1;
           setShowUpcomingAdWarning(false);
           setConsumedMidRolls((prev) => new Set(prev).add(p));
           videoRef.current.pause();
@@ -600,38 +876,30 @@ export const MediaDetailScreen: React.FC<MediaDetailScreenProps> = ({
     return `${m < 10 ? '0' : ''}${m}:${s < 10 ? '0' : ''}${s}`;
   };
 
-  // Post Comment Handler
-  const handleAddComment = (e: React.FormEvent) => {
+  // Post Real Comment or Reply to Database
+  const handleAddComment = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!newCommentText.trim()) return;
-
-    const newComment: CommentItem = {
-      id: `c-${Date.now()}`,
-      author: 'Vous',
-      avatar: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=100&auto=format&fit=crop&q=80',
-      rating: newCommentRating,
-      date: 'À l\'instant',
+    const wasReply = Boolean(replyingTo);
+    const updated = await postRealComment(media.id, {
+      author: currentUsername || 'Visiteur',
       text: newCommentText.trim(),
-      likes: 0
-    };
-
-    setComments([newComment, ...comments]);
-    setNewCommentText('');
-    showToast('Votre commentaire a été publié avec succès !');
+      rating: newCommentRating,
+      parentId: replyingTo?.id,
+    });
+    if (updated.length > 0) {
+      setComments(updated);
+      setNewCommentText('');
+      setReplyingTo(null);
+      showToast(wasReply ? 'Réponse publiée !' : 'Commentaire publié !');
+    } else {
+      showToast('Impossible de publier le commentaire. Vérifiez votre connexion.');
+    }
   };
 
-  const handleToggleLike = (commentId: string) => {
-    setComments(comments.map(c => {
-      if (c.id === commentId) {
-        const isLiked = !c.isLiked;
-        return {
-          ...c,
-          isLiked,
-          likes: isLiked ? c.likes + 1 : c.likes - 1
-        };
-      }
-      return c;
-    }));
+  const handleToggleLike = async (commentId: string) => {
+    const updated = await likeRealComment(media.id, commentId);
+    if (updated.length > 0) setComments(updated);
   };
 
   // Share Handler
@@ -655,21 +923,86 @@ export const MediaDetailScreen: React.FC<MediaDetailScreenProps> = ({
     }
   };
 
-  // Download Handler
-  const handleDownload = () => {
-    showToast('Téléchargement haute définition 4K démarré...');
+  // Download Handler (Free: 2 downloads max, VIP: unlimited; background global queue)
+  const handleDownload = async () => {
+    if (downloadProgress !== null) {
+      if (onOpenDownloads) {
+        onOpenDownloads();
+      } else {
+        showToast(`Téléchargement en cours (${downloadProgress}%)...`);
+      }
+      return;
+    }
+
+    const existing = getOfflineDownloadById(activeDownloadKey);
+    if (existing) {
+      if (existing.localUri && Capacitor.isNativePlatform()) {
+        showToast('Déjà téléchargé ! Lecture hors-ligne...');
+        await playWithNativeExoPlayer({
+          url: existing.localUri,
+          title: existing.title,
+          subtitle: existing.episodeTitle,
+        }).catch(() => {});
+      } else if (onOpenDownloads) {
+        onOpenDownloads();
+      }
+      return;
+    }
+
+    const usedDownloadsCount = getOfflineDownloads().length + getActiveDownloads().length;
+    if (!isVip && usedDownloadsCount >= 2) {
+      showToast('🔒 Limite gratuite atteinte (2/2). Passez VIP pour des téléchargements illimités !');
+      if (onOpenVip) {
+        setTimeout(() => onOpenVip(), 500);
+      }
+      return;
+    }
+
+    const isSeriesItem = media.type === 'series';
+    const epNum = selectedEpisode?.episodeNumber || 1;
+    const epLabel = isSeriesItem
+      ? `S${selectedSeasonNumber} Épisode ${epNum}${selectedEpisode?.title ? ` • ${selectedEpisode.title}` : ''}`
+      : undefined;
+    const baseFileName = isSeriesItem
+      ? `${media.title}_S${selectedSeasonNumber}E${epNum}`
+      : media.title;
+
+    showToast(`⏳ Téléchargement démarré : ${media.title} (onglet Téléch. en bas)`);
+
+    enqueueVideoDownload({
+      id: activeDownloadKey,
+      mediaId: media.id,
+      title: media.title,
+      episodeTitle: epLabel,
+      seasonNumber: isSeriesItem ? selectedSeasonNumber : undefined,
+      episodeNumber: isSeriesItem ? epNum : undefined,
+      type: isSeriesItem ? 'series' : 'movie',
+      poster: media.poster,
+      backdrop: media.backdrop,
+      fileName: baseFileName,
+      resolvedStreamUrl,
+      streamHeaders,
+      candidateUrls: candidateUrlsRef.current,
+      apiBaseUrl: getBaseApiUrl(),
+      onSuccess: () => {
+        showToast(`✅ "${media.title}" prêt dans Téléchargements !`);
+      },
+      onError: (msg) => {
+        showToast(`Échec du téléchargement : ${msg}`);
+      },
+    });
   };
 
   return (
-    <div className="min-h-screen bg-black text-white pb-24 select-none animate-fadeIn border-none">
+    <div ref={topAnchorRef} className="min-h-screen bg-black text-white pb-24 select-none animate-fadeIn border-none">
       {/* 🎬 1. RECTANGULAR INLINE VIDEO PLAYER (FORMAT RECTANGULAIRE CONFORME À LA CAPTURE) */}
       <div
         ref={playerContainerRef}
         onMouseMove={resetControlsTimeout}
         onClick={resetControlsTimeout}
-        className={`relative w-full bg-black overflow-hidden select-none transition-all ${
+        className={`relative w-full bg-[#0B0D12] overflow-hidden select-none transition-all ${
           isFullscreen
-            ? 'fixed inset-0 z-50 flex items-center justify-center'
+            ? 'fixed inset-0 z-[9999] w-screen h-screen flex items-center justify-center bg-black'
             : 'aspect-[16/9] sm:aspect-[16/10] max-h-[360px] border-none'
         }`}
       >
@@ -677,7 +1010,10 @@ export const MediaDetailScreen: React.FC<MediaDetailScreenProps> = ({
         <video
           ref={videoRef}
           playsInline
-          className="w-full h-full object-contain cursor-pointer"
+          poster={media.backdrop || media.poster || 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7'}
+          className={`w-full h-full object-contain cursor-pointer transition-opacity duration-200 ${
+            !hasStarted || isResolvingStream ? 'opacity-0' : 'opacity-100'
+          }`}
           onTimeUpdate={handleTimeUpdate}
           onWaiting={() => setIsBuffering(true)}
           onCanPlay={() => setIsBuffering(false)}
@@ -701,7 +1037,11 @@ export const MediaDetailScreen: React.FC<MediaDetailScreenProps> = ({
               }
             });
           }}
-          onClick={togglePlayPause}
+          onClick={(e) => {
+            e.stopPropagation();
+            setShowControls((prev) => !prev);
+            resetControlsTimeout();
+          }}
         />
 
         {/* ERREUR FLUX SOURCE (JAMAIS DE VIDÉO PAR DÉFAUT) */}
@@ -712,9 +1052,9 @@ export const MediaDetailScreen: React.FC<MediaDetailScreenProps> = ({
           </div>
         )}
 
-        {/* POSTER INITIAL AVEC VIGNETTES SI LA LECTURE N'A PAS ENCORE COMMENCÉ */}
-        {!hasStarted && (
-          <div className="absolute inset-0 z-10 bg-slate-950">
+        {/* POSTER INITIAL AVEC VIGNETTES SI LA LECTURE N'A PAS ENCORE COMMENCÉ OU EST EN CHARGEMENT */}
+        {(!hasStarted || isResolvingStream) && (
+          <div className="absolute inset-0 z-10 bg-[#0B0D12]">
             <img
               src={media.backdrop || media.poster}
               alt={media.title}
@@ -741,37 +1081,78 @@ export const MediaDetailScreen: React.FC<MediaDetailScreenProps> = ({
             </span>
           </button>
 
-          {/* Badge HD / 4K vert comme sur la capture */}
-          <div className="px-2 py-0.5 rounded bg-black/70 border border-emerald-500/80 text-emerald-400 font-black text-[11px] shadow-md shadow-emerald-500/20">
-            {media.quality?.includes('4K') ? '4K' : 'HD'}
+          {/* Badge HD (Gratuit) / 4K (VIP / Pro) à l'extrême droite */}
+          <div
+            className={`px-2 py-0.5 rounded bg-black/70 font-black text-[11px] shadow-md transition-colors ${
+              isVip
+                ? 'border border-amber-400/90 text-amber-300 shadow-amber-500/25'
+                : 'border border-emerald-500/80 text-emerald-400 shadow-emerald-500/20'
+            }`}
+          >
+            {isVip ? '4K' : 'HD'}
           </div>
         </div>
 
-        {/* BOUTON PLAY CENTRAL (GRAND BOUTON CIRCULAIRE CYAN/ÉMERAUDE CONFORME À LA CAPTURE) */}
-        {(!hasStarted || (!isPlaying && !showPauseBanner)) && !isAdActive && (
-          <div className="absolute inset-0 flex items-center justify-center z-25 pointer-events-none">
-            {isResolvingStream && hasStarted ? (
-              // Show spinner when resolving stream after user clicked play
+        {/* CONTRÔLES CENTRAUX : -10s | PLAY / PAUSE | +10s (SEUL LE BOUTON CENTRAL MET EN PAUSE) */}
+        {!isAdActive && (
+          <div
+            className={`absolute inset-0 flex items-center justify-center z-25 pointer-events-none transition-opacity duration-200 ${
+              !hasStarted || isUserPaused || isResolvingStream || isBuffering || !isPlaying || showControls
+                ? 'opacity-100'
+                : 'opacity-0'
+            }`}
+          >
+            {hasStarted && !isUserPaused && (isResolvingStream || isBuffering) ? (
               <div className="flex flex-col items-center gap-2">
                 <div className="w-12 h-12 rounded-full border-4 border-cyan-500/20 border-t-cyan-400 animate-spin" />
-                <span className="text-xs text-cyan-300 font-semibold animate-pulse">Chargement du flux...</span>
+                <span className="text-xs text-cyan-300 font-semibold animate-pulse">Chargement de la vidéo...</span>
               </div>
             ) : (
-              <button
-                onClick={togglePlayPause}
-                className="pointer-events-auto w-14 h-14 sm:w-16 sm:h-16 rounded-full bg-gradient-to-tr from-[#00d2ff] via-[#00f2fe] to-[#10b981] hover:brightness-110 text-black flex items-center justify-center shadow-[0_0_25px_rgba(0,210,255,0.6)] active:scale-90 transition-transform cursor-pointer border-none"
-                title="Lancer la lecture"
-              >
-                <Play className="w-7 h-7 sm:w-8 sm:h-8 fill-current ml-1" />
-              </button>
-            )}
-          </div>
-        )}
+              <div className="flex items-center gap-6 pointer-events-auto">
+                {hasStarted && (
+                  <button
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      handleSkipSeconds(-10);
+                    }}
+                    className="flex flex-col items-center justify-center w-11 h-11 rounded-full bg-black/60 backdrop-blur-sm text-white border border-white/15 hover:bg-black/80 active:scale-90 transition-transform"
+                    title="Reculer de 10s"
+                  >
+                    <RotateCcw className="w-4 h-4" />
+                    <span className="text-[9px] font-black leading-none mt-0.5">-10s</span>
+                  </button>
+                )}
 
-        {/* BUFFERING SPINNER */}
-        {isBuffering && hasStarted && !isAdActive && (
-          <div className="absolute inset-0 flex items-center justify-center z-25 pointer-events-none">
-            <div className="w-12 h-12 rounded-full border-4 border-cyan-500/20 border-t-cyan-400 animate-spin" />
+                <button
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    togglePlayPause();
+                  }}
+                  className="w-14 h-14 sm:w-16 sm:h-16 rounded-full bg-gradient-to-tr from-[#00d2ff] via-[#00f2fe] to-[#10b981] hover:brightness-110 text-black flex items-center justify-center shadow-[0_0_25px_rgba(0,210,255,0.6)] active:scale-90 transition-transform cursor-pointer border-none"
+                  title={isPlaying ? 'Mettre en pause' : 'Lancer la lecture'}
+                >
+                  {hasStarted && isPlaying && !isUserPaused ? (
+                    <Pause className="w-7 h-7 sm:w-8 sm:h-8 fill-current" />
+                  ) : (
+                    <Play className="w-7 h-7 sm:w-8 sm:h-8 fill-current ml-1" />
+                  )}
+                </button>
+
+                {hasStarted && (
+                  <button
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      handleSkipSeconds(10);
+                    }}
+                    className="flex flex-col items-center justify-center w-11 h-11 rounded-full bg-black/60 backdrop-blur-sm text-white border border-white/15 hover:bg-black/80 active:scale-90 transition-transform"
+                    title="Avancer de 10s"
+                  >
+                    <RotateCw className="w-4 h-4" />
+                    <span className="text-[9px] font-black leading-none mt-0.5">+10s</span>
+                  </button>
+                )}
+              </div>
+            )}
           </div>
         )}
 
@@ -813,26 +1194,21 @@ export const MediaDetailScreen: React.FC<MediaDetailScreenProps> = ({
           </button>
         </div>
 
-        {/* YOUTUBE-STYLE PRE-ROLL & MID-ROLL ADS */}
+        {/* MINIMAL AD COUNTDOWN (AUTO-PASSES AT 0s) */}
         {isAdActive && !isVip && (
           <div className="absolute inset-0 z-45 bg-black/95 flex flex-col items-center justify-center p-4">
-            <div className="flex items-center gap-2 px-3 py-1 rounded-full bg-amber-400 text-black font-black text-xs mb-3">
-              <span>Publicité {currentAdType === 'preroll' ? 'Pré-Roll' : 'Mid-Roll'}</span>
+            <div className="w-16 h-16 rounded-full border-4 border-amber-400/25 border-t-amber-400 flex items-center justify-center mb-4">
+              <span className="text-xl font-black text-white">{adCountdown}</span>
             </div>
-            <p className="text-xs text-slate-300 text-center max-w-xs mb-4">
-              Passez à l'abonnement VIP pour regarder 100% sans interruption publicitaire.
-            </p>
-            <div className="flex items-center gap-3">
-              <button
-                onClick={() => {
-                  setIsAdActive(false);
-                  if (videoRef.current) videoRef.current.play().catch(() => {});
-                }}
-                className="px-4 py-1.5 rounded-full bg-white text-black font-black text-xs shadow-lg active:scale-95 transition-transform cursor-pointer"
-              >
-                {canSkipAd || adCountdown <= 0 ? "Passer l'annonce ▶" : `Passer l'annonce (${adCountdown}s)`}
-              </button>
-            </div>
+            <button
+              onClick={() => {
+                setIsAdActive(false);
+                if (videoRef.current) videoRef.current.play().catch(() => {});
+              }}
+              className="px-4 py-1.5 rounded-full bg-white text-black font-black text-xs shadow-lg active:scale-95 transition-transform cursor-pointer"
+            >
+              {canSkipAd || adCountdown <= 0 ? "Passer ▶" : `${adCountdown}s`}
+            </button>
           </div>
         )}
 
@@ -884,7 +1260,15 @@ export const MediaDetailScreen: React.FC<MediaDetailScreenProps> = ({
           <span className="text-slate-600">|</span>
           <span className="text-slate-300">{media.genres?.[0] || 'Action'}</span>
           <span className="text-slate-600">|</span>
-          <span className="text-slate-300">{media.duration || '1h35'}</span>
+          <span className="text-slate-300">
+            {isSeries
+              ? availableSeasons.length > 0
+                ? `${availableSeasons.length} ${availableSeasons.length > 1 ? 'Saisons' : 'Saison'}`
+                : activeMedia.duration || '1 Saison'
+              : activeMedia.duration && !/saison/i.test(activeMedia.duration)
+              ? `Film • ${activeMedia.duration}`
+              : 'Film'}
+          </span>
         </div>
 
         {/* 3. LIGNE DES BOUTONS D'ACTION (TOUS LES ÉLÉMENTS SUR LA MÊME LIGNE COMME DEMANDÉ) */}
@@ -915,10 +1299,28 @@ export const MediaDetailScreen: React.FC<MediaDetailScreenProps> = ({
           {/* Bouton Télécharger */}
           <button
             onClick={handleDownload}
-            className="flex-1 flex items-center justify-center gap-1 py-2 px-1.5 rounded-xl bg-[#141a26] text-slate-200 text-[11px] font-bold hover:border-white/20 active:scale-95 transition-all shrink-0 border border-white/10"
+            className={`flex-1 flex items-center justify-center gap-1 py-2 px-1.5 rounded-xl text-[11px] font-bold active:scale-95 transition-all shrink-0 border ${
+              isDownloaded
+                ? 'bg-emerald-500/20 text-emerald-300 border-emerald-400/40'
+                : downloadProgress !== null
+                ? 'bg-amber-500/20 text-amber-300 border-amber-400/40'
+                : 'bg-[#141a26] text-slate-200 border-white/10 hover:border-white/20'
+            }`}
           >
-            <Download className="w-3.5 h-3.5" />
-            <span className="truncate">Télécharger</span>
+            {downloadProgress !== null ? (
+              <Loader2 className="w-3.5 h-3.5 animate-spin text-amber-400" />
+            ) : isDownloaded ? (
+              <Check className="w-3.5 h-3.5" />
+            ) : (
+              <Download className="w-3.5 h-3.5" />
+            )}
+            <span className="truncate">
+              {downloadProgress !== null
+                ? `${downloadProgress}%`
+                : isDownloaded
+                ? 'Téléchargé'
+                : 'Télécharger'}
+            </span>
           </button>
 
           {/* Bouton Icône Message / Commentaires */}
@@ -975,14 +1377,60 @@ export const MediaDetailScreen: React.FC<MediaDetailScreenProps> = ({
           </div>
         </div>
 
-        {/* SECTION ÉPISODES (SI SÉRIE OU DRAMA SHORT) */}
+        {/* SECTION SAISONS & ÉPISODES (SI SÉRIE OU DESSIN ANIMÉ EN SÉRIE) */}
         {hasEpisodes && (
-          <div className="pt-2 pb-1 space-y-2 border-t border-white/10 mt-2">
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-2">
-                <span className="text-xs font-black text-white uppercase tracking-wider">
-                  Épisodes
-                </span>
+          <div className="pt-2 pb-1 space-y-2.5 border-t border-white/10 mt-2">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2 relative">
+                {availableSeasons.length > 0 ? (
+                  <div className="relative">
+                    <button
+                      onClick={() => setShowSeasonMenu(!showSeasonMenu)}
+                      className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#141a26] text-white text-xs font-black border border-white/15 active:scale-95 transition-all"
+                    >
+                      <span>{activeSeason?.title || `Saison ${activeSeason?.seasonNumber || 1}`}</span>
+                      <ChevronDown className="w-3.5 h-3.5 text-emerald-400" />
+                    </button>
+
+                    {showSeasonMenu && (
+                      <div className="absolute left-0 top-9 z-40 min-w-[150px] rounded-xl bg-[#121824] border border-white/15 p-1 shadow-2xl space-y-1 animate-fadeIn">
+                        {availableSeasons.map((season) => {
+                          const sNum = season.seasonNumber || 1;
+                          const isCurrent = (activeSeason?.seasonNumber || 1) === sNum;
+                          return (
+                            <button
+                              key={`season-${sNum}`}
+                              onClick={() => {
+                                setSelectedSeasonNumber(sNum);
+                                setShowSeasonMenu(false);
+                                const firstEp = season.episodes?.[0];
+                                if (firstEp) {
+                                  setSelectedEpisode(firstEp);
+                                  setHasStarted(false);
+                                  setIsPlaying(false);
+                                  setIsUserPaused(false);
+                                  isUserPausedRef.current = false;
+                                }
+                              }}
+                              className={`w-full text-left px-3 py-1.5 rounded-lg text-xs font-bold flex items-center justify-between gap-2 transition-colors ${
+                                isCurrent ? 'bg-emerald-500 text-black' : 'text-slate-200 hover:bg-white/10'
+                              }`}
+                            >
+                              <span>{season.title || `Saison ${sNum}`}</span>
+                              <span className={`text-[10px] ${isCurrent ? 'text-black/80' : 'text-slate-400'}`}>
+                                {season.episodes?.length || 0} Éps
+                              </span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+                ) : (
+                  <span className="text-xs font-black text-white uppercase tracking-wider">
+                    Épisodes
+                  </span>
+                )}
                 <span className="px-2 py-0.5 rounded-full bg-white/10 text-[10px] font-bold text-slate-300">
                   {displayEpisodes.length} Éps
                 </span>
@@ -994,18 +1442,18 @@ export const MediaDetailScreen: React.FC<MediaDetailScreenProps> = ({
 
             {/* Rangée horizontale scrollable d'épisodes */}
             <div className="flex items-center gap-2 overflow-x-auto no-scrollbar py-1">
-              {displayEpisodes.slice(0, 40).map((ep) => {
+              {displayEpisodes.map((ep) => {
                 const isSelected = (selectedEpisode?.episodeNumber || 1) === ep.episodeNumber;
                 return (
                   <button
                     key={ep.id}
                     onClick={() => {
+                      scrollToPlayerTop();
                       setSelectedEpisode(ep);
                       setHasStarted(true);
-                      if (videoRef.current) {
-                        videoRef.current.currentTime = 0;
-                        videoRef.current.play().catch(() => {});
-                      }
+                      setIsUserPaused(false);
+                      isUserPausedRef.current = false;
+                      setIsBuffering(true);
                       showToast(`Lecture de l'Épisode ${ep.episodeNumber}`);
                     }}
                     className={`shrink-0 flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold transition-all border active:scale-95 ${
@@ -1043,7 +1491,7 @@ export const MediaDetailScreen: React.FC<MediaDetailScreenProps> = ({
               activeTab === 'commentaires' ? 'text-white' : 'text-slate-400 hover:text-slate-200'
             }`}
           >
-            <span>Commentaires ({comments.length + 51})</span>
+            <span>Commentaires ({comments.length})</span>
             <span className="w-1.5 h-1.5 rounded-full bg-rose-500 shrink-0" />
             {activeTab === 'commentaires' && (
               <div className="absolute bottom-0 inset-x-0 h-0.5 bg-emerald-400 rounded-full" />
@@ -1061,7 +1509,10 @@ export const MediaDetailScreen: React.FC<MediaDetailScreenProps> = ({
                 return (
                   <div
                     key={item.id}
-                    onClick={() => onSelectRelated(item)}
+                    onClick={() => {
+                      scrollToPlayerTop();
+                      onSelectRelated(item);
+                    }}
                     className="flex flex-col cursor-pointer group select-none active:scale-95 transition-transform"
                   >
                     {/* Affiche avec badges */}
@@ -1137,12 +1588,21 @@ export const MediaDetailScreen: React.FC<MediaDetailScreenProps> = ({
                   </div>
                 </div>
 
+                {replyingTo && (
+                  <div className="flex items-center justify-between px-2.5 py-1 rounded-lg bg-emerald-500/15 border border-emerald-500/30 text-[11px] text-emerald-300">
+                    <span>Réponse à <strong>@{replyingTo.author}</strong></span>
+                    <button type="button" onClick={() => setReplyingTo(null)} className="text-slate-300 hover:text-white">
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                )}
+
                 <div className="flex gap-2">
                   <input
                     type="text"
                     value={newCommentText}
                     onChange={(e) => setNewCommentText(e.target.value)}
-                    placeholder="Écrivez un commentaire..."
+                    placeholder={replyingTo ? `Répondre à @${replyingTo.author}...` : 'Écrivez un commentaire...'}
                     className="flex-1 bg-black/50 border border-white/15 rounded-xl px-3 py-2 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-emerald-400"
                   />
                   <button
@@ -1154,45 +1614,71 @@ export const MediaDetailScreen: React.FC<MediaDetailScreenProps> = ({
                 </div>
               </form>
 
-              {/* Liste des avis */}
+              {/* Liste des vrais commentaires + réponses style TikTok */}
               <div className="space-y-2.5">
-                {comments.map((c) => (
-                  <div key={c.id} className="p-3 rounded-2xl bg-[#0f141f] border border-white/5 space-y-2">
-                    <div className="flex items-center justify-between">
-                      <div className="flex items-center gap-2">
-                        <img src={c.avatar} alt={c.author} className="w-6 h-6 rounded-full object-cover" />
-                        <div>
-                          <h5 className="text-xs font-bold text-white">{c.author}</h5>
-                          <span className="text-[9.5px] text-slate-500">{c.date}</span>
+                {comments.length === 0 ? (
+                  <p className="text-center py-6 text-xs text-slate-400">
+                    Aucun commentaire pour le moment. Soyez le premier à donner votre avis !
+                  </p>
+                ) : (
+                  comments.map((c) => (
+                    <div key={c.id} className="p-3 rounded-2xl bg-[#0f141f] border border-white/5 space-y-2">
+                      <div className="flex items-center justify-between">
+                        <div className="flex items-center gap-2">
+                          <div className="w-6 h-6 rounded-full bg-emerald-500/20 text-emerald-300 flex items-center justify-center text-[10px] font-black">
+                            {c.author.charAt(0).toUpperCase()}
+                          </div>
+                          <div>
+                            <h5 className="text-xs font-bold text-white">{c.author}</h5>
+                            <span className="text-[9.5px] text-slate-500">
+                              {new Date(c.createdAt).toLocaleDateString('fr-FR')}
+                            </span>
+                          </div>
+                        </div>
+
+                        <div className="flex items-center text-amber-400">
+                          {Array.from({ length: c.rating || 5 }).map((_, i) => (
+                            <Star key={i} className="w-2.5 h-2.5 fill-current" />
+                          ))}
                         </div>
                       </div>
 
-                      {/* Étoiles de l'avis */}
-                      <div className="flex items-center text-amber-400">
-                        {Array.from({ length: c.rating }).map((_, i) => (
-                          <Star key={i} className="w-2.5 h-2.5 fill-current" />
-                        ))}
+                      <p className="text-xs text-slate-300 leading-relaxed">{c.text}</p>
+
+                      <div className="flex items-center justify-between pt-0.5">
+                        <button
+                          onClick={() => setReplyingTo({ id: c.id, author: c.author })}
+                          className="text-[11px] font-bold text-slate-400 hover:text-emerald-400"
+                        >
+                          Répondre
+                        </button>
+                        <button
+                          onClick={() => handleToggleLike(c.id)}
+                          className="flex items-center gap-1 text-[11px] font-semibold text-slate-400 hover:text-emerald-400"
+                        >
+                          <ThumbsUp className="w-3 h-3" />
+                          <span>{c.likes || 0}</span>
+                        </button>
                       </div>
-                    </div>
 
-                    <p className="text-xs text-slate-300 leading-relaxed">
-                      {c.text}
-                    </p>
-
-                    {/* J'aime */}
-                    <div className="flex items-center justify-end">
-                      <button
-                        onClick={() => handleToggleLike(c.id)}
-                        className={`flex items-center gap-1 text-[11px] font-semibold transition-colors ${
-                          c.isLiked ? 'text-emerald-400' : 'text-slate-400 hover:text-white'
-                        }`}
-                      >
-                        <ThumbsUp className={`w-3 h-3 ${c.isLiked ? 'fill-current' : ''}`} />
-                        <span>{c.likes}</span>
-                      </button>
+                      {Array.isArray(c.replies) && c.replies.length > 0 && (
+                        <div className="pl-3 ml-2 border-l border-white/10 space-y-2 pt-1">
+                          {c.replies.map((rep) => (
+                            <div key={rep.id} className="p-2 rounded-xl bg-black/30 space-y-1">
+                              <div className="flex items-center justify-between">
+                                <span className="text-[11px] font-bold text-cyan-300">{rep.author}</span>
+                                <span className="text-[9px] text-slate-500">
+                                  {new Date(rep.createdAt).toLocaleDateString('fr-FR')}
+                                </span>
+                              </div>
+                              <p className="text-[11px] text-slate-300">{rep.text}</p>
+                            </div>
+                          ))}
+                        </div>
+                      )}
                     </div>
-                  </div>
-                ))}
+                  ))
+                )}
               </div>
             </div>
           )}

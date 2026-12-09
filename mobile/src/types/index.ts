@@ -82,6 +82,7 @@ export interface SubscriptionPlan {
 
 export interface AdConfig {
   enabled: boolean;
+  maxAdsPerVideo?: number;
   preRoll?: {
     enabled: boolean;
     title: string;
@@ -113,6 +114,7 @@ export interface AdConfig {
   };
   shortsAds?: {
     enabled?: boolean;
+    maxAdsPerVideo?: number;
     interstitialFrequency?: number;
     midRollSeconds?: number;
     skipDelaySeconds?: number;

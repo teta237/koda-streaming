@@ -154,6 +154,47 @@ export default function App() {
     return (savedMode === 'backoffice' || savedMode === 'front') ? savedMode : 'front';
   });
 
+  // Admin Back-Office Auth State
+  const [adminToken, setAdminToken] = useState<string>(() => {
+    try { return localStorage.getItem('koda_admin_token') || ''; } catch { return ''; }
+  });
+  const [isAdminAuthed, setIsAdminAuthed] = useState<boolean>(false);
+  const [loginUsername, setLoginUsername] = useState<string>('admin');
+  const [loginPassword, setLoginPassword] = useState<string>('');
+  const [loginError, setLoginError] = useState<string>('');
+  const [isLoggingIn, setIsLoggingIn] = useState<boolean>(false);
+
+  // Attach Authorization header automatically for Back-Office API calls
+  useEffect(() => {
+    const origFetch = window.fetch.bind(window);
+    window.fetch = (input: RequestInfo | URL, init?: RequestInit) => {
+      const urlStr = typeof input === 'string' ? input : (input instanceof Request ? input.url : String(input));
+      const token = localStorage.getItem('koda_admin_token') || '';
+      if (token && (urlStr.startsWith('/api/') || urlStr.includes('/api/'))) {
+        const headers = new Headers(init?.headers || (input instanceof Request ? input.headers : undefined));
+        if (!headers.has('Authorization')) {
+          headers.set('Authorization', `Bearer ${token}`);
+        }
+        return origFetch(input, { ...init, headers });
+      }
+      return origFetch(input, init);
+    };
+    return () => {
+      window.fetch = origFetch;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!adminToken) {
+      setIsAdminAuthed(false);
+      return;
+    }
+    fetch('/api/admin/verify', { headers: { Authorization: `Bearer ${adminToken}` } })
+      .then((r) => r.json())
+      .then((d) => setIsAdminAuthed(Boolean(d?.authenticated)))
+      .catch(() => setIsAdminAuthed(false));
+  }, [adminToken]);
+
   // Catalog State with defensive sanitization
   const [catalog, setCatalog] = useState<MediaItem[]>(() => {
     try {
@@ -165,7 +206,7 @@ export default function App() {
         }
       }
     } catch (e) {
-      console.warn('[CinéStream] Could not read local catalog cache:', e);
+      console.warn('[Koda] Could not read local catalog cache:', e);
     }
     return [];
   });
@@ -226,7 +267,7 @@ export default function App() {
     try {
       localStorage.setItem('cinestream_app_mode', appMode);
     } catch (e) {
-      console.warn('[CinéStream] Could not write app mode to localStorage:', e);
+      console.warn('[Koda] Could not write app mode to localStorage:', e);
     }
   }, [appMode]);
 
@@ -243,7 +284,7 @@ export default function App() {
           try {
             localStorage.setItem('cinestream_catalog', serialized);
           } catch (storageErr) {
-            console.warn('[CinéStream] LocalStorage full, relying on server DB:', storageErr);
+            console.warn('[Koda] LocalStorage full, relying on server DB:', storageErr);
           }
         }
       })
@@ -295,11 +336,11 @@ export default function App() {
             setActivePlayerMedia(prev => (prev && (prev.id === delId || prev.id === delAltId)) ? null : prev);
           }
         } catch (e) {
-          console.warn('[CinéStream] Error parsing item_deleted SSE event:', e);
+          console.warn('[Koda] Error parsing item_deleted SSE event:', e);
         }
       });
     } catch (e) {
-      console.warn('[CinéStream] SSE real-time sync not supported or failed:', e);
+      console.warn('[Koda] SSE real-time sync not supported or failed:', e);
     }
 
     return () => {
@@ -320,7 +361,7 @@ export default function App() {
     try {
       localStorage.setItem('cinestream_catalog', serialized);
     } catch (storageErr) {
-      console.warn('[CinéStream] LocalStorage quota exceeded, preserving state in memory:', storageErr);
+      console.warn('[Koda] LocalStorage quota exceeded, preserving state in memory:', storageErr);
     }
     // NOTE: No automatic POST to /api/catalog here — it triggers broadcastMobileSync('catalog_updated')
     // which causes the SSE listener above to refetch → setCatalog → infinite loop.
@@ -330,7 +371,7 @@ export default function App() {
     try {
       localStorage.setItem('cinestream_mylist', safeJsonStringify(myList));
     } catch (e) {
-      console.warn('[CinéStream] Error saving mylist:', e);
+      console.warn('[Koda] Error saving mylist:', e);
     }
   }, [myList]);
 
@@ -497,6 +538,85 @@ export default function App() {
   // BACK-OFFICE VIEW
   // =========================================================================
   if (appMode === 'backoffice') {
+    if (!isAdminAuthed) {
+      return (
+        <div className="min-h-screen bg-[#08090d] text-zinc-100 flex items-center justify-center p-4 font-sans">
+          <form
+            onSubmit={async (e) => {
+              e.preventDefault();
+              setIsLoggingIn(true);
+              setLoginError('');
+              try {
+                const res = await fetch('/api/admin/login', {
+                  method: 'POST',
+                  headers: { 'Content-Type': 'application/json' },
+                  body: JSON.stringify({ username: loginUsername, password: loginPassword }),
+                });
+                const data = await res.json();
+                if (data.success && data.token) {
+                  localStorage.setItem('koda_admin_token', data.token);
+                  setAdminToken(data.token);
+                  setIsAdminAuthed(true);
+                } else {
+                  setLoginError(data.error || 'Identifiants invalides');
+                }
+              } catch {
+                setLoginError('Impossible de joindre le serveur');
+              } finally {
+                setIsLoggingIn(false);
+              }
+            }}
+            className="w-full max-w-sm bg-[#12141d] border border-zinc-800 rounded-3xl p-7 shadow-2xl space-y-5"
+          >
+            <div className="text-center space-y-1.5">
+              <div className="w-12 h-12 mx-auto rounded-2xl bg-gradient-to-tr from-red-600 to-amber-500 flex items-center justify-center shadow-lg">
+                <ShieldCheck className="w-6 h-6 text-white" />
+              </div>
+              <h1 className="text-xl font-black tracking-wide text-white">KODA BACK-OFFICE</h1>
+              <p className="text-xs text-zinc-400">Connexion administrateur requise</p>
+            </div>
+
+            {loginError && (
+              <div className="p-2.5 rounded-xl bg-rose-500/15 border border-rose-500/40 text-xs font-semibold text-rose-300 text-center">
+                {loginError}
+              </div>
+            )}
+
+            <div className="space-y-3">
+              <div>
+                <label className="block text-xs font-bold text-zinc-300 mb-1">Nom d'utilisateur</label>
+                <input
+                  type="text"
+                  value={loginUsername}
+                  onChange={(e) => setLoginUsername(e.target.value)}
+                  required
+                  className="w-full bg-black/60 border border-zinc-700 rounded-xl px-3.5 py-2.5 text-sm text-white focus:outline-none focus:border-red-500"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-bold text-zinc-300 mb-1">Mot de passe</label>
+                <input
+                  type="password"
+                  value={loginPassword}
+                  onChange={(e) => setLoginPassword(e.target.value)}
+                  required
+                  className="w-full bg-black/60 border border-zinc-700 rounded-xl px-3.5 py-2.5 text-sm text-white focus:outline-none focus:border-red-500"
+                />
+              </div>
+            </div>
+
+            <button
+              type="submit"
+              disabled={isLoggingIn}
+              className="w-full py-3 rounded-xl bg-gradient-to-r from-red-600 to-rose-600 hover:brightness-110 text-white font-black text-sm shadow-lg cursor-pointer disabled:opacity-50"
+            >
+              {isLoggingIn ? 'Connexion...' : 'Se connecter'}
+            </button>
+          </form>
+        </div>
+      );
+    }
+
     return (
       <div className="min-h-screen bg-[#08090d] text-zinc-100 flex flex-col font-sans selection:bg-red-600 selection:text-white">
         {/* Toast Notification */}

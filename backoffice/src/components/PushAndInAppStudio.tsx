@@ -89,6 +89,7 @@ export const PushAndInAppStudio: React.FC<PushAndInAppStudioProps> = ({
   const [pushImageUrl, setPushImageUrl] = useState('https://images.unsplash.com/photo-1536440136628-849c177e76a1?w=800&auto=format&fit=crop&q=80');
   const [pushActionType, setPushActionType] = useState<'media' | 'url' | 'tab' | 'none'>('media');
   const [pushTargetMediaId, setPushTargetMediaId] = useState(catalog[0]?.id || '');
+  const [pushMediaSearch, setPushMediaSearch] = useState('');
   const [pushTargetUrl, setPushTargetUrl] = useState('https://t.me/streamflix_officiel');
   const [pushTargetTab, setPushTargetTab] = useState('home');
   const [pushAudience, setPushAudience] = useState<'all' | 'android' | 'ios' | 'free' | 'vip'>('all');
@@ -102,7 +103,7 @@ export const PushAndInAppStudio: React.FC<PushAndInAppStudioProps> = ({
 
   // In-App form
   const [editingInAppId, setEditingInAppId] = useState<string | null>(null);
-  const [inAppTitle, setInAppTitle] = useState('🎉 Bienvenue sur StreamFlix Mobile !');
+  const [inAppTitle, setInAppTitle] = useState('🎉 Bienvenue sur Koda Mobile !');
   const [inAppMessage, setInAppMessage] = useState('Accédez à des milliers de films et séries en VF et VOSTFR avec nos nouveaux lecteurs optimisés pour smartphone.');
   const [inAppFormat, setInAppFormat] = useState<'modal' | 'banner_top' | 'banner_bottom' | 'bottom_sheet' | 'fullscreen'>('modal');
   const [inAppTheme, setInAppTheme] = useState<'cinema_red' | 'promo_gold' | 'info_blue' | 'warning_amber'>('cinema_red');
@@ -168,10 +169,19 @@ export const PushAndInAppStudio: React.FC<PushAndInAppStudioProps> = ({
 
     setIsSendingPush(true);
     try {
+      const selectedMedia = pushActionType === 'media'
+        ? catalog.find(x => x.id === pushTargetMediaId)
+        : undefined;
+      const effectiveImageUrl =
+        pushImageUrl.trim() ||
+        selectedMedia?.backdrop ||
+        selectedMedia?.poster ||
+        '';
+
       const payload = {
         title: pushTitle.trim(),
         body: pushBody.trim(),
-        imageUrl: pushImageUrl.trim(),
+        imageUrl: effectiveImageUrl,
         actionType: pushActionType,
         targetMediaId: pushActionType === 'media' ? pushTargetMediaId : '',
         targetUrl: pushActionType === 'url' ? pushTargetUrl.trim() : '',
@@ -545,30 +555,68 @@ export const PushAndInAppStudio: React.FC<PushAndInAppStudioProps> = ({
                 </select>
               </div>
 
-              {pushActionType === 'media' && (
-                <div className="space-y-1.5">
-                  <label className="block text-xs font-bold text-zinc-300">
-                    Sélectionner le média à ouvrir :
-                  </label>
-                  <select
-                    value={pushTargetMediaId}
-                    onChange={(e) => {
-                      setPushTargetMediaId(e.target.value);
-                      const m = catalog.find(x => x.id === e.target.value);
-                      if (m && (!pushImageUrl || pushImageUrl.includes('unsplash'))) {
-                        setPushImageUrl(m.backdrop || m.poster);
-                      }
-                    }}
-                    className="w-full bg-black/60 border border-zinc-800 rounded-xl p-3 text-white text-xs focus:outline-none focus:border-red-500"
-                  >
-                    {catalog.map(m => (
-                      <option key={m.id} value={m.id}>
-                        {m.title} ({m.type === 'movie' ? 'Film' : 'Série'})
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              )}
+              {pushActionType === 'media' && (() => {
+                const q = pushMediaSearch.trim().toLowerCase();
+                const filteredMedia = q
+                  ? catalog.filter(m =>
+                      (m.title || '').toLowerCase().includes(q) ||
+                      (m.originalTitle || '').toLowerCase().includes(q) ||
+                      (m.category || '').toLowerCase().includes(q)
+                    )
+                  : catalog;
+                return (
+                  <div className="space-y-1.5">
+                    <label className="block text-xs font-bold text-zinc-300">
+                      Sélectionner le média à ouvrir ({filteredMedia.length}) :
+                    </label>
+                    <input
+                      type="text"
+                      value={pushMediaSearch}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        setPushMediaSearch(val);
+                        const ql = val.trim().toLowerCase();
+                        const matches = ql
+                          ? catalog.filter(m =>
+                              (m.title || '').toLowerCase().includes(ql) ||
+                              (m.originalTitle || '').toLowerCase().includes(ql)
+                            )
+                          : catalog;
+                        if (matches.length > 0 && !matches.some(m => m.id === pushTargetMediaId)) {
+                          const first = matches[0];
+                          setPushTargetMediaId(first.id);
+                          if (!pushImageUrl.trim() || pushImageUrl.includes('unsplash')) {
+                            setPushImageUrl(first.backdrop || first.poster || '');
+                          }
+                        }
+                      }}
+                      placeholder="Rechercher un film, série, manga, drama..."
+                      className="w-full bg-black/60 border border-zinc-700 rounded-xl px-3 py-2 text-white text-xs focus:outline-none focus:border-red-500"
+                    />
+                    <select
+                      value={pushTargetMediaId}
+                      onChange={(e) => {
+                        setPushTargetMediaId(e.target.value);
+                        const m = catalog.find(x => x.id === e.target.value);
+                        if (m && (!pushImageUrl.trim() || pushImageUrl.includes('unsplash'))) {
+                          setPushImageUrl(m.backdrop || m.poster || '');
+                        }
+                      }}
+                      className="w-full bg-black/60 border border-zinc-800 rounded-xl p-3 text-white text-xs focus:outline-none focus:border-red-500"
+                    >
+                      {filteredMedia.length === 0 ? (
+                        <option value="">Aucun média trouvé</option>
+                      ) : (
+                        filteredMedia.slice(0, 250).map(m => (
+                          <option key={m.id} value={m.id}>
+                            {m.title} ({m.category === 'anime' ? 'Animé/Manga' : m.category === 'drama-short' ? 'Drama' : m.type === 'movie' ? 'Film' : 'Série'})
+                          </option>
+                        ))
+                      )}
+                    </select>
+                  </div>
+                );
+              })()}
 
               {pushActionType === 'tab' && (
                 <div className="space-y-1.5">
@@ -696,7 +744,7 @@ export const PushAndInAppStudio: React.FC<PushAndInAppStudioProps> = ({
                 <div
                   className="absolute inset-0 bg-cover bg-center opacity-40 blur-[1px]"
                   style={{
-                    backgroundImage: `url(${pushImageUrl || 'https://images.unsplash.com/photo-1518173946687-a4c8a383392e?w=800&auto=format&fit=crop&q=80'})`
+                    backgroundImage: `url(${pushImageUrl.trim() || (pushActionType === 'media' ? (catalog.find(m => m.id === pushTargetMediaId)?.backdrop || catalog.find(m => m.id === pushTargetMediaId)?.poster) : '') || 'https://images.unsplash.com/photo-1518173946687-a4c8a383392e?w=800&auto=format&fit=crop&q=80'})`
                   }}
                 />
                 <div className="absolute inset-0 bg-gradient-to-b from-black/80 via-black/40 to-black/90 pointer-events-none" />
@@ -732,7 +780,7 @@ export const PushAndInAppStudio: React.FC<PushAndInAppStudioProps> = ({
                         <div className="w-4 h-4 rounded-md bg-red-600 flex items-center justify-center text-white text-[9px] font-black">
                           S
                         </div>
-                        <span className="font-bold text-white tracking-wide">STREAMFLIX</span>
+                        <span className="font-bold text-white tracking-wide">KODA</span>
                       </div>
                       <span className="text-[10px] text-zinc-400">À l'instant</span>
                     </div>
@@ -920,7 +968,7 @@ export const PushAndInAppStudio: React.FC<PushAndInAppStudioProps> = ({
                   type="button"
                   onClick={() => {
                     setEditingInAppId(null);
-                    setInAppTitle('🎉 Nouvelle Annonce StreamFlix');
+                    setInAppTitle('🎉 Nouvelle Annonce Koda');
                     setInAppMessage('');
                   }}
                   className="text-xs text-red-400 hover:underline"
@@ -1063,7 +1111,7 @@ export const PushAndInAppStudio: React.FC<PushAndInAppStudioProps> = ({
                 type="text"
                 value={inAppTitle}
                 onChange={(e) => setInAppTitle(e.target.value)}
-                placeholder="Ex: 🎉 Bienvenue sur la nouvelle version StreamFlix !"
+                placeholder="Ex: 🎉 Bienvenue sur la nouvelle version Koda !"
                 className="w-full bg-black/60 border border-zinc-800 rounded-xl p-3 text-white text-xs focus:outline-none focus:border-red-500"
               />
             </div>
@@ -1280,10 +1328,10 @@ export const PushAndInAppStudio: React.FC<PushAndInAppStudioProps> = ({
                   </div>
                 </div>
 
-                {/* Simulated App Background (Home screen of StreamFlix) */}
+                {/* Simulated App Background (Home screen of Koda) */}
                 <div className="absolute inset-0 pt-10 px-3 pb-12 overflow-hidden opacity-50 pointer-events-none">
                   <div className="flex items-center justify-between mb-3">
-                    <span className="font-bebas text-lg text-red-500 font-black">STREAMFLIX</span>
+                    <span className="font-bebas text-lg text-red-500 font-black">KODA</span>
                     <div className="w-6 h-6 rounded-full bg-zinc-800" />
                   </div>
                   {/* Hero preview */}
@@ -1626,7 +1674,7 @@ export const PushAndInAppStudio: React.FC<PushAndInAppStudioProps> = ({
   "inAppAnnouncements": [
     {
       "id": "inapp-001",
-      "title": "Bienvenue sur StreamFlix !",
+      "title": "Bienvenue sur Koda !",
       "message": "Profitez de nos serveurs ultra rapides.",
       "format": "modal", // "modal" | "banner_top" | "bottom_sheet" | "fullscreen"
       "theme": "cinema_red",
@@ -1724,7 +1772,7 @@ const unsubscribe = onSnapshot(
 import { StyleSheet, View } from 'react-native';
 import { WebView } from 'react-native-webview';
 
-export function StreamFlixPlayerScreen({ route, navigation }) {
+export function KodaPlayerScreen({ route, navigation }) {
   const { mediaId } = route.params;
   const playerUrl = \`https://ais-pre-22dy34qgbspoqctkslc5aj-588298713038.europe-west2.run.app/?watch=\${mediaId}\`;
 
@@ -1782,15 +1830,15 @@ const styles = StyleSheet.create({
                   onClick={() => handleCopyCode('flutter_player', `import 'package:flutter/material.dart';
 import 'package:webview_flutter/webview_flutter.dart';
 
-class StreamFlixPlayerPage extends StatefulWidget {
+class KodaPlayerPage extends StatefulWidget {
   final String mediaId;
-  const StreamFlixPlayerPage({Key? key, required this.mediaId}) : super(key: key);
+  const KodaPlayerPage({Key? key, required this.mediaId}) : super(key: key);
 
   @override
-  State<StreamFlixPlayerPage> createState() => _StreamFlixPlayerPageState();
+  State<KodaPlayerPage> createState() => _KodaPlayerPageState();
 }
 
-class _StreamFlixPlayerPageState extends State<StreamFlixPlayerPage> {
+class _KodaPlayerPageState extends State<KodaPlayerPage> {
   late final WebViewController _controller;
 
   @override

@@ -30,7 +30,7 @@ export class ErrorBoundary extends Component<Props, State> {
   }
 
   componentDidCatch(error: Error, errorInfo: ErrorInfo) {
-    console.error('[CinéStream ErrorBoundary caught an error]:', error, errorInfo);
+    console.error('[Koda ErrorBoundary caught an error]:', error, errorInfo);
     this.setState({ errorInfo });
   }
 
@@ -66,7 +66,7 @@ export class ErrorBoundary extends Component<Props, State> {
 
             <div className="space-y-2">
               <h1 className="font-bebas text-3xl sm:text-4xl text-white tracking-wide">
-                RÉCUPÉRATION DU SYSTÈME CINÉSTREAM
+                RÉCUPÉRATION DU SYSTÈME KODA
               </h1>
               <p className="text-xs sm:text-sm text-zinc-300 leading-relaxed">
                 Une anomalie temporaire a été interceptée par le système de protection pour éviter l'écran sombre. Vos données sont préservées sur le serveur.

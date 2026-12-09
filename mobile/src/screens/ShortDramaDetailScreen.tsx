@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { MediaItem, Episode } from '../types';
 import {
   ArrowLeft,
@@ -13,6 +13,7 @@ import {
   Clapperboard,
 } from 'lucide-react';
 import { ShareDramaModal } from '../components/ShareDramaModal';
+import { fetchMediaById } from '../services/api';
 
 interface ShortDramaDetailScreenProps {
   drama: MediaItem;
@@ -37,25 +38,44 @@ export const ShortDramaDetailScreen: React.FC<ShortDramaDetailScreenProps> = ({
 }) => {
   const [isSynopsisExpanded, setIsSynopsisExpanded] = useState<boolean>(false);
   const [selectedRangeIndex, setSelectedRangeIndex] = useState<number>(0);
+  const [hydratedDrama, setHydratedDrama] = useState<MediaItem>(drama);
+  const activeDrama = hydratedDrama.id === drama.id ? hydratedDrama : drama;
+
+  useEffect(() => {
+    setHydratedDrama(drama);
+    setSelectedRangeIndex(0);
+    window.scrollTo(0, 0);
+    document.documentElement.scrollTop = 0;
+    document.body.scrollTop = 0;
+    if (!drama.seasons || drama.seasons.length === 0) {
+      let cancelled = false;
+      fetchMediaById(drama.id).then((full) => {
+        if (!cancelled && full) setHydratedDrama(full);
+      });
+      return () => {
+        cancelled = true;
+      };
+    }
+  }, [drama.id]);
   const [isShareModalOpen, setIsShareModalOpen] = useState<boolean>(false);
 
-  // Extract episodes from season 1 or fallback to drama.episodesCount
-  const rawEpisodes: Episode[] = drama.seasons?.[0]?.episodes || [];
+  // Extract all real episodes from season 1 or fallback to drama.episodesCount
+  const rawEpisodes: Episode[] = activeDrama.seasons?.[0]?.episodes || [];
   const totalEpisodesCount = rawEpisodes.length > 0
     ? rawEpisodes.length
-    : (drama.episodesCount && drama.episodesCount > 0 ? drama.episodesCount : 30);
+    : (activeDrama.episodesCount && activeDrama.episodesCount > 0 ? activeDrama.episodesCount : 30);
 
-  // Split into chunks of 30 episodes (1-30, 31-60, etc.) like in reference screenshot
+  // Show ALL episodes by default, plus optional 30-episode range tabs when > 30
   const CHUNK_SIZE = 30;
-  const rangeChunks: { label: string; start: number; end: number }[] = [];
-  for (let i = 0; i < totalEpisodesCount; i += CHUNK_SIZE) {
-    const start = i + 1;
-    const end = Math.min(i + CHUNK_SIZE, totalEpisodesCount);
-    rangeChunks.push({
-      label: `${start}-${end}`,
-      start,
-      end,
-    });
+  const rangeChunks: { label: string; start: number; end: number }[] = [
+    { label: `Tous (${totalEpisodesCount})`, start: 1, end: totalEpisodesCount },
+  ];
+  if (totalEpisodesCount > CHUNK_SIZE) {
+    for (let i = 0; i < totalEpisodesCount; i += CHUNK_SIZE) {
+      const start = i + 1;
+      const end = Math.min(i + CHUNK_SIZE, totalEpisodesCount);
+      rangeChunks.push({ label: `${start}-${end}`, start, end });
+    }
   }
 
   const activeRange = rangeChunks[selectedRangeIndex] || rangeChunks[0] || { label: '1-30', start: 1, end: Math.min(30, totalEpisodesCount) };
@@ -259,16 +279,19 @@ export const ShortDramaDetailScreen: React.FC<ShortDramaDetailScreenProps> = ({
           </div>
 
           {/* All Episodes CTA */}
-          <div className="flex items-center gap-0.5 text-xs font-bold text-slate-400">
-            <span>Tous les épisodes</span>
+          <button
+            onClick={() => setSelectedRangeIndex(0)}
+            className="flex items-center gap-0.5 text-xs font-bold text-slate-400 hover:text-white shrink-0"
+          >
+            <span>{totalEpisodesCount} épisodes</span>
             <ChevronRight className="w-3.5 h-3.5" />
-          </div>
+          </button>
         </div>
 
         {/* 5-Column Grid of Episode Buttons: EP 1, EP 2, ..., EP 25 */}
         <div className="grid grid-cols-5 gap-2">
           {currentChunkEpisodes.map((epNum) => {
-            const wasOriginallyLocked = !isVip && epNum > 10;
+            const isUnlockedFromOtherPlatforms = epNum >= 10;
             return (
               <button
                 key={epNum}
@@ -276,7 +299,7 @@ export const ShortDramaDetailScreen: React.FC<ShortDramaDetailScreenProps> = ({
                 className="relative py-3 rounded-xl flex items-center justify-center font-bold text-xs transition-all active:scale-95 border bg-[#181d27] hover:bg-[#232938] text-white border-white/10 shadow-sm"
               >
                 <span>EP {epNum}</span>
-                {wasOriginallyLocked && (
+                {isUnlockedFromOtherPlatforms && (
                   <Unlock className="w-2.5 h-2.5 text-emerald-400 absolute top-1 right-1" />
                 )}
               </button>

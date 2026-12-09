@@ -1,22 +1,25 @@
 import React from 'react';
-import { Home, Film, Tv, Flame, Crown } from 'lucide-react';
+import { Home, Film, Tv, Flame, Download, Loader2 } from 'lucide-react';
 
-export type TabType = 'home' | 'shorts' | 'movies' | 'tv' | 'vip' | 'mylist';
+export type TabType = 'home' | 'shorts' | 'movies' | 'tv' | 'downloads' | 'vip' | 'mylist';
 
 interface BottomNavBarProps {
   activeTab: TabType;
   onTabChange: (tab: TabType) => void;
   favoritesCount: number;
   isVip: boolean;
+  activeDownloadsCount?: number;
+  downloadsCount?: number;
 }
 
 export const BottomNavBar: React.FC<BottomNavBarProps> = ({
   activeTab,
   onTabChange,
-  isVip,
+  activeDownloadsCount = 0,
+  downloadsCount = 0,
 }) => {
   return (
-    <nav className="absolute bottom-0 inset-x-0 z-40 bg-black/95 backdrop-blur-xl select-none border-none">
+    <nav className="fixed bottom-0 inset-x-0 sm:absolute z-50 w-full max-w-[430px] mx-auto bg-black/95 backdrop-blur-xl select-none border-t border-white/10 pb-[env(safe-area-inset-bottom)]">
       <div className="w-full px-2 pt-1.5 pb-2">
         {/* 5 Icons (SANS BORDURE, 100% EN FRANÇAIS, AVEC ONGLET SHORTS DÉDIÉ) */}
         <div className="flex items-center justify-around">
@@ -44,7 +47,7 @@ export const BottomNavBar: React.FC<BottomNavBarProps> = ({
                 HOT
               </span>
             </div>
-            <span className="text-[10px]">Shorts</span>
+            <span className="text-[10px]">Drama</span>
           </button>
 
           {/* Films */}
@@ -69,23 +72,35 @@ export const BottomNavBar: React.FC<BottomNavBarProps> = ({
             <span className="text-[10px]">Séries</span>
           </button>
 
-          {/* VIP */}
+          {/* Téléchargements */}
           <button
-            onClick={() => onTabChange('vip')}
-            className={`flex flex-col items-center gap-1 py-1 px-2.5 transition-colors active:scale-95 ${
-              activeTab === 'vip' ? 'text-amber-400 font-extrabold' : isVip ? 'text-amber-300' : 'text-slate-400 hover:text-amber-300'
+            onClick={() => onTabChange('downloads')}
+            className={`flex flex-col items-center gap-1 py-1 px-2.5 transition-colors active:scale-95 relative ${
+              activeTab === 'downloads'
+                ? 'text-emerald-400 font-extrabold'
+                : activeDownloadsCount > 0
+                ? 'text-amber-300'
+                : 'text-slate-400 hover:text-white'
             }`}
           >
-            <Crown className={`w-5 h-5 ${isVip ? 'fill-current' : ''}`} />
-            <span className="text-[10px]">VIP</span>
+            <div className="relative">
+              {activeDownloadsCount > 0 ? (
+                <Loader2 className="w-5 h-5 animate-spin text-amber-400" />
+              ) : (
+                <Download className="w-5 h-5" />
+              )}
+              {(activeDownloadsCount > 0 || downloadsCount > 0) && (
+                <span
+                  className={`absolute -top-1 -right-2 min-w-[14px] h-3.5 px-1 rounded-full text-[8px] font-black text-black flex items-center justify-center leading-none ${
+                    activeDownloadsCount > 0 ? 'bg-amber-400' : 'bg-emerald-400'
+                  }`}
+                >
+                  {activeDownloadsCount > 0 ? activeDownloadsCount : downloadsCount}
+                </span>
+              )}
+            </div>
+            <span className="text-[10px]">Téléch.</span>
           </button>
-        </div>
-
-        {/* Pilule URL koda.app */}
-        <div className="mt-1 flex items-center justify-center">
-          <div className="px-5 py-0.5 rounded-full bg-[#1b2230] text-[10px] font-semibold text-slate-300">
-            koda.app
-          </div>
         </div>
       </div>
     </nav>

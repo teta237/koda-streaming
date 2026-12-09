@@ -12,3 +12,8 @@ mobile/android/app/build/
 mobile/android/app/google-services.json
 backoffice/firebase-service-account.json
 backoffice/.firestore_quota_marker.json
+
+.netlify/
+dist-web/
+*.tar.gz
+*.zip

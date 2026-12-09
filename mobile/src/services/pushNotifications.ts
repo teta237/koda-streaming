@@ -34,6 +34,18 @@ export async function initNativePushNotifications(
       return () => {};
     }
 
+    try {
+      await PushNotifications.createChannel({
+        id: 'koda_high_priority',
+        name: 'Alertes Koda',
+        description: 'Notifications haute priorité Koda',
+        importance: 5,
+        visibility: 1,
+        sound: 'default',
+        vibration: true,
+      });
+    } catch {}
+
     const regListener = await PushNotifications.addListener('registration', async (token) => {
       try {
         const base = getBaseApiUrl();

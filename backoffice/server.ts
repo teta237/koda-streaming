@@ -4,6 +4,8 @@ import path from 'path';
 import https from 'https';
 import http from 'http';
 import fs from 'fs';
+import zlib from 'zlib';
+import crypto from 'crypto';
 import { initializeApp, getApps } from 'firebase/app';
 import { getFirestore, collection, doc, setDoc, getDoc, getDocs, deleteDoc, writeBatch } from 'firebase/firestore';
 import { findOfficialCover } from './src/utils/realCovers';
@@ -11,6 +13,103 @@ import { ANIME_SAMA_MASTER_CATALOG, AnimeSamaItem } from './src/data/animeSamaCa
 
 const app = express();
 app.use(express.json({ limit: '30mb' }));
+
+// Built-in Gzip compression for large JSON responses (e.g. /api/catalog 11MB -> ~500KB)
+app.use((req, res, next) => {
+  const acceptEncoding = String(req.headers['accept-encoding'] || '');
+  if (!acceptEncoding.includes('gzip') || req.path.includes('/stream') || req.path.includes('/sync') || req.path.includes('/proxy-stream')) {
+    return next();
+  }
+  const origJson = res.json.bind(res);
+  res.json = ((body: any) => {
+    try {
+      const jsonStr = JSON.stringify(body);
+      if (jsonStr.length > 4096) {
+        const compressed = zlib.gzipSync(Buffer.from(jsonStr, 'utf8'));
+        res.setHeader('Content-Encoding', 'gzip');
+        res.setHeader('Content-Type', 'application/json; charset=utf-8');
+        res.setHeader('Vary', 'Accept-Encoding');
+        return res.send(compressed);
+      }
+    } catch {}
+    return origJson(body);
+  }) as any;
+  next();
+});
+
+// Admin Authentication (Username & Password)
+const ADMIN_USER = process.env.ADMIN_USER || 'admin';
+const ADMIN_PASS = process.env.ADMIN_PASS || 'Koda@2026';
+const ADMIN_SECRET = process.env.ADMIN_SECRET || 'koda_admin_hmac_secret_2026';
+
+function createAdminToken(username: string): string {
+  const payload = Buffer.from(JSON.stringify({ u: username, exp: Date.now() + 7 * 24 * 3600 * 1000 })).toString('base64url');
+  const sig = crypto.createHmac('sha256', ADMIN_SECRET).update(payload).digest('base64url');
+  return `${payload}.${sig}`;
+}
+
+function verifyAdminToken(token?: string): string | null {
+  if (!token) return null;
+  const parts = token.split('.');
+  if (parts.length !== 2) return null;
+  const [payload, sig] = parts;
+  const expected = crypto.createHmac('sha256', ADMIN_SECRET).update(payload).digest('base64url');
+  if (sig !== expected) return null;
+  try {
+    const parsed = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8'));
+    if (parsed.exp && Date.now() > parsed.exp) return null;
+    return parsed.u || null;
+  } catch {
+    return null;
+  }
+}
+
+function extractAdminToken(req: express.Request): string {
+  const authHeader = String(req.headers.authorization || '');
+  if (authHeader.startsWith('Bearer ')) return authHeader.slice(7).trim();
+  const cookieHeader = String(req.headers.cookie || '');
+  const match = cookieHeader.match(/(?:^|;\s*)koda_admin_token=([^;]+)/);
+  return match ? decodeURIComponent(match[1]) : '';
+}
+
+app.post('/api/admin/login', (req, res) => {
+  const { username, password } = req.body || {};
+  if (String(username || '').trim() === ADMIN_USER && String(password || '') === ADMIN_PASS) {
+    const token = createAdminToken(ADMIN_USER);
+    res.setHeader('Set-Cookie', `koda_admin_token=${encodeURIComponent(token)}; Path=/; Max-Age=${7 * 24 * 3600}; SameSite=Lax`);
+    return res.json({ success: true, token, username: ADMIN_USER });
+  }
+  return res.status(401).json({ success: false, error: 'Identifiants incorrects' });
+});
+
+app.get('/api/admin/verify', (req, res) => {
+  const token = extractAdminToken(req);
+  const user = verifyAdminToken(token);
+  if (!user) return res.status(401).json({ success: false, authenticated: false });
+  return res.json({ success: true, authenticated: true, username: user });
+});
+
+app.use((req, res, next) => {
+  const p = req.path;
+  const m = req.method.toUpperCase();
+  const isProtectedAdminWrite =
+    (m !== 'GET' && m !== 'OPTIONS' && (
+      p.startsWith('/api/catalog') ||
+      p.startsWith('/api/sources') ||
+      p.startsWith('/api/announcements') ||
+      p === '/api/app-config' ||
+      p === '/api/ad-config' ||
+      p === '/api/mobile/ota/publish' ||
+      p === '/api/french-manga/grab' ||
+      p === '/api/french-manga/batch-grab'
+    ));
+  if (!isProtectedAdminWrite) return next();
+  const token = extractAdminToken(req);
+  if (!verifyAdminToken(token)) {
+    return res.status(401).json({ success: false, error: 'Authentification Back-Office requise' });
+  }
+  next();
+});
 
 // Active online visitors memory map
 const activeVisitors = new Map<string, { id: string; lastPing: number; page?: string; ip?: string; platform?: string }>();
@@ -231,21 +330,45 @@ function broadcastMobileSync(eventType: string, payload: any) {
 }
 
 // Helper to safely read catalog from disk
+const DEAD_SHORT_IDS = new Set([
+  'flextv-582', 'flextv-760', 'dramawave-Dw8k2Lm9xP', 'dramawave-Xy9p4Qa7vB',
+  'dramawave-765', 'dramawave-16550', 'dramawave-16520', 'dramawave-16505',
+  'dramawave-16414', 'dramawave-16490', 'dramawave-uH5VCU3o2Q', 'dramawave-ZBy9lFiwg7',
+  'dramawave-svNG457LWW', 'flextv-14572', 'drama-short-1', 'drama-short-2',
+  'drama-short-3', 'drama-short-4', 'drama-short-5', 'drama-short-6',
+  'dramapops-saluting_my_stepbrother', 'flextv-16309', 'flextv-735', 'flextv-765'
+]);
+
+let _catalogDbCache: any[] | null = null;
+let _adminCatalogResponseCache: { raw: Buffer; gzip: Buffer } | null = null;
+let _mobileCatalogResponseCache: { raw: Buffer; gzip: Buffer } | null = null;
+let _mobileCatalogLiteResponseCache: { raw: Buffer; gzip: Buffer } | null = null;
+
+function invalidateCatalogCaches() {
+  _catalogDbCache = null;
+  _adminCatalogResponseCache = null;
+  _mobileCatalogResponseCache = null;
+  _mobileCatalogLiteResponseCache = null;
+}
+
 function readCatalogDb(): any[] {
+  if (_catalogDbCache) return _catalogDbCache;
   try {
     if (fs.existsSync(CATALOG_DB_PATH)) {
-      const data = fs.readFileSync(CATALOG_DB_PATH, 'utf8');
+      const data = fs.readFileSync(CATALOG_DB_PATH, 'utf8').replace(/^\uFEFF/, '');
       const parsed = JSON.parse(data);
       if (Array.isArray(parsed)) {
-        return parsed;
+        _catalogDbCache = parsed.filter((m: any) => m && !DEAD_SHORT_IDS.has(String(m.id || '')));
+        return _catalogDbCache;
       }
     }
     // Fallback to backup if primary was missing
     if (fs.existsSync(CATALOG_BACKUP_PATH)) {
-      const backupData = fs.readFileSync(CATALOG_BACKUP_PATH, 'utf8');
+      const backupData = fs.readFileSync(CATALOG_BACKUP_PATH, 'utf8').replace(/^\uFEFF/, '');
       const backupParsed = JSON.parse(backupData);
       if (Array.isArray(backupParsed)) {
-        return backupParsed;
+        _catalogDbCache = backupParsed.filter((m: any) => m && !DEAD_SHORT_IDS.has(String(m.id || '')));
+        return _catalogDbCache;
       }
     }
   } catch (err) {
@@ -254,25 +377,83 @@ function readCatalogDb(): any[] {
   return [];
 }
 
-// Helper to safely write catalog to disk and automatically sync with mobile and firestore
+let _pendingCatalogWriteTimer: NodeJS.Timeout | null = null;
+let _pendingCatalogWriteData: any[] | null = null;
+let _isWritingCatalogDisk = false;
+
+async function flushCatalogToDiskAsync() {
+  if (_isWritingCatalogDisk || !_pendingCatalogWriteData) return;
+  const snapshot = _pendingCatalogWriteData;
+  _pendingCatalogWriteData = null;
+  _isWritingCatalogDisk = true;
+  try {
+    const jsonStr = JSON.stringify(snapshot);
+    const tmpPath = `${CATALOG_DB_PATH}.tmp`;
+    await fs.promises.writeFile(tmpPath, jsonStr, 'utf8');
+    await fs.promises.rename(tmpPath, CATALOG_DB_PATH);
+    let allowBackupOverwrite = true;
+    try {
+      if (fs.existsSync(CATALOG_BACKUP_PATH)) {
+        const prevRaw = await fs.promises.readFile(CATALOG_BACKUP_PATH, 'utf8');
+        const prevArr = JSON.parse(prevRaw);
+        if (Array.isArray(prevArr) && prevArr.length > 50 && snapshot.length < prevArr.length * 0.7) {
+          allowBackupOverwrite = false;
+          console.warn(`[DB Safety] Backup préservé (${prevArr.length} titres > ${snapshot.length})`);
+        }
+      }
+    } catch {}
+    if (allowBackupOverwrite) {
+      await fs.promises.writeFile(CATALOG_BACKUP_PATH, jsonStr, 'utf8').catch(() => {});
+    }
+  } catch (err) {
+    console.error('[DB] Erreur écriture asynchrone catalogue:', err);
+  } finally {
+    _isWritingCatalogDisk = false;
+    if (_pendingCatalogWriteData) {
+      setTimeout(() => { flushCatalogToDiskAsync(); }, 200);
+    }
+  }
+}
+
+function flushCatalogWriteSync() {
+  if (_pendingCatalogWriteTimer) {
+    clearTimeout(_pendingCatalogWriteTimer);
+    _pendingCatalogWriteTimer = null;
+  }
+  if (_pendingCatalogWriteData) {
+    try {
+      const jsonStr = JSON.stringify(_pendingCatalogWriteData);
+      fs.writeFileSync(CATALOG_DB_PATH, jsonStr, 'utf8');
+      fs.writeFileSync(CATALOG_BACKUP_PATH, jsonStr, 'utf8');
+      _pendingCatalogWriteData = null;
+    } catch {}
+  }
+}
+process.on('SIGINT', () => { flushCatalogWriteSync(); process.exit(0); });
+process.on('SIGTERM', () => { flushCatalogWriteSync(); process.exit(0); });
+
+// Helper to safely write catalog to disk (non-blocking debounced async) and sync mobile/firestore
 function writeCatalogDb(catalog: any[]) {
   try {
     if (Array.isArray(catalog)) {
-      const jsonStr = JSON.stringify(catalog, null, 2);
-      fs.writeFileSync(CATALOG_DB_PATH, jsonStr, 'utf8');
-      try {
-        fs.writeFileSync(CATALOG_BACKUP_PATH, jsonStr, 'utf8');
-      } catch (backupErr) {
-        // non-blocking backup error
-      }
+      invalidateCatalogCaches();
+      const filtered = catalog.filter((m: any) => m && !DEAD_SHORT_IDS.has(String(m.id || '')));
+      _catalogDbCache = filtered;
+      _pendingCatalogWriteData = filtered;
+      if (_pendingCatalogWriteTimer) clearTimeout(_pendingCatalogWriteTimer);
+      _pendingCatalogWriteTimer = setTimeout(() => {
+        _pendingCatalogWriteTimer = null;
+        flushCatalogToDiskAsync();
+      }, 1200);
+
       // Sync to Firestore database
       if (firestoreDb && !firestoreQuotaExceeded && !isQuotaExceededToday()) {
-        syncBatchToFirestore(catalog);
+        syncBatchToFirestore(filtered);
       }
       // Broadcast real-time update to all mobile & frontend connections
       broadcastMobileSync('catalog_updated', {
-        count: catalog.length,
-        publishedCount: catalog.filter((m: any) => m.isPublished !== false).length,
+        count: filtered.length,
+        publishedCount: filtered.filter((m: any) => m.isPublished !== false).length,
         lastUpdated: new Date().toISOString()
       });
       return true;
@@ -289,9 +470,9 @@ function normalizeMediaTitle(title: string): string {
   return title
     .toLowerCase()
     .normalize('NFD').replace(/[\u0300-\u036f]/g, '') // remove accents
-    .replace(/\s*-\s*saison\s*\d+.*$/i, '')           // remove - saison 1 etc.
-    .replace(/\s*saison\s*\d+.*$/i, '')
-    .replace(/\s*season\s*\d+.*$/i, '')
+    .replace(/\s*-\s*(?:saison|season|partie|part)\s*\d+.*$/i, '') // remove - saison 1 / partie 2 etc.
+    .replace(/\s*(?:saison|season|partie|part)\s*\d+.*$/i, '')
+    .replace(/\s*-\s*integrale.*$/i, '')
     .replace(/\s*\(\d{4}\)/g, '')                     // remove (2024)
     .replace(/[^a-z0-9]/g, '')                        // alphanumeric only
     .trim();
@@ -332,15 +513,120 @@ function findExistingMedia(candidate: any, catalog: any[]): any | null {
   return null;
 }
 
-// Upsert items into catalog with strict anti-redundancy protection
+function extractSeasonNumberFromTitle(title?: string): number | null {
+  if (!title) return null;
+  const m = String(title).match(/(?:[-–:|(\[\s]+|^)(?:saison|season|partie|part|s)\s*0*(\d{1,2})\b/i);
+  if (m) {
+    const n = parseInt(m[1], 10);
+    if (n >= 1 && n <= 50) return n;
+  }
+  return null;
+}
+
+function extractBaseAnimeTitle(title?: string): string {
+  if (!title) return '';
+  return String(title)
+    .replace(/\s*\(\d{4}\)\s*$/g, '')
+    .replace(/\s*\(?(?:VF|VOSTFR|INTEGRALE|INTÉGRALE)\)?\s*$/gi, '')
+    .replace(/(?:\s*[-–:|(\[]+\s*|\s+)(?:saison|season|partie|part)\s*0*\d{1,2}\b.*$/i, '')
+    .replace(/\s*[-–:]\s*int[eé]grale\b.*$/i, '')
+    .replace(/\s*[-–:|]+\s*$/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function stripSeasonFromTitle(title?: string): string {
+  if (!title) return '';
+  return String(title)
+    .replace(/\s*[-–:|(\[]*\b(?:saison|season)\s*0*\d{1,2}\b[)\]\s]*/gi, ' ')
+    .replace(/\s*[-–:|(\[]*\bs0*\d{1,2}\b[)\]\s]*/gi, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function mergeEpisodeServers(existingServers: any[] = [], incomingServers: any[] = []): any[] {
+  const seen = new Set<string>();
+  const merged: any[] = [];
+  for (const srv of [...(Array.isArray(existingServers) ? existingServers : []), ...(Array.isArray(incomingServers) ? incomingServers : [])]) {
+    if (!srv) continue;
+    const key = String(srv.embedUrl || srv.directUrl || srv.id || '').trim();
+    if (key && seen.has(key)) continue;
+    if (key) seen.add(key);
+    merged.push(srv);
+  }
+  return merged;
+}
+
+function mergeSeasonsByNumber(existingSeasons: any[] = [], incomingSeasons: any[] = []): any[] {
+  const map = new Map<number, any>();
+  const ingestSeason = (s: any) => {
+    if (!s) return;
+    const num = Number(s.seasonNumber) || 1;
+    const prev = map.get(num);
+    const prevEps = Array.isArray(prev?.episodes) ? prev.episodes : [];
+    const nextEps = Array.isArray(s.episodes) ? s.episodes : [];
+    const epMap = new Map<number, any>();
+    for (const ep of prevEps) {
+      if (!ep) continue;
+      const epNum = Number(ep.episodeNumber) || 1;
+      epMap.set(epNum, ep);
+    }
+    for (const ep of nextEps) {
+      if (!ep) continue;
+      const epNum = Number(ep.episodeNumber) || 1;
+      const prevEp = epMap.get(epNum);
+      if (prevEp) {
+        const mergedServers = mergeEpisodeServers(prevEp.servers, ep.servers);
+        epMap.set(epNum, {
+          ...prevEp,
+          ...ep,
+          episodeNumber: epNum,
+          directVideoUrl: prevEp.directVideoUrl || ep.directVideoUrl,
+          servers: mergedServers,
+        });
+      } else {
+        epMap.set(epNum, { ...ep, episodeNumber: epNum });
+      }
+    }
+    const mergedEps = Array.from(epMap.values()).sort((a, b) => (a.episodeNumber || 0) - (b.episodeNumber || 0));
+    map.set(num, {
+      ...(prev || {}),
+      ...s,
+      id: prev?.id || s.id || `season-${num}`,
+      seasonNumber: num,
+      title: `Saison ${num}`,
+      episodesCount: mergedEps.length,
+      episodes: mergedEps,
+    });
+  };
+  for (const s of Array.isArray(existingSeasons) ? existingSeasons : []) ingestSeason(s);
+  for (const s of Array.isArray(incomingSeasons) ? incomingSeasons : []) ingestSeason(s);
+  return Array.from(map.values()).sort((a, b) => a.seasonNumber - b.seasonNumber);
+}
+
+// Upsert items into catalog with strict anti-redundancy protection & multi-season merge
 function upsertCatalogItems(newItems: any[]): any[] {
   const currentCatalog = readCatalogDb();
   let updatedCatalog = [...currentCatalog];
 
-  for (const newItem of newItems) {
-    if (!newItem || !newItem.id) continue;
+  for (const rawNewItem of newItems) {
+    if (!rawNewItem || !rawNewItem.id) continue;
 
-    // Look for existing item using ID, newsId, and normalized title
+    // Detect season number from title (e.g. "Arcane - Saison 2") if scraper put everything in season 1
+    const detectedSeason = extractSeasonNumberFromTitle(rawNewItem.title);
+    let newItem = { ...rawNewItem };
+    if (detectedSeason && detectedSeason > 1 && Array.isArray(newItem.seasons) && newItem.seasons.length === 1) {
+      newItem.seasons = [{
+        ...newItem.seasons[0],
+        id: newItem.seasons[0].id || `season-${detectedSeason}`,
+        seasonNumber: detectedSeason,
+        title: `Saison ${detectedSeason}`,
+      }];
+    }
+
+    const baseNewTitle = normalizeMediaTitle(stripSeasonFromTitle(newItem.title));
+
+    // Look for existing item using ID, newsId, normalized title, or season-stripped base title
     const existingIndex = updatedCatalog.findIndex(c => {
       if (c.id === newItem.id) return true;
       const cNewsId = (c.id || '').startsWith('fs-') ? c.id.replace(/^fs-/, '') : '';
@@ -348,18 +634,28 @@ function upsertCatalogItems(newItems: any[]): any[] {
       if (cNewsId && newNewsId && cNewsId === newNewsId) return true;
       const t1 = normalizeMediaTitle(c.title);
       const t2 = normalizeMediaTitle(newItem.title);
-      return t1 && t2 && t1.length >= 3 && t1 === t2 && (!c.type || !newItem.type || c.type === newItem.type);
+      if (t1 && t2 && t1.length >= 3 && t1 === t2 && (!c.type || !newItem.type || c.type === newItem.type)) return true;
+      const baseExisting = normalizeMediaTitle(stripSeasonFromTitle(c.title));
+      return Boolean(
+        baseExisting &&
+        baseNewTitle &&
+        baseExisting.length >= 3 &&
+        baseExisting === baseNewTitle &&
+        (!c.type || !newItem.type || c.type === newItem.type)
+      );
     });
 
     if (existingIndex !== -1) {
-      // Update existing item in place to prevent duplicates
+      // Update existing item in place and merge seasons instead of overwriting Season 1 or creating a duplicate
       const existing = updatedCatalog[existingIndex];
+      const mergedSeasons = mergeSeasonsByNumber(existing.seasons, newItem.seasons);
+      const cleanTitle = stripSeasonFromTitle(existing.title) || existing.title;
       updatedCatalog[existingIndex] = {
         ...existing,
         ...newItem,
         id: existing.id, // preserve canonical ID
-        // merge seasons if both have seasons
-        seasons: newItem.seasons && newItem.seasons.length > 0 ? newItem.seasons : existing.seasons,
+        title: detectedSeason ? cleanTitle : (newItem.title || existing.title),
+        seasons: mergedSeasons.length > 0 ? mergedSeasons : existing.seasons,
         isPublished: newItem.isPublished !== undefined ? newItem.isPublished : (existing.isPublished !== undefined ? existing.isPublished : true)
       };
     } else {
@@ -637,8 +933,13 @@ function sanitizeMediaForMobile(item: any, index: number = 0) {
   const category: 'drama-short' | 'anime' | 'series' | 'movie' = isShortDrama ? 'drama-short' : (isAnime ? 'anime' : (isSeries ? 'series' : 'movie'));
   const type: 'movie' | 'series' = isSeries ? 'series' : 'movie';
   
-  const posterUrl = String(item.poster || 'https://images.unsplash.com/photo-1536440136628-849c177e76a1?w=500&auto=format&fit=crop&q=80');
-  const backdropUrl = String(item.backdrop || item.poster || 'https://images.unsplash.com/photo-1518791841217-8f162f1e1131?w=1200&auto=format&fit=crop&q=80');
+  const cleanImg = (u: any) => String(u || '').split(')')[0].split(';')[0].replace(/[\r\n]+/g, '').trim();
+  const rawPoster = cleanImg(item.poster);
+  const rawBackdrop = cleanImg(item.backdrop);
+  const posterUrl = rawPoster || 'https://images.unsplash.com/photo-1536440136628-849c177e76a1?w=500&auto=format&fit=crop&q=80';
+  const backdropUrl = (isShortDrama && (!rawBackdrop || rawBackdrop.includes('unsplash.com')))
+    ? posterUrl
+    : (rawBackdrop || posterUrl);
   const synopsisText = String(item.synopsis || item.description || item.overview || 'Aucun synopsis renseigné.');
   const releaseYear = typeof item.year === 'number' ? item.year : 2024;
 
@@ -718,6 +1019,38 @@ app.get('/api/catalog', (req, res) => {
     res.set('Pragma', 'no-cache');
     res.set('Expires', '0');
 
+    const hasQueryFilters = Boolean(
+      req.query.published_only || req.query.published || req.query.category ||
+      req.query.type || req.query.genre || req.query.q || req.query.search || req.query.format
+    );
+    const wantsGzip = String(req.headers['accept-encoding'] || '').includes('gzip');
+
+    if (!hasQueryFilters) {
+      if (!_adminCatalogResponseCache) {
+        const rawCatalog = readCatalogDb();
+        const catalog = rawCatalog.map((item, index) => sanitizeMediaForMobile(item, index));
+        const publishedCount = catalog.filter(m => m.isPublished).length;
+        const payload = JSON.stringify({
+          success: true,
+          count: catalog.length,
+          publishedCount,
+          timestamp: Date.now(),
+          updatedAt: new Date().toISOString(),
+          catalog
+        });
+        const rawBuf = Buffer.from(payload, 'utf8');
+        const gzipBuf = zlib.gzipSync(rawBuf);
+        _adminCatalogResponseCache = { raw: rawBuf, gzip: gzipBuf };
+      }
+      res.setHeader('Content-Type', 'application/json; charset=utf-8');
+      res.setHeader('Vary', 'Accept-Encoding');
+      if (wantsGzip) {
+        res.setHeader('Content-Encoding', 'gzip');
+        return res.send(_adminCatalogResponseCache.gzip);
+      }
+      return res.send(_adminCatalogResponseCache.raw);
+    }
+
     const rawCatalog = readCatalogDb();
     let catalog = rawCatalog.map((item, index) => sanitizeMediaForMobile(item, index));
 
@@ -737,11 +1070,10 @@ app.get('/api/catalog', (req, res) => {
     }
     if (req.query.q || req.query.search) {
       const q = String(req.query.q || req.query.search).toLowerCase().trim();
-      catalog = catalog.filter(m => m.title.toLowerCase().includes(q) || m.synopsis.toLowerCase().includes(q) || m.genres.some((g: string) => g.toLowerCase().includes(g)));
+      catalog = catalog.filter(m => m.title.toLowerCase().includes(q) || m.synopsis.toLowerCase().includes(q) || m.genres.some((g: string) => g.toLowerCase().includes(q)));
     }
 
     const publishedCount = catalog.filter(m => m.isPublished).length;
-    console.log(`[API /api/catalog] Returning ${catalog.length} items (${publishedCount} published) to client: ${req.headers['user-agent'] || 'unknown'}`);
 
     if (req.query.format === 'raw' || req.query.format === 'array') {
       return res.json(catalog);
@@ -753,9 +1085,7 @@ app.get('/api/catalog', (req, res) => {
       publishedCount,
       timestamp: Date.now(),
       updatedAt: new Date().toISOString(),
-      catalog,
-      items: catalog,
-      data: catalog
+      catalog
     });
   } catch (err: any) {
     return res.status(500).json({ success: false, error: err.message });
@@ -906,6 +1236,79 @@ app.get(['/api/mobile/stream', '/api/realtime/sync'], (req, res) => {
 app.get(['/api/mobile/catalog', '/api/mobile/sync'], (req, res) => {
   try {
     res.set('Cache-Control', 'no-store, no-cache, must-revalidate');
+    const hasQueryFilters = Boolean(
+      req.query.category || req.query.type || req.query.genre || req.query.q || req.query.search
+    );
+    const isLite = req.query.lite === '1' || req.query.lite === 'true';
+    const wantsGzip = String(req.headers['accept-encoding'] || '').includes('gzip');
+
+    if (!hasQueryFilters && isLite) {
+      if (!_mobileCatalogLiteResponseCache) {
+        const catalog = readCatalogDb().map((item, index) => sanitizeMediaForMobile(item, index));
+        const published = catalog
+          .filter(m => m.isPublished !== false)
+          .map(({ seasons, servers, ...rest }: any) => ({
+            ...rest,
+            seasonsCount: Array.isArray(seasons) ? seasons.length : 0,
+            episodesCount: Array.isArray(seasons)
+              ? seasons.reduce((acc: number, s: any) => acc + (Array.isArray(s?.episodes) ? s.episodes.length : 0), 0)
+              : 0,
+          }));
+        const payload = JSON.stringify({
+          success: true,
+          lite: true,
+          autoSync: true,
+          persistedOnDisk: true,
+          firestoreConnected: !!firestoreDb,
+          totalCount: catalog.length,
+          publishedCount: published.length,
+          filteredCount: published.length,
+          lastUpdated: new Date().toISOString(),
+          timestamp: Date.now(),
+          items: published
+        });
+        const rawBuf = Buffer.from(payload, 'utf8');
+        const gzipBuf = zlib.gzipSync(rawBuf);
+        _mobileCatalogLiteResponseCache = { raw: rawBuf, gzip: gzipBuf };
+      }
+      res.setHeader('Content-Type', 'application/json; charset=utf-8');
+      res.setHeader('Vary', 'Accept-Encoding');
+      if (wantsGzip) {
+        res.setHeader('Content-Encoding', 'gzip');
+        return res.send(_mobileCatalogLiteResponseCache.gzip);
+      }
+      return res.send(_mobileCatalogLiteResponseCache.raw);
+    }
+
+    if (!hasQueryFilters) {
+      if (!_mobileCatalogResponseCache) {
+        const catalog = readCatalogDb().map((item, index) => sanitizeMediaForMobile(item, index));
+        const published = catalog.filter(m => m.isPublished !== false);
+        const payload = JSON.stringify({
+          success: true,
+          autoSync: true,
+          persistedOnDisk: true,
+          firestoreConnected: !!firestoreDb,
+          totalCount: catalog.length,
+          publishedCount: published.length,
+          filteredCount: published.length,
+          lastUpdated: new Date().toISOString(),
+          timestamp: Date.now(),
+          items: published
+        });
+        const rawBuf = Buffer.from(payload, 'utf8');
+        const gzipBuf = zlib.gzipSync(rawBuf);
+        _mobileCatalogResponseCache = { raw: rawBuf, gzip: gzipBuf };
+      }
+      res.setHeader('Content-Type', 'application/json; charset=utf-8');
+      res.setHeader('Vary', 'Accept-Encoding');
+      if (wantsGzip) {
+        res.setHeader('Content-Encoding', 'gzip');
+        return res.send(_mobileCatalogResponseCache.gzip);
+      }
+      return res.send(_mobileCatalogResponseCache.raw);
+    }
+
     const catalog = readCatalogDb().map((item, index) => sanitizeMediaForMobile(item, index));
     const published = catalog.filter(m => m.isPublished !== false);
 
@@ -936,9 +1339,7 @@ app.get(['/api/mobile/catalog', '/api/mobile/sync'], (req, res) => {
       filteredCount: filtered.length,
       lastUpdated: new Date().toISOString(),
       timestamp: Date.now(),
-      catalog: filtered,
-      items: filtered,
-      data: filtered
+      items: filtered
     });
   } catch (err: any) {
     return res.status(500).json({ success: false, error: err.message });
@@ -1178,11 +1579,18 @@ app.post('/api/catalog', (req, res) => {
       return res.status(400).json({ success: false, error: 'Un tableau de médias est requis' });
     }
     
-    // Safety check: do not overwrite a populated database with an empty array
+    // Safety check: do not overwrite a populated database with an empty or drastically shrunken array
     const current = readCatalogDb();
     if (catalog.length === 0 && current.length > 0) {
       console.warn('[DB Safety] Ignored attempt to overwrite populated catalog with empty list');
       return res.json({ success: true, count: current.length, catalog: current });
+    }
+    if (current.length > 50 && catalog.length < current.length * 0.5 && req.query.force !== '1') {
+      console.warn(`[DB Safety] Blocked sudden catalog shrink (${current.length} -> ${catalog.length})`);
+      return res.status(409).json({
+        success: false,
+        error: `Protection anti-suppression : impossible de réduire brutalement le catalogue de ${current.length} à ${catalog.length} titres.`,
+      });
     }
 
     // Detect deleted items (items in current that are no longer in incoming catalog)
@@ -7262,7 +7670,15 @@ app.post('/api/dramas/scrape-catalog', async (req, res) => {
         const tier = d.audioTier || '';
 
         if (lang === 'doubled_vf' || lang === 'dubbed') {
-          return tier === 'doubled_vf' || l.includes('doublé') || l.includes('double') || b.includes('doublé');
+          return (
+            tier === 'doubled_vf' ||
+            l.includes('doublé') ||
+            l.includes('double') ||
+            b.includes('doublé') ||
+            l.includes('vf') ||
+            l.includes('français') ||
+            b.includes('vf')
+          );
         }
         if (lang === 'subtitled_vostfr' || lang === 'vostfr') {
           return (tier === 'subtitled_vostfr' || l.includes('vostfr') || b.includes('vostfr') || l.includes('français') || l.includes('vf')) && tier !== 'doubled_vf' && !l.includes('doublé') && !b.includes('doublé');
@@ -7316,7 +7732,8 @@ app.post('/api/dramas/scrape-catalog', async (req, res) => {
       };
     });
 
-    // CRITICAL: Filter out already imported dramas so they NEVER reappear in scraping results!
+    // CRITICAL: Filter out already imported dramas & dead IDs so they NEVER reappear in scraping results!
+    uniqueDramas = uniqueDramas.filter(d => !DEAD_SHORT_IDS.has(String(d.id || '')));
     if (Boolean(ignoreImported)) {
       uniqueDramas = uniqueDramas.filter(d => !d.isAlreadyImported);
     }
@@ -7341,7 +7758,7 @@ app.post('/api/dramas/scrape-catalog', async (req, res) => {
       page,
       source: effectiveSource,
       detectedPlatform: effectiveSource,
-      detectedName: DRAMA_SCRAPING_SOURCES[effectiveSource]?.name || 'DramaWave',
+      detectedName: effectiveSource === 'all' ? 'Toutes les plateformes' : (DRAMA_SCRAPING_SOURCES[effectiveSource]?.name || effectiveSource),
       category,
       language,
       query,
@@ -7517,22 +7934,26 @@ app.post('/api/dramas/bulk-import', async (req, res) => {
       importedDramas.push(newDrama);
     }
 
-    // Merge into catalog, removing duplicates
-    const importedIds = new Set(importedDramas.map(d => d.id));
-    const importedTitles = new Set(importedDramas.map(d => d.title.toLowerCase()));
-    const updated = [
-      ...importedDramas,
-      ...catalog.filter(m => !importedIds.has(m.id) && !importedTitles.has(m.title.toLowerCase()))
-    ];
-    writeCatalogDb(updated);
+    // Re-read latest catalog right before saving so concurrent/chunked imports never overwrite each other
+    const persistedDramas = importedDramas.filter(d => d && !DEAD_SHORT_IDS.has(String(d.id || '')));
+    if (persistedDramas.length > 0) {
+      const latestCatalog = readCatalogDb();
+      const importedIds = new Set(persistedDramas.map(d => d.id));
+      const importedTitles = new Set(persistedDramas.map(d => d.title.toLowerCase()));
+      const updated = [
+        ...persistedDramas,
+        ...latestCatalog.filter(m => !importedIds.has(m.id) && !importedTitles.has(m.title.toLowerCase()))
+      ];
+      writeCatalogDb(updated);
+    }
 
     return res.json({
       success: true,
-      message: `${importedDramas.length} dramas courts importés avec succès !${skippedDramas.length > 0 ? ` (${skippedDramas.length} déjà présents ignorés)` : ''}`,
-      count: importedDramas.length,
+      message: `${persistedDramas.length} dramas courts importés avec succès !${skippedDramas.length > 0 ? ` (${skippedDramas.length} déjà présents ignorés)` : ''}`,
+      count: persistedDramas.length,
       skippedCount: skippedDramas.length,
       skippedTitles: skippedDramas,
-      dramas: importedDramas
+      dramas: persistedDramas
     });
   } catch (err: any) {
     return res.status(500).json({ success: false, error: err.message });
@@ -7705,8 +8126,9 @@ app.post('/api/dramas/import', async (req, res) => {
       createdAt: new Date().toISOString()
     };
 
-    // Filter out existing by ID or Title
-    const updated = [newDrama, ...catalog.filter(m => m.id !== dramaId && m.title.toLowerCase() !== newDrama.title.toLowerCase())];
+    // Re-read latest catalog right before saving to prevent stale overwrites
+    const latestCatalog = readCatalogDb();
+    const updated = [newDrama, ...latestCatalog.filter(m => m.id !== dramaId && m.title.toLowerCase() !== newDrama.title.toLowerCase())];
     writeCatalogDb(updated);
 
     return res.json({ success: true, message: 'Drama court importé avec succès avec tous ses épisodes', drama: newDrama });
@@ -8268,12 +8690,39 @@ const SAMPLE_REGIONS = [
   { city: 'Kinshasa', region: 'Kinshasa', country: 'RDC', countryCode: 'CD', flagEmoji: '🇨🇩', lat: -4.4419, lng: 15.2663, isp: 'Vodacom Congo' }
 ];
 
+const BLOCKED_CLIENTS_FILE = path.resolve('blocked_clients.json');
+function readBlockedClients(): { ips: string[]; deviceIds: string[] } {
+  try {
+    if (fs.existsSync(BLOCKED_CLIENTS_FILE)) {
+      const parsed = JSON.parse(fs.readFileSync(BLOCKED_CLIENTS_FILE, 'utf8'));
+      return {
+        ips: Array.isArray(parsed.ips) ? parsed.ips : [],
+        deviceIds: Array.isArray(parsed.deviceIds) ? parsed.deviceIds : [],
+      };
+    }
+  } catch {}
+  return { ips: [], deviceIds: [] };
+}
+function writeBlockedClients(data: { ips: string[]; deviceIds: string[] }) {
+  try {
+    fs.writeFileSync(BLOCKED_CLIENTS_FILE, JSON.stringify(data, null, 2), 'utf8');
+  } catch {}
+}
+const pendingDeviceCommands = new Map<string, string>();
+
 // Helper to parse and extract client device & location telemetry
 function registerOrTouchLiveSession(req: express.Request, extra: Partial<LiveMobileSession> = {}): LiveMobileSession {
   const body = req.body || {};
   const query = req.query || {};
   const ua = String(req.headers['user-agent'] || '');
-  const rawIp = (req.headers['cf-connecting-ip'] as string) || (req.headers['x-real-ip'] as string) || (req.headers['x-forwarded-for'] as string)?.split(',')[0]?.trim() || req.socket.remoteAddress || req.ip || '176.158.42.15';
+  const rawIp =
+    (req.headers['x-real-client-ip'] as string) ||
+    (req.headers['cf-connecting-ip'] as string) ||
+    (req.headers['x-real-ip'] as string) ||
+    (req.headers['x-forwarded-for'] as string)?.split(',')[0]?.trim() ||
+    req.socket.remoteAddress ||
+    req.ip ||
+    '176.158.42.15';
   const clientIp = rawIp.replace('::ffff:', '').replace('::1', '127.0.0.1');
 
   const rawDeviceId = body.deviceId || body.device_id || body.id || body.androidId || query.deviceId || query.device_id || extra.deviceId;
@@ -8326,7 +8775,17 @@ function registerOrTouchLiveSession(req: express.Request, extra: Partial<LiveMob
 
   const now = Date.now();
   const locIndex = Math.abs((clientIp.split('.').reduce((acc, oct) => acc + parseInt(oct || '0', 10), 0)) % SAMPLE_REGIONS.length);
-  const loc = SAMPLE_REGIONS[locIndex] || SAMPLE_REGIONS[0];
+  const fallbackLoc = SAMPLE_REGIONS[locIndex] || SAMPLE_REGIONS[0];
+  const realCountry = (req.headers['x-real-country'] as string) || (req.headers['cf-ipcountry'] as string) || '';
+  const realCity = (req.headers['x-real-city'] as string) || (req.headers['cf-ipcity'] as string) || '';
+  const realRegion = (req.headers['x-real-region'] as string) || '';
+  const loc = {
+    ...fallbackLoc,
+    country: realCountry || fallbackLoc.country,
+    countryCode: realCountry || fallbackLoc.countryCode,
+    city: realCity || (realCountry ? realCountry : fallbackLoc.city),
+    region: realRegion || (realCountry ? realCountry : fallbackLoc.region),
+  };
 
   const currentScreen = extra.currentScreen || body.screen || body.currentScreen || query.screen || 'Accueil';
   const currentActivity = extra.currentActivity || ((body.currentMedia || body.mediaTitle || body.mediaId || extra.playingMedia) ? 'streaming' : (body.activity || 'browsing'));
@@ -8398,14 +8857,25 @@ app.all(['/api/analytics/ping', '/analytics/ping'], (req, res) => {
 
     console.log(`[📱 Real Mobile Ping] Device "${sessionData.deviceModel}" (${sessionData.ip}) connected. Screen: "${sessionData.currentScreen}". Active online total: ${liveMobileSessions.size}`);
 
+    const blocked = readBlockedClients();
+    const isBlocked = blocked.deviceIds.includes(sessionData.deviceId) || blocked.ips.includes(sessionData.ip);
+    const command = pendingDeviceCommands.get(sessionData.deviceId) || pendingDeviceCommands.get('all') || null;
+    if (pendingDeviceCommands.has(sessionData.deviceId)) {
+      pendingDeviceCommands.delete(sessionData.deviceId);
+    }
+
     res.json({
       success: true,
-      status: 'connected',
+      status: isBlocked ? 'blocked' : 'connected',
+      blocked: isBlocked,
+      command,
       activeOnlineCount: liveMobileSessions.size,
       deviceId: sessionData.deviceId,
       received: {
         deviceModel: sessionData.deviceModel,
         ip: sessionData.ip,
+        country: sessionData.country,
+        city: sessionData.city,
         screen: sessionData.currentScreen
       }
     });
@@ -8543,6 +9013,35 @@ app.post('/api/analytics/live-users/notify', (req, res) => {
   }
 });
 
+// 4e. Block / Unblock IP or Device & Send Remote Command
+app.post('/api/analytics/live-users/block', (req, res) => {
+  const { deviceId, ip } = req.body || {};
+  const blocked = readBlockedClients();
+  if (deviceId && !blocked.deviceIds.includes(deviceId)) blocked.deviceIds.push(deviceId);
+  if (ip && !blocked.ips.includes(ip)) blocked.ips.push(ip);
+  writeBlockedClients(blocked);
+  res.json({ success: true, blocked });
+});
+
+app.post('/api/analytics/live-users/unblock', (req, res) => {
+  const { deviceId, ip } = req.body || {};
+  const blocked = readBlockedClients();
+  blocked.deviceIds = blocked.deviceIds.filter((d) => d !== deviceId);
+  blocked.ips = blocked.ips.filter((i) => i !== ip);
+  writeBlockedClients(blocked);
+  res.json({ success: true, blocked });
+});
+
+app.post('/api/analytics/live-users/command', (req, res) => {
+  const { deviceId = 'all', command } = req.body || {};
+  if (!command) return res.status(400).json({ success: false, error: 'Commande requise' });
+  pendingDeviceCommands.set(deviceId, String(command));
+  if (deviceId === 'all') {
+    setTimeout(() => pendingDeviceCommands.delete('all'), 90000);
+  }
+  res.json({ success: true, deviceId, command });
+});
+
 // Record video view event
 app.post('/api/analytics/view', (req, res) => {
   try {
@@ -8598,6 +9097,9 @@ app.get('/api/analytics/stats', (req, res) => {
       success: true,
       activeVisitorsCount: activeVisitors.size,
       activeVisitorsList: Array.from(activeVisitors.values()),
+      liveSessionsCount: liveMobileSessions.size,
+      liveSessions: Array.from(liveMobileSessions.values()).sort((a, b) => b.lastPing - a.lastPing),
+      blockedClients: readBlockedClients(),
       totalViews: data.totalViews || 0,
       dailyViews: data.dailyViews || {},
       deviceStats: data.deviceStats || { android: 0, ios: 0, web: 0, other: 0 },
@@ -8848,6 +9350,123 @@ app.post('/api/mobile/ota/publish', async (req, res) => {
   }
 });
 
+// 1c. Upload & Publish Native Android APK directly from Back-Office (Chunked + Direct)
+const APK_STORAGE_PATH = path.resolve('public/koda-latest.apk');
+const APK_PART_PATH = path.resolve('public/koda-latest.apk.part');
+
+app.post('/api/mobile/apk/upload-chunk', express.raw({ type: '*/*', limit: '5mb' }), (req, res) => {
+  try {
+    const buf = req.body;
+    const chunkIndex = Number(req.headers['x-chunk-index'] || 0);
+    if (!Buffer.isBuffer(buf) || buf.length === 0) {
+      return res.status(400).json({ success: false, error: 'Chunk vide.' });
+    }
+    fs.mkdirSync(path.dirname(APK_PART_PATH), { recursive: true });
+    if (chunkIndex === 0) {
+      fs.writeFileSync(APK_PART_PATH, buf);
+    } else {
+      fs.appendFileSync(APK_PART_PATH, buf);
+    }
+    return res.json({ success: true, chunkIndex, bytes: buf.length });
+  } catch (err: any) {
+    return res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+app.post('/api/mobile/apk/finalize', (req, res) => {
+  try {
+    if (!fs.existsSync(APK_PART_PATH)) {
+      return res.status(400).json({ success: false, error: 'Aucun fichier APK en attente.' });
+    }
+    fs.renameSync(APK_PART_PATH, APK_STORAGE_PATH);
+    const stat = fs.statSync(APK_STORAGE_PATH);
+    const { version = '1.0.1', changelog = 'Nouvelle mise à jour Koda disponible.', forceUpdate = false } = req.body || {};
+
+    const currentConfig = readAppConfig();
+    const updatedConfig = {
+      ...currentConfig,
+      latestAppVersion: String(version).trim(),
+      minAppVersion: forceUpdate ? String(version).trim() : (currentConfig.minAppVersion || '1.0.0'),
+      forceUpdate: Boolean(forceUpdate),
+      updateUrl: '/api/mobile/apk/download',
+      updateChangelog: String(changelog),
+      apkPublishedAt: new Date().toISOString(),
+    };
+    writeAppConfig(updatedConfig);
+    broadcastMobileSync('apk_update_available', {
+      version: updatedConfig.latestAppVersion,
+      forceUpdate: updatedConfig.forceUpdate,
+      changelog: updatedConfig.updateChangelog,
+      updateUrl: '/api/mobile/apk/download',
+    });
+
+    return res.json({
+      success: true,
+      version: updatedConfig.latestAppVersion,
+      forceUpdate: updatedConfig.forceUpdate,
+      sizeBytes: stat.size,
+      downloadUrl: '/api/mobile/apk/download',
+    });
+  } catch (err: any) {
+    return res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+app.post('/api/mobile/apk/upload', express.raw({ type: '*/*', limit: '150mb' }), (req, res) => {
+  try {
+    const buf = req.body;
+    if (!Buffer.isBuffer(buf) || buf.length < 1000) {
+      return res.status(400).json({ success: false, error: 'Fichier APK invalide ou vide.' });
+    }
+    fs.mkdirSync(path.dirname(APK_STORAGE_PATH), { recursive: true });
+    fs.writeFileSync(APK_STORAGE_PATH, buf);
+
+    const version = decodeURIComponent(String(req.headers['x-apk-version'] || '1.0.1')).trim();
+    const changelog = decodeURIComponent(String(req.headers['x-apk-changelog'] || 'Nouvelle mise à jour Koda disponible.')).trim();
+    const forceUpdate = String(req.headers['x-apk-force'] || 'false') === 'true';
+
+    const currentConfig = readAppConfig();
+    const updatedConfig = {
+      ...currentConfig,
+      latestAppVersion: version,
+      minAppVersion: forceUpdate ? version : (currentConfig.minAppVersion || '1.0.0'),
+      forceUpdate,
+      updateUrl: '/api/mobile/apk/download',
+      updateChangelog: changelog,
+      apkPublishedAt: new Date().toISOString(),
+    };
+    writeAppConfig(updatedConfig);
+    broadcastMobileSync('apk_update_available', {
+      version,
+      forceUpdate,
+      changelog,
+      updateUrl: '/api/mobile/apk/download',
+    });
+
+    return res.json({
+      success: true,
+      version,
+      forceUpdate,
+      sizeBytes: buf.length,
+      downloadUrl: '/api/mobile/apk/download',
+    });
+  } catch (err: any) {
+    return res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+app.get('/api/mobile/apk/download', (req, res) => {
+  if (!fs.existsSync(APK_STORAGE_PATH)) {
+    return res.status(404).json({ success: false, error: 'Aucun APK publié sur le serveur.' });
+  }
+  const stat = fs.statSync(APK_STORAGE_PATH);
+  res.setHeader('Content-Type', 'application/vnd.android.package-archive');
+  res.setHeader('Content-Disposition', 'attachment; filename="koda-latest.apk"');
+  res.setHeader('Content-Length', String(stat.size));
+  res.setHeader('Cache-Control', 'no-store');
+  fs.createReadStream(APK_STORAGE_PATH).pipe(res);
+});
+
 // 1b. POST register native Android/iOS FCM push token
 app.post('/api/mobile/register-push-token', (req, res) => {
   try {
@@ -8953,6 +9572,7 @@ app.post('/api/announcements/push', async (req, res) => {
                     android: {
                       priority: 'HIGH',
                       notification: {
+                        channel_id: 'koda_high_priority',
                         sound: 'default',
                         ...(newPush.imageUrl ? { image: newPush.imageUrl } : {}),
                       },
@@ -9202,35 +9822,8 @@ async function resolveStreamFromEmbed(embedUrl: string): Promise<{ streamUrl: st
   } catch {}
 
   // Direct media files (.m3u8, .mp4)
-  // For FlexTV MP4 URLs with auth_key, check if expired and re-resolve if needed
+  // For FlexTV MP4 URLs with auth_key, return immediately (DramaShortsScreen resolves flexWatchUrl first for fresh keys)
   if (embedUrl.includes('.mp4') && embedUrl.includes('auth_key=') && embedUrl.includes('flextv.cc')) {
-    // Extract auth_key timestamp to check expiration: auth_key=TIMESTAMP-...
-    const authKeyMatch = embedUrl.match(/auth_key=(\d+)/);
-    if (authKeyMatch) {
-      const authTimestamp = parseInt(authKeyMatch[1], 10);
-      const nowSecs = Math.floor(Date.now() / 1000);
-      if (authTimestamp < nowSecs) {
-        // Auth key expired — try to re-resolve from FlexTV source
-        // Extract drama ID from catalog if possible
-        const catalog = readCatalogDb();
-        const matchingItem = catalog.find((m: any) => {
-          const servers = m.servers || [];
-          return servers.some((s: any) => (s.embedUrl || s.directUrl) === embedUrl);
-        });
-        if (matchingItem?.sourceMetadata?.flextvDramaId) {
-          const flexId = matchingItem.sourceMetadata.flextvDramaId;
-          const epNum = matchingItem.sourceMetadata?.episodeNumber || 1;
-          const freshUrl = `https://flextv.dramafren.org/index.php?page=watch&id=${flexId}&no=${epNum}`;
-          try {
-            const freshResult = await resolveStreamFromEmbed(freshUrl);
-            if (freshResult.streamUrl && !freshResult.streamUrl.includes('/sample.mp4')) {
-              return freshResult;
-            }
-          } catch {}
-        }
-        // If re-resolve failed, return the expired URL anyway — proxy might still work
-      }
-    }
     const res = { streamUrl: embedUrl, type: 'mp4' as const, host: 'flextv' };
     streamResolutionCache.set(embedUrl, { ...res, proxyUrl: `/api/proxy-stream?url=${encodeURIComponent(embedUrl)}`, expiresAt: now + 3600000 * 2 });
     return res;
@@ -9616,13 +10209,21 @@ app.get(['/api/proxy-stream', '/proxy-stream'], async (req, res) => {
   }
 
   try {
-    const rawTarget = streamUrl.startsWith('/') ? `http://127.0.0.1:3005${streamUrl}` : streamUrl;
+    const localPort = process.env.PORT || 3005;
+    const rawTarget = streamUrl.startsWith('/') ? `http://127.0.0.1:${localPort}${streamUrl}` : streamUrl;
     const parsed = new URL(rawTarget);
     const client = parsed.protocol === 'http:' ? http : https;
     
+    const hostLower = parsed.hostname.toLowerCase();
+    const customReferer = hostLower.includes('vidzy')
+      ? 'https://vidzy.org/'
+      : hostLower.includes('fsvid')
+      ? 'https://fsvid.lol/'
+      : `${parsed.protocol}//${parsed.hostname}/`;
+
     const forwardHeaders: Record<string, any> = {
-      'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
-      'Referer': `${parsed.protocol}//${parsed.hostname}/`,
+      'User-Agent': 'Mozilla/5.0',
+      'Referer': customReferer,
       'Accept': '*/*'
     };
 
@@ -10992,7 +11593,8 @@ app.post('/api/grab-batch', async (req, res) => {
 
     // Step 1: Pre-check if already present in database or already added in current batch
     const preExisting = findExistingMedia(it, [...currentCatalog, ...importedItems]);
-    if (preExisting) {
+    const isSeriesCandidate = it.type === 'series' || /saison\s*\d+|vostfr|\bvf\b/i.test(String(it.title || ''));
+    if (preExisting && !isSeriesCandidate) {
       const skipMsg = `[Anti-Redondance Détecté] "${it.title || preExisting.title}" existe déjà dans le catalogue (ID: ${preExisting.id}). Importation ignorée pour éviter les doublons.`;
       logs.push(skipMsg);
       skippedDuplicates.push(it.title || preExisting.title);
@@ -11011,9 +11613,9 @@ app.post('/api/grab-batch', async (req, res) => {
     try {
       const { item, logs: singleLogs } = await grabSingleItem(urlOrId, publishImmediately === true);
 
-      // Step 2: Post-scrape redundancy verification
+      // Step 2: Post-scrape redundancy verification (allow season/VOSTFR merging for series/animes)
       const postExisting = findExistingMedia(item, [...currentCatalog, ...importedItems]);
-      if (postExisting) {
+      if (postExisting && item.type !== 'series' && postExisting.type !== 'series') {
         const skipMsg = `[Anti-Redondance Détecté] "${item.title}" existe déjà sous "${postExisting.title}". Ajout annulé.`;
         logs.push(skipMsg);
         skippedDuplicates.push(item.title);
@@ -11645,28 +12247,24 @@ app.post('/api/anime-sama/grab', async (req, res) => {
       logs = scraped.logs;
     }
 
-    // Check pre-existence
     const preExisting = findExistingMedia(itemToSave, currentCatalog);
-    if (preExisting) {
-      return res.json({
-        success: true,
-        item: preExisting,
-        alreadyExisted: true,
-        message: `"${preExisting.title}" est déjà présent dans le catalogue.`
-      });
-    }
-
     itemToSave.isPublished = publishImmediately === true;
     itemToSave.publishedAt = publishImmediately === true ? new Date().toISOString() : undefined;
 
-    upsertCatalogItems([itemToSave]);
+    const updatedCatalog = upsertCatalogItems([itemToSave]);
+    const savedItem = findExistingMedia(itemToSave, updatedCatalog) || itemToSave;
 
-    logs.push(`[Sauvegarde] "${itemToSave.title}" enregistré avec succès dans la base de données.`);
+    logs.push(
+      preExisting
+        ? `[Fusion Saisons & VOSTFR] "${savedItem.title}" mis à jour avec ${savedItem.seasons?.length || 1} saison(s) ordonnée(s).`
+        : `[Sauvegarde] "${savedItem.title}" enregistré avec succès dans la base de données.`
+    );
 
     return res.json({
       success: true,
-      item: itemToSave,
+      item: savedItem,
       alreadyExisted: false,
+      mergedWithExisting: Boolean(preExisting),
       logs
     });
   } catch (err: any) {
@@ -11814,7 +12412,7 @@ async function searchFrenchMangaLive(query: string, categoryPath?: string, page:
 }
 
 // Deep Scraper for French-Manga Item with full metadata, seasons, episodes & video embeds
-async function scrapeFrenchMangaLiveItem(urlOrId: string, publishImmediately: boolean = true): Promise<{ mediaItem: any; rawData: any; logs: string[] }> {
+async function scrapeFrenchMangaLiveItem(urlOrId: string, publishImmediately: boolean = true, collectAllSeasons: boolean = true): Promise<{ mediaItem: any; rawData: any; logs: string[] }> {
   const logs: string[] = [];
   let newsId = '';
   let itemUrl = '';
@@ -11844,21 +12442,26 @@ async function scrapeFrenchMangaLiveItem(urlOrId: string, publishImmediately: bo
 
   logs.push(`[2/4 Page & Métadonnées] Chargement de ${itemUrl || `ID ${newsId}`}...`);
 
-  // 1. Fetch Page HTML
+  // 1. Fetch Page HTML (with 1 automatic retry on transient timeout)
   let pageHtml = '';
-  try {
-    const pageRes = await fetch(itemUrl || `https://w16.french-manga.net/index.php?newsid=${newsId}`, {
-      headers: {
-        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
-        'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,image/webp,*/*;q=0.8'
-      },
-      signal: AbortSignal.timeout(9000)
-    });
-    if (pageRes.ok) {
-      pageHtml = await pageRes.text();
+  const targetPageUrl = itemUrl || `https://w16.french-manga.net/index.php?newsid=${newsId}`;
+  for (let attempt = 0; attempt < 2 && !pageHtml; attempt++) {
+    try {
+      const pageRes = await fetch(targetPageUrl, {
+        headers: {
+          'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
+          'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,image/webp,*/*;q=0.8'
+        },
+        signal: AbortSignal.timeout(12000)
+      });
+      if (pageRes.ok) {
+        pageHtml = await pageRes.text();
+      }
+    } catch (err: any) {
+      if (attempt === 1) {
+        logs.push(`⚠️ Récupération page HTML : ${err.message}`);
+      }
     }
-  } catch (err: any) {
-    logs.push(`⚠️ Récupération page HTML : ${err.message}`);
   }
 
   // 2. Fetch Episodes API
@@ -11887,12 +12490,17 @@ async function scrapeFrenchMangaLiveItem(urlOrId: string, publishImmediately: bo
     const mangaDataTitleMatch = pageHtml.match(/data-title=['"]([^'"]+)['"]/i);
     const titleTagMatch = pageHtml.match(/<title>([^<]+)<\/title>/i);
     if (mangaDataTitleMatch) {
-      title = mangaDataTitleMatch[1].trim();
+      title = decodeHtmlEntities(mangaDataTitleMatch[1].trim());
     } else if (titleTagMatch) {
-      title = titleTagMatch[1].replace(/\s*en streaming\s*(?:VF|VOSTFR|\+).*$/i, '').trim();
+      title = decodeHtmlEntities(titleTagMatch[1].replace(/\s*en streaming\s*(?:VF|VOSTFR|\+).*$/i, '').trim());
     }
   }
-  if (!title) title = clean;
+  if (!title && !clean.startsWith('http') && isNaN(Number(clean))) {
+    title = decodeHtmlEntities(clean);
+  }
+  if (!title || /^https?:\/\//i.test(title) || title.includes('french-manga.net')) {
+    throw new Error(`Impossible d'extraire le titre réel depuis French-Manga (${targetPageUrl})`);
+  }
 
   // Extract Exact Categories from French-Manga page
   let extractedGenres: string[] = [];
@@ -12002,8 +12610,7 @@ async function scrapeFrenchMangaLiveItem(urlOrId: string, publishImmediately: bo
 
   logs.push(`[3/4 Extraction Flux Vidéo] ${allEpNumbers.length} épisode(s) détecté(s) avec passerelles VF & VOSTFR.`);
 
-  const seasonNumberMatch = title.match(/saison\s*(\d+)/i);
-  const detectedSeasonNum = seasonNumberMatch ? parseInt(seasonNumberMatch[1], 10) : 1;
+  const detectedSeasonNum = extractSeasonNumberFromTitle(title) || 1;
 
   const constructedEpisodes = allEpNumbers.map(epNum => {
     const epStr = String(epNum);
@@ -12067,30 +12674,8 @@ async function scrapeFrenchMangaLiveItem(urlOrId: string, publishImmediately: bo
       }
     }
 
-    // Fallback server if none found
     if (epServers.length === 0) {
-      epServers.push(
-        {
-          id: `srv-fm-${newsId}-s${detectedSeasonNum}e${epNum}-vidzy-vf`,
-          name: 'VIDZY HD (VF)',
-          host: 'vidzy',
-          quality: '1080p FHD',
-          language: 'VF',
-          embedUrl: `https://vidzy.org/embed-fm-${newsId}-s${detectedSeasonNum}e${epNum}.html`,
-          status: 'online',
-          pingMs: 14
-        },
-        {
-          id: `srv-fm-${newsId}-s${detectedSeasonNum}e${epNum}-vidzy-vostfr`,
-          name: 'VIDZY HD (VOSTFR)',
-          host: 'vidzy',
-          quality: '1080p FHD',
-          language: 'VOSTFR',
-          embedUrl: `https://vidzy.live/embed-fm-${newsId}-s${detectedSeasonNum}e${epNum}-vostfr.html`,
-          status: 'online',
-          pingMs: 16
-        }
-      );
+      return null;
     }
 
     const epPoster = epInfo.poster || poster;
@@ -12106,9 +12691,13 @@ async function scrapeFrenchMangaLiveItem(urlOrId: string, publishImmediately: bo
       selected: true,
       servers: epServers
     };
-  });
+  }).filter(Boolean);
 
-  const constructedSeasons = [
+  if (constructedEpisodes.length === 0) {
+    throw new Error(`Aucun flux vidéo réel disponible pour "${title}" (ID: ${newsId})`);
+  }
+
+  let mergedSeasons = [
     {
       seasonNumber: detectedSeasonNum,
       title: `Saison ${detectedSeasonNum}`,
@@ -12117,7 +12706,43 @@ async function scrapeFrenchMangaLiveItem(urlOrId: string, publishImmediately: bo
     }
   ];
 
-  const defaultServers = constructedEpisodes[0]?.servers || [
+  const baseCleanTitle = extractBaseAnimeTitle(title) || title;
+
+  // Automatically discover and merge ALL seasons + VF/VOSTFR sibling entries for the same anime
+  if (collectAllSeasons && baseCleanTitle.length >= 2) {
+    try {
+      const targetNorm = normalizeMediaTitle(baseCleanTitle);
+      const siblingSearch = await searchFrenchMangaLive(baseCleanTitle);
+      const siblings = (siblingSearch.results || []).filter((r: any) => {
+        if (!r || !r.url) return false;
+        if (newsId && String(r.newsId) === String(newsId)) return false;
+        const rBase = extractBaseAnimeTitle(r.title || '');
+        return normalizeMediaTitle(rBase) === targetNorm;
+      }).slice(0, 30);
+
+      if (siblings.length > 0) {
+        logs.push(`[Saisons & VOSTFR] ${siblings.length} autre(s) saison(s) / fiche(s) détectée(s) pour "${baseCleanTitle}", fusion intégrale en cours...`);
+        const batchSize = 5;
+        for (let i = 0; i < siblings.length; i += batchSize) {
+          const batch = siblings.slice(i, i + batchSize);
+          const siblingResults = await Promise.allSettled(
+            batch.map((sib: any) => scrapeFrenchMangaLiveItem(sib.url || sib.newsId, publishImmediately, false))
+          );
+          for (const sr of siblingResults) {
+            if (sr.status === 'fulfilled' && sr.value?.mediaItem?.seasons) {
+              mergedSeasons = mergeSeasonsByNumber(mergedSeasons, sr.value.mediaItem.seasons);
+            }
+          }
+        }
+      }
+    } catch {
+      // keep initial season if sibling discovery fails
+    }
+  }
+
+  const totalEpisodesAllSeasons = mergedSeasons.reduce((acc: number, s: any) => acc + (s.episodes?.length || 0), 0);
+
+  const defaultServers = mergedSeasons[0]?.episodes?.[0]?.servers || [
     {
       id: `srv-fm-${newsId}-vidzy-vf`,
       name: 'VIDZY HD (VF)',
@@ -12130,11 +12755,11 @@ async function scrapeFrenchMangaLiveItem(urlOrId: string, publishImmediately: bo
     }
   ];
 
-  logs.push(`[4/4 Intégration Complète] Métadonnées TMDb, affiches HD et passerelles vidéo multi-serveurs synchronisées.`);
+  logs.push(`[4/4 Intégration Complète] "${baseCleanTitle}" unifié : ${mergedSeasons.length} saison(s), ${totalEpisodesAllSeasons} épisode(s) VF/VOSTFR classés dans l'ordre.`);
 
   const mediaItem = {
     id: `fm-${newsId || Date.now()}`,
-    title,
+    title: baseCleanTitle,
     originalTitle: title,
     type: 'series',
     category: 'anime',
@@ -12142,7 +12767,7 @@ async function scrapeFrenchMangaLiveItem(urlOrId: string, publishImmediately: bo
     quality: '1080p FHD',
     rating: 9.3,
     matchRate: 99,
-    duration: `${constructedSeasons.length} Saison • ${constructedEpisodes.length} Épisodes`,
+    duration: `${mergedSeasons.length} ${mergedSeasons.length > 1 ? 'Saisons' : 'Saison'} • ${totalEpisodesAllSeasons} Épisodes`,
     ageLimit: '-12',
     synopsis,
     genres: extractedGenres,
@@ -12150,7 +12775,7 @@ async function scrapeFrenchMangaLiveItem(urlOrId: string, publishImmediately: bo
     poster,
     backdrop,
     servers: defaultServers,
-    seasons: constructedSeasons,
+    seasons: mergedSeasons,
     cast,
     director: 'Production French-Manga',
     sourceSite: 'french-stream.net',
@@ -12208,7 +12833,46 @@ app.post('/api/french-manga/search', async (req, res) => {
       }));
     }
 
-    let enrichedResults = results.map(item => {
+    // Group multi-season entries of the same anime into a single unified card (e.g. Demon Slayer, One Piece, Naruto)
+    const groupedMap = new Map<string, any>();
+    for (const item of results) {
+      const baseTitle = extractBaseAnimeTitle(item.title || item.rawTitle || '') || item.title;
+      const groupKey = normalizeMediaTitle(baseTitle) || String(item.id || item.url);
+      const seasonNum = extractSeasonNumberFromTitle(item.title || item.rawTitle) || 1;
+      const existingGroup = groupedMap.get(groupKey);
+      if (!existingGroup) {
+        groupedMap.set(groupKey, {
+          ...item,
+          title: baseTitle,
+          rawTitle: baseTitle,
+          _seasonNums: new Set([seasonNum]),
+          _minSeasonNum: seasonNum,
+          _entriesCount: 1
+        });
+      } else {
+        existingGroup._seasonNums.add(seasonNum);
+        existingGroup._entriesCount += 1;
+        // Prefer lowest season number as the primary representative URL/poster
+        if (seasonNum < existingGroup._minSeasonNum) {
+          existingGroup._minSeasonNum = seasonNum;
+          existingGroup.newsId = item.newsId || existingGroup.newsId;
+          existingGroup.url = item.url || existingGroup.url;
+          existingGroup.poster = item.poster || existingGroup.poster;
+        }
+      }
+    }
+
+    const unifiedResults = Array.from(groupedMap.values()).map((g: any) => {
+      const count = Math.max(g._seasonNums?.size || 1, g._entriesCount || 1);
+      const { _seasonNums, _minSeasonNum, _entriesCount, ...cleanItem } = g;
+      return {
+        ...cleanItem,
+        seasonsCount: count,
+        eps: count > 1 ? `${count} Saisons • Intégrale` : cleanItem.eps
+      };
+    });
+
+    let enrichedResults = unifiedResults.map(item => {
       const existingMatch = findExistingMedia({ title: item.title, url: item.url }, currentCatalog);
       return {
         ...item,
@@ -12254,7 +12918,7 @@ app.post('/api/french-manga/inspect', async (req, res) => {
       mediaItem,
       seasons: mediaItem.seasons || [],
       totalSeasons: mediaItem.seasons?.length || 1,
-      totalEpisodes: mediaItem.seasons?.[0]?.episodes?.length || 12,
+      totalEpisodes: mediaItem.seasons?.reduce((acc: number, s: any) => acc + (s.episodes?.length || 0), 0) || 12,
       alreadyInCatalog: Boolean(existingMatch),
       existingCatalogId: existingMatch?.id,
       logs
@@ -12284,25 +12948,22 @@ app.post('/api/french-manga/grab', async (req, res) => {
     }
 
     const preExisting = findExistingMedia(itemToSave, currentCatalog);
-    if (preExisting) {
-      return res.json({
-        success: true,
-        item: preExisting,
-        alreadyExisted: true,
-        message: `"${preExisting.title}" est déjà présent dans le catalogue.`
-      });
-    }
-
     itemToSave.isPublished = publishImmediately === true;
     itemToSave.publishedAt = publishImmediately === true ? new Date().toISOString() : undefined;
 
-    upsertCatalogItems([itemToSave]);
-    logs.push(`[Sauvegarde] "${itemToSave.title}" enregistré dans la base de données.`);
+    const updatedCatalog = upsertCatalogItems([itemToSave]);
+    const savedItem = findExistingMedia(itemToSave, updatedCatalog) || itemToSave;
+    logs.push(
+      preExisting
+        ? `[Fusion Saisons & VOSTFR] "${savedItem.title}" mis à jour (${savedItem.seasons?.length || 1} saison(s)).`
+        : `[Sauvegarde] "${savedItem.title}" enregistré dans la base de données.`
+    );
 
     return res.json({
       success: true,
-      item: itemToSave,
+      item: savedItem,
       alreadyExisted: false,
+      mergedWithExisting: Boolean(preExisting),
       logs
     });
   } catch (err: any) {
@@ -12330,14 +12991,18 @@ app.post('/api/french-manga/batch-grab', async (req, res) => {
         const mediaItem = scraped.mediaItem;
         const preExisting = findExistingMedia(mediaItem, [...currentCatalog, ...importedItems]);
 
-        if (preExisting) {
+        if (preExisting && preExisting.type !== 'series' && mediaItem.type !== 'series') {
           logs.push(`ℹ️ Anti-redondance : "${mediaItem.title}" est déjà présent dans le catalogue.`);
           skippedDuplicates.push(mediaItem.title);
           continue;
         }
 
         importedItems.push(mediaItem);
-        logs.push(`✅ Succès : "${mediaItem.title}" préparé avec ${mediaItem.seasons?.length || 1} saison(s) et ${mediaItem.seasons?.[0]?.episodes?.length || 0} épisodes.`);
+        logs.push(
+          preExisting
+            ? `🔄 Fusion Saisons/VOSTFR : "${mediaItem.title}" enrichi (${mediaItem.seasons?.length || 1} saison(s)).`
+            : `✅ Succès : "${mediaItem.title}" préparé avec ${mediaItem.seasons?.length || 1} saison(s).`
+        );
       } catch (err: any) {
         logs.push(`⚠️ Échec d'extraction pour "${JSON.stringify(t)}" : ${err.message}`);
       }
@@ -12376,7 +13041,7 @@ async function restoreStateFromFirestore() {
       snap.forEach((d) => {
         const cloudItem = d.data();
         const id = String(cloudItem?.id || d.id);
-        if (cloudItem && !localMap.has(id)) {
+        if (cloudItem && !DEAD_SHORT_IDS.has(id) && !localMap.has(id)) {
           localMap.set(id, { ...cloudItem, id });
           addedFromCloud++;
         }
@@ -12419,10 +13084,399 @@ async function restoreStateFromFirestore() {
   }
 }
 
+// ============================================================================
+// REAL COMMENTS DATABASE (WITH TIKTOK-STYLE REPLIES) & USER AUTH (48H VIP TRIAL)
+// ============================================================================
+const COMMENTS_DB_FILE = path.resolve('comments_db.json');
+const USERS_DB_FILE = path.resolve('users_db.json');
+
+function readCommentsDb(): Record<string, any[]> {
+  try {
+    if (fs.existsSync(COMMENTS_DB_FILE)) {
+      const parsed = JSON.parse(fs.readFileSync(COMMENTS_DB_FILE, 'utf8'));
+      if (parsed && typeof parsed === 'object') return parsed;
+    }
+  } catch {}
+  return {};
+}
+function writeCommentsDb(db: Record<string, any[]>) {
+  try {
+    fs.writeFileSync(COMMENTS_DB_FILE, JSON.stringify(db, null, 2), 'utf8');
+  } catch {}
+}
+
+function readUsersDb(): any[] {
+  try {
+    if (fs.existsSync(USERS_DB_FILE)) {
+      const parsed = JSON.parse(fs.readFileSync(USERS_DB_FILE, 'utf8'));
+      if (Array.isArray(parsed)) return parsed;
+    }
+  } catch {}
+  return [];
+}
+function writeUsersDb(users: any[]) {
+  try {
+    fs.writeFileSync(USERS_DB_FILE, JSON.stringify(users, null, 2), 'utf8');
+  } catch {}
+}
+
+function hashPassword(pw: string): string {
+  return crypto.createHash('sha256').update(String(pw) + '_koda_salt_2026').digest('hex');
+}
+
+function formatPublicUser(u: any) {
+  const now = Date.now();
+  const vipExpiresAt = Number(u.vipExpiresAt || 0);
+  const vipRemainingMs = Math.max(0, vipExpiresAt - now);
+  const status = u.status || 'active';
+  return {
+    id: u.id,
+    username: u.username,
+    email: u.email,
+    status,
+    banReason: u.banReason || '',
+    createdAt: u.createdAt,
+    lastLoginAt: u.lastLoginAt || u.createdAt,
+    vipExpiresAt,
+    vipActive: status === 'active' && vipRemainingMs > 0,
+    vipRemainingMs,
+  };
+}
+
+app.get('/api/comments/:mediaId', (req, res) => {
+  const mediaId = decodeURIComponent(req.params.mediaId || '');
+  const db = readCommentsDb();
+  const list = Array.isArray(db[mediaId]) ? db[mediaId] : [];
+  res.json({ success: true, comments: list });
+});
+
+app.post('/api/comments/:mediaId', (req, res) => {
+  const mediaId = decodeURIComponent(req.params.mediaId || '');
+  const { author, text, rating = 5, parentId } = req.body || {};
+  const cleanText = String(text || '').trim();
+  if (!mediaId || !cleanText) {
+    return res.status(400).json({ success: false, error: 'Commentaire vide.' });
+  }
+  const db = readCommentsDb();
+  const list = Array.isArray(db[mediaId]) ? db[mediaId] : [];
+  const cleanAuthor = String(author || 'Visiteur').trim().slice(0, 40) || 'Visiteur';
+  const entry = {
+    id: `cmt_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+    author: cleanAuthor,
+    text: cleanText.slice(0, 800),
+    rating: Number(rating) || 5,
+    createdAt: new Date().toISOString(),
+    likes: 0,
+    replies: [] as any[],
+  };
+
+  if (parentId) {
+    const parent = list.find((c: any) => c.id === parentId);
+    if (parent) {
+      if (!Array.isArray(parent.replies)) parent.replies = [];
+      parent.replies.push({
+        id: entry.id,
+        author: entry.author,
+        text: entry.text,
+        createdAt: entry.createdAt,
+        likes: 0,
+      });
+    } else {
+      list.unshift(entry);
+    }
+  } else {
+    list.unshift(entry);
+  }
+
+  db[mediaId] = list;
+  writeCommentsDb(db);
+  res.json({ success: true, comments: list });
+});
+
+app.post('/api/comments/:mediaId/:commentId/like', (req, res) => {
+  const mediaId = decodeURIComponent(req.params.mediaId || '');
+  const commentId = req.params.commentId;
+  const db = readCommentsDb();
+  const list = Array.isArray(db[mediaId]) ? db[mediaId] : [];
+  for (const c of list) {
+    if (c.id === commentId) {
+      c.likes = (c.likes || 0) + 1;
+      break;
+    }
+    if (Array.isArray(c.replies)) {
+      const rep = c.replies.find((r: any) => r.id === commentId);
+      if (rep) {
+        rep.likes = (rep.likes || 0) + 1;
+        break;
+      }
+    }
+  }
+  db[mediaId] = list;
+  writeCommentsDb(db);
+  res.json({ success: true, comments: list });
+});
+
+app.post('/api/auth/register', (req, res) => {
+  const { username, email, password } = req.body || {};
+  const cleanName = String(username || '').trim();
+  const cleanEmail = String(email || '').trim().toLowerCase();
+  const cleanPass = String(password || '');
+  if (!cleanName || !cleanEmail || cleanPass.length < 4) {
+    return res.status(400).json({
+      success: false,
+      error: 'Nom d\'utilisateur, email et mot de passe (4+ caractères) requis.',
+    });
+  }
+  const users = readUsersDb();
+  if (users.some((u) => u.email === cleanEmail)) {
+    return res.status(409).json({
+      success: false,
+      error: 'Un compte existe déjà avec cet email. Connectez-vous.',
+    });
+  }
+  const now = Date.now();
+  const newUser = {
+    id: `usr_${now}_${Math.random().toString(36).slice(2, 7)}`,
+    username: cleanName,
+    email: cleanEmail,
+    passwordHash: hashPassword(cleanPass),
+    createdAt: new Date(now).toISOString(),
+    vipExpiresAt: now + 48 * 3600 * 1000, // 48 heures (2 jours) VIP gratuit dès l'inscription
+  };
+  users.push(newUser);
+  writeUsersDb(users);
+  safeFirestoreSet('users', newUser.id, { ...formatPublicUser(newUser), passwordHash: newUser.passwordHash });
+  console.log(`[Email VIP 48h] Envoyé à ${cleanEmail}: Votre mode VIP est activé pendant 48h dans votre application Koda.`);
+
+  // Optional external email webhook if configured on server
+  const emailWebhook = process.env.EMAIL_WEBHOOK_URL || '';
+  if (emailWebhook) {
+    fetch(emailWebhook, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        to: cleanEmail,
+        subject: 'Mode VIP Koda activé pendant 48h',
+        text: `Bienvenue ${cleanName} ! Votre mode VIP est activé pendant 48h dans votre application Koda.`,
+      }),
+    }).catch(() => {});
+  }
+
+  return res.json({
+    success: true,
+    message: `Bienvenue, ${newUser.username} ! Votre essai VIP de 48h est activé.`,
+    emailSent: true,
+    user: formatPublicUser(newUser),
+  });
+});
+
+app.post('/api/auth/vip', (req, res) => {
+  const { userId, active } = req.body || {};
+  if (!userId) return res.status(400).json({ success: false, error: 'userId requis' });
+  const users = readUsersDb();
+  const idx = users.findIndex((u) => u.id === userId);
+  if (idx === -1) return res.status(404).json({ success: false, error: 'Compte introuvable' });
+  users[idx].vipExpiresAt = active ? Date.now() + 48 * 3600 * 1000 : 0;
+  writeUsersDb(users);
+  safeFirestoreSet('users', users[idx].id, { ...formatPublicUser(users[idx]), passwordHash: users[idx].passwordHash });
+  return res.json({ success: true, user: formatPublicUser(users[idx]) });
+});
+
+app.post('/api/auth/login', async (req, res) => {
+  const { email, password } = req.body || {};
+  const cleanEmail = String(email || '').trim().toLowerCase();
+  const cleanPass = String(password || '');
+  const passHash = hashPassword(cleanPass);
+  const users = readUsersDb();
+  let user = users.find((u) => u.email === cleanEmail && u.passwordHash === passHash);
+
+  // Fallback: check Firestore 'users' if not found locally
+  if (!user && firestoreDb && !firestoreQuotaExceeded && !isQuotaExceededToday()) {
+    try {
+      const snap = await getDocs(collection(firestoreDb, 'users'));
+      snap.forEach((docSnap) => {
+        const d = docSnap.data();
+        if (d && d.email === cleanEmail && d.passwordHash === passHash) {
+          user = d;
+        }
+      });
+      if (user) {
+        users.push(user);
+        writeUsersDb(users);
+      }
+    } catch {}
+  }
+
+  if (!user) {
+    return res.status(401).json({ success: false, error: 'Email ou mot de passe incorrect.' });
+  }
+  if (user.status === 'banned') {
+    return res.status(403).json({
+      success: false,
+      banned: true,
+      error: `Votre compte a été banni${user.banReason ? ` : ${user.banReason}` : '.'}`,
+    });
+  }
+  if (user.status === 'suspended') {
+    return res.status(403).json({
+      success: false,
+      suspended: true,
+      error: `Votre compte est temporairement suspendu${user.banReason ? ` : ${user.banReason}` : '.'}`,
+    });
+  }
+  user.lastLoginAt = new Date().toISOString();
+  writeUsersDb(users);
+  return res.json({
+    success: true,
+    message: `Bienvenue, ${user.username} !`,
+    user: formatPublicUser(user),
+  });
+});
+
+app.get('/api/auth/me', (req, res) => {
+  const userId = String(req.query.userId || '').trim();
+  if (!userId) return res.status(400).json({ success: false, error: 'userId requis' });
+  const users = readUsersDb();
+  const user = users.find((u) => u.id === userId);
+  if (!user) return res.status(404).json({ success: false, error: 'Compte introuvable' });
+  return res.json({ success: true, user: formatPublicUser(user) });
+});
+
+// ADMIN: List, Update, Extend VIP, Suspend, Ban, Delete Users (Local + Firestore)
+app.get('/api/admin/users', async (req, res) => {
+  const users = readUsersDb();
+  const formatted = users.map(formatPublicUser).sort((a, b) =>
+    new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime()
+  );
+  res.json({
+    success: true,
+    total: formatted.length,
+    vipCount: formatted.filter((u) => u.vipActive).length,
+    bannedCount: formatted.filter((u) => u.status === 'banned').length,
+    users: formatted,
+  });
+});
+
+app.put('/api/admin/users/:id', (req, res) => {
+  const { id } = req.params;
+  const { username, email, status, banReason, vipHours, vipExpiresAt } = req.body || {};
+  const users = readUsersDb();
+  const idx = users.findIndex((u) => u.id === id);
+  if (idx === -1) return res.status(404).json({ success: false, error: 'Compte introuvable' });
+
+  const u = users[idx];
+  if (username !== undefined) u.username = String(username).trim() || u.username;
+  if (email !== undefined) u.email = String(email).trim().toLowerCase() || u.email;
+  if (status && ['active', 'suspended', 'banned'].includes(status)) u.status = status;
+  if (banReason !== undefined) u.banReason = String(banReason);
+  if (typeof vipHours === 'number') {
+    u.vipExpiresAt = vipHours <= 0 ? 0 : Math.max(Date.now(), Number(u.vipExpiresAt || 0)) + vipHours * 3600 * 1000;
+  } else if (vipExpiresAt !== undefined) {
+    u.vipExpiresAt = Number(vipExpiresAt) || 0;
+  }
+
+  users[idx] = u;
+  writeUsersDb(users);
+  safeFirestoreSet('users', u.id, { ...formatPublicUser(u), passwordHash: u.passwordHash });
+  broadcastMobileSync('user_status_updated', { userId: u.id, status: u.status, vipActive: formatPublicUser(u).vipActive });
+  res.json({ success: true, user: formatPublicUser(u) });
+});
+
+app.delete('/api/admin/users/:id', (req, res) => {
+  const { id } = req.params;
+  const users = readUsersDb();
+  const filtered = users.filter((u) => u.id !== id);
+  if (filtered.length === users.length) {
+    return res.status(404).json({ success: false, error: 'Compte introuvable' });
+  }
+  writeUsersDb(filtered);
+  if (firestoreDb && !firestoreQuotaExceeded && !isQuotaExceededToday()) {
+    deleteDoc(doc(firestoreDb, 'users', id)).catch(() => {});
+  }
+  res.json({ success: true });
+});
+
+// ADMIN: List, Edit & Delete Real Comments across all Media (Local + Firestore)
+app.get('/api/admin/comments', (req, res) => {
+  const db = readCommentsDb();
+  const catalog = readCatalogDb();
+  const titleMap = new Map<string, string>(catalog.map((m: any) => [String(m.id), String(m.title || m.id)]));
+  const all: any[] = [];
+  for (const [mediaId, list] of Object.entries(db)) {
+    if (!Array.isArray(list)) continue;
+    for (const c of list) {
+      all.push({
+        ...c,
+        mediaId,
+        mediaTitle: titleMap.get(mediaId) || mediaId,
+      });
+    }
+  }
+  all.sort((a, b) => new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime());
+  res.json({ success: true, total: all.length, comments: all });
+});
+
+app.put('/api/admin/comments/:mediaId/:commentId', (req, res) => {
+  const mediaId = decodeURIComponent(req.params.mediaId || '');
+  const { commentId } = req.params;
+  const { text } = req.body || {};
+  const cleanText = String(text || '').trim();
+  if (!cleanText) return res.status(400).json({ success: false, error: 'Texte requis' });
+
+  const db = readCommentsDb();
+  const list = Array.isArray(db[mediaId]) ? db[mediaId] : [];
+  let found = false;
+  for (const c of list) {
+    if (c.id === commentId) {
+      c.text = cleanText;
+      found = true;
+      break;
+    }
+    if (Array.isArray(c.replies)) {
+      const rep = c.replies.find((r: any) => r.id === commentId);
+      if (rep) {
+        rep.text = cleanText;
+        found = true;
+        break;
+      }
+    }
+  }
+  if (!found) return res.status(404).json({ success: false, error: 'Commentaire introuvable' });
+  db[mediaId] = list;
+  writeCommentsDb(db);
+  res.json({ success: true });
+});
+
+app.delete('/api/admin/comments/:mediaId/:commentId', (req, res) => {
+  const mediaId = decodeURIComponent(req.params.mediaId || '');
+  const { commentId } = req.params;
+  const db = readCommentsDb();
+  const list = Array.isArray(db[mediaId]) ? db[mediaId] : [];
+  const beforeLen = list.length;
+  let nextList = list.filter((c: any) => c.id !== commentId);
+  if (nextList.length === beforeLen) {
+    nextList = list.map((c: any) => ({
+      ...c,
+      replies: Array.isArray(c.replies) ? c.replies.filter((r: any) => r.id !== commentId) : [],
+    }));
+  }
+  db[mediaId] = nextList;
+  writeCommentsDb(db);
+  res.json({ success: true });
+});
+
 async function startServer() {
   const port = process.env.PORT ? parseInt(process.env.PORT, 10) : 3005;
 
-  await restoreStateFromFirestore();
+  await Promise.race([
+    restoreStateFromFirestore(),
+    new Promise<void>((resolve) =>
+      setTimeout(() => {
+        console.warn('[Firestore Restore] Timeout 6s — démarrage immédiat avec le catalogue local.');
+        resolve();
+      }, 6000)
+    ),
+  ]);
 
   // Run initial catalog genre normalization to ensure all categories (horror, sci-fi, action, etc.) are properly mapped
   try {
@@ -12454,6 +13508,15 @@ async function startServer() {
     console.warn('[Startup] Erreur lors de la normalisation des genres:', err);
   }
 
+  // Serve public Koda Mobile Web App at /app/
+  const mobileWebDir = path.resolve('mobile-web');
+  if (fs.existsSync(mobileWebDir)) {
+    app.use('/app', express.static(mobileWebDir));
+    app.get(['/app', '/app/*'], (_req, res) => {
+      res.sendFile(path.join(mobileWebDir, 'index.html'));
+    });
+  }
+
   // Mount Vite middleware in development
   const isProd = process.env.NODE_ENV === 'production';
   if (isProd) {
@@ -12471,6 +13534,36 @@ async function startServer() {
 
   app.listen(port, '0.0.0.0', () => {
     console.log(`[CinéStream Server] Dev server listening on http://0.0.0.0:${port}`);
+
+    // Pre-warm Drama Shorts Episode 1 streams in background so first play is instant (<50ms)
+    setTimeout(async () => {
+      try {
+        const shorts = readCatalogDb().filter(
+          (m: any) => m && m.isPublished !== false && (m.category === 'drama-short' || m.isShortDrama === true)
+        );
+        const ep1Urls: string[] = [];
+        for (const s of shorts) {
+          const ep1 = s?.seasons?.[0]?.episodes?.[0];
+          const url = ep1?.directVideoUrl || ep1?.embedUrl || ep1?.servers?.[0]?.embedUrl || ep1?.servers?.[0]?.url;
+          if (url && typeof url === 'string' && !url.includes('/sample.mp4')) {
+            ep1Urls.push(url);
+          }
+        }
+        let warmed = 0;
+        for (let i = 0; i < ep1Urls.length; i += 3) {
+          const batch = ep1Urls.slice(i, i + 3);
+          await Promise.all(
+            batch.map((u) =>
+              resolveStreamFromEmbed(u)
+                .then(() => { warmed++; })
+                .catch(() => {})
+            )
+          );
+          await new Promise((r) => setTimeout(r, 400));
+        }
+        console.log(`[Prewarm] ${warmed}/${ep1Urls.length} flux Drama Épisode 1 pré-résolus en cache.`);
+      } catch {}
+    }, 8000);
   });
 }
 

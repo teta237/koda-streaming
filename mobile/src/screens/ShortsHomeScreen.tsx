@@ -45,10 +45,10 @@ export const ShortsHomeScreen: React.FC<ShortsHomeScreenProps> = ({
         ['short drama', 'drama short', 'shorts', 'short', 'dramabox', 'dramawave', 'reelshort', 'shortmax', 'netshort', 'mini-série', 'vertical', 'flextv'].includes(x)
       ) ||
       Boolean(m.isShortDrama) ||
-      t.includes('drama') ||
-      t.includes('ceo') ||
-      t.includes('heiress') ||
-      t.includes('billionaire') ||
+      t.includes('(flextv)') ||
+      t.includes('(dramawave)') ||
+      t.includes('(dramapops)') ||
+      t.includes('(reelshort)') ||
       t.includes('wedding takeover') ||
       t.includes('operation love')
     );
@@ -271,9 +271,9 @@ export const ShortsHomeScreen: React.FC<ShortsHomeScreenProps> = ({
           {/* ── 2. BANNIÈRE HERO QUI MONTE TOUT EN HAUT (HAUTEUR AJUSTÉE +18% ~340px) ── */}
           {heroDrama && (
             <div className="relative w-full h-[340px] sm:h-[370px] overflow-hidden bg-black select-none">
-              {/* Image d'affiche qui prend tout le haut de l'écran */}
+              {/* Image d'affiche qui prend tout le haut de l'écran (miniature réelle du drama) */}
               <img
-                src={heroDrama.backdrop || heroDrama.poster}
+                src={heroDrama.poster || heroDrama.backdrop}
                 alt={heroDrama.title}
                 className="w-full h-full object-cover object-top transition-opacity duration-700"
               />

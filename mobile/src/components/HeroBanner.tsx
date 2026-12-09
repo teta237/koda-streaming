@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { MediaItem } from '../types';
-import { Play, Tv, Search, User, ShoppingBag, Menu } from 'lucide-react';
+import { Play, Tv, Search, User, Bell } from 'lucide-react';
 
 interface HeroBannerProps {
   items: MediaItem[];
@@ -9,6 +9,8 @@ interface HeroBannerProps {
   onOpenVip: () => void;
   onOpenSearch: () => void;
   onOpenAccount: () => void;
+  onOpenNotifications?: () => void;
+  unreadNotificationsCount?: number;
   searchQuery: string;
   onSearchChange: (q: string) => void;
   isVip: boolean;
@@ -21,6 +23,8 @@ export const HeroBanner: React.FC<HeroBannerProps> = ({
   onOpenVip,
   onOpenSearch,
   onOpenAccount,
+  onOpenNotifications,
+  unreadNotificationsCount = 0,
   searchQuery,
   onSearchChange,
   isVip,
@@ -78,70 +82,67 @@ export const HeroBanner: React.FC<HeroBannerProps> = ({
       <div className="absolute top-0 inset-x-0 h-16 bg-gradient-to-b from-black/70 via-black/10 to-transparent pointer-events-none" />
       <div className="absolute bottom-0 inset-x-0 h-20 bg-gradient-to-t from-black via-black/35 to-transparent pointer-events-none" />
 
-      {/* 2. EN-TÊTE : MENU HAMBURGER + LOGO + COMPTE + BARRE DE RECHERCHE 100% TRANSPARENTE */}
-      <div className="absolute top-0 inset-x-0 z-20 px-3 pt-2 space-y-1.5">
-        <div className="flex items-center justify-between">
-          {/* Menu hamburger + Logo MovieBox cliquables */}
-          <div className="flex items-center gap-2">
-            <button
-              onClick={onOpenAccount}
-              className="p-1 -ml-1 text-white/90 hover:text-white active:scale-90 transition-transform"
-              title="Menu Principal & Compte"
-            >
-              <Menu className="w-5 h-5 drop-shadow-[0_2px_6px_rgba(0,0,0,0.8)]" />
-            </button>
-
-            <div
-              onClick={onOpenAccount}
-              className="flex items-center gap-1.5 cursor-pointer active:scale-95 transition-transform"
-              title="Koda"
-            >
-              <div className="w-5 h-5 rounded-md bg-gradient-to-tr from-rose-500 via-amber-500 to-cyan-400 flex items-center justify-center shadow-md relative overflow-hidden">
-                <span className="text-white text-[10px] font-black leading-none">K</span>
-              </div>
-              <span className="text-base font-black text-white tracking-tight drop-shadow-[0_2px_8px_rgba(0,0,0,0.9)]">
-                Koda
-              </span>
+      {/* 2. EN-TÊTE UNIFIÉ STYLE DRAMA : LOGO À GAUCHE + RECHERCHE RECTANGULAIRE AU MILIEU + PROFIL/VIP À DROITE */}
+      <div className="absolute top-0 inset-x-0 z-20 px-3 pt-2.5 pb-2 bg-gradient-to-b from-black/85 via-black/55 to-transparent">
+        <div className="flex items-center justify-between gap-2">
+          {/* Logo Koda à gauche */}
+          <div
+            onClick={onOpenAccount}
+            className="flex items-center gap-1.5 cursor-pointer active:scale-95 transition-transform shrink-0"
+            title="Koda"
+          >
+            <div className="w-7 h-7 rounded-xl bg-gradient-to-tr from-rose-500 via-amber-500 to-cyan-400 flex items-center justify-center shadow-md">
+              <span className="text-white text-xs font-black leading-none">K</span>
             </div>
+            <span className="text-sm font-black text-white tracking-tight drop-shadow-[0_2px_8px_rgba(0,0,0,0.9)]">
+              Ko<span className="text-rose-400">da</span>
+            </span>
           </div>
 
-          {/* Bouton VIP doré + Pilule Compte */}
-          <div className="flex items-center gap-1.5">
-            <button
-              onClick={onOpenVip}
-              className="w-7 h-7 rounded-full bg-gradient-to-tr from-[#e6b86a] via-[#f7d692] to-[#dfab52] flex items-center justify-center text-slate-950 shadow-md active:scale-95 transition-transform border-none"
-              title="Avantages VIP"
-            >
-              <ShoppingBag className="w-3.5 h-3.5 fill-current stroke-[2.2]" />
-            </button>
-
-            <button
-              onClick={onOpenAccount}
-              className="flex items-center gap-1 px-2.5 py-1 rounded-full bg-black/40 text-white text-[11px] font-semibold hover:bg-black/60 active:scale-95 transition-all border border-white/20 shadow-sm"
-              title="Mon Compte & Forfait"
-            >
-              <div className="w-3.5 h-3.5 rounded-full bg-white/20 flex items-center justify-center text-white">
-                <User className="w-2 h-2" />
-              </div>
-              <span className="font-bold drop-shadow">
-                {isVip ? 'VIP' : 'Lo...'}
-              </span>
-            </button>
-          </div>
-        </div>
-
-        {/* 3. BARRE DE RECHERCHE 100% TRANSPARENTE SANS FLOU (IMAGE DERRIÈRE 100% VISIBLE) */}
-        <div>
-          <div className="flex items-center w-full bg-transparent backdrop-blur-none rounded-full px-3.5 py-1.5 border border-white/35 shadow-none transition-all hover:border-white/60">
-            <Search className="w-3.5 h-3.5 text-white mr-2 flex-shrink-0 drop-shadow-[0_1px_3px_rgba(0,0,0,0.9)]" />
+          {/* Barre de recherche rectangulaire au milieu */}
+          <div className="flex-1 flex items-center bg-black/45 backdrop-blur-sm rounded-lg px-2.5 py-1.5 border border-white/25 transition-all focus-within:border-white/55 min-w-0">
+            <Search className="w-3.5 h-3.5 text-slate-200 mr-1.5 flex-shrink-0" />
             <input
               type="text"
               value={searchQuery}
               onChange={(e) => onSearchChange(e.target.value)}
               onClick={onOpenSearch}
-              placeholder="Search movies/ TV Shows"
-              className="bg-transparent text-[11px] text-white placeholder-white/80 focus:outline-none w-full font-medium drop-shadow-[0_1px_3px_rgba(0,0,0,0.9)]"
+              placeholder="Rechercher films, séries..."
+              className="bg-transparent text-[11px] text-white placeholder-slate-300/80 focus:outline-none w-full font-medium min-w-0"
             />
+          </div>
+
+          {/* Cloche Notifications + Bouton Profil / VIP à l'extrême droite */}
+          <div className="flex items-center gap-1.5 shrink-0">
+            {onOpenNotifications && (
+              <button
+                onClick={onOpenNotifications}
+                className="relative p-1.5 rounded-lg bg-black/55 backdrop-blur-sm text-white hover:bg-black/75 active:scale-95 transition-all border border-white/20"
+                title="Notifications"
+              >
+                <Bell className="w-4 h-4 text-slate-200" />
+                {unreadNotificationsCount > 0 && (
+                  <span className="absolute -top-1 -right-1 min-w-[16px] h-4 px-1 rounded-full bg-rose-500 text-white text-[9px] font-black flex items-center justify-center">
+                    {unreadNotificationsCount > 99 ? '99+' : unreadNotificationsCount}
+                  </span>
+                )}
+              </button>
+            )}
+
+            <button
+              onClick={onOpenAccount}
+              className={`relative p-1.5 rounded-lg backdrop-blur-sm active:scale-95 transition-all border shrink-0 ${
+                isVip
+                  ? 'bg-amber-400/20 text-amber-300 border-amber-400/60 shadow-md shadow-amber-500/20'
+                  : 'bg-black/55 text-white border-white/20 hover:bg-black/75'
+              }`}
+              title={isVip ? 'Profil VIP' : 'Profil & Abonnement VIP'}
+            >
+              <User className={`w-4 h-4 ${isVip ? 'text-amber-300' : 'text-slate-200'}`} />
+              {isVip && (
+                <span className="absolute -top-1 -right-1 w-2.5 h-2.5 rounded-full bg-amber-400 border border-black" />
+              )}
+            </button>
           </div>
         </div>
       </div>

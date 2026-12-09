@@ -1,25 +1,27 @@
 import React, { useState } from 'react';
 import { SubscriptionPlan } from '../types';
 import {
+  ArrowLeft,
   Crown,
   Check,
   ShieldCheck,
   Zap,
   Tv,
-  CheckCircle2,
-  Server
+  CheckCircle2
 } from 'lucide-react';
 
 interface SubscriptionsScreenProps {
   plans: SubscriptionPlan[];
   isVip: boolean;
   onToggleVip: () => void;
+  onBack?: () => void;
 }
 
 export const SubscriptionsScreen: React.FC<SubscriptionsScreenProps> = ({
   plans,
   isVip,
   onToggleVip,
+  onBack,
 }) => {
   const [selectedPlanId, setSelectedPlanId] = useState<string>('vip-monthly');
   const [showActivatedToast, setShowActivatedToast] = useState<boolean>(false);
@@ -32,6 +34,17 @@ export const SubscriptionsScreen: React.FC<SubscriptionsScreenProps> = ({
 
   return (
     <div className="w-full min-h-screen px-3.5 pt-4 pb-28 max-w-md mx-auto select-none bg-black">
+      {onBack && (
+        <div className="flex items-center justify-between mb-2">
+          <button
+            onClick={onBack}
+            className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white/10 hover:bg-white/15 text-white text-xs font-bold active:scale-95 transition-transform"
+          >
+            <ArrowLeft className="w-4 h-4" />
+            <span>Retour</span>
+          </button>
+        </div>
+      )}
       {/* Header VIP */}
       <div className="text-center pt-2 pb-4">
         <div className="inline-flex items-center justify-center w-14 h-14 rounded-2xl bg-gradient-to-tr from-[#e6b86a] via-[#f7d692] to-[#dfab52] shadow-xl shadow-amber-500/20 text-black mb-2.5">
@@ -41,7 +54,7 @@ export const SubscriptionsScreen: React.FC<SubscriptionsScreenProps> = ({
           Abonnements <span className="text-amber-400">Koda VIP</span>
         </h1>
         <p className="text-xs text-slate-400 mt-1 max-w-xs mx-auto">
-          Diffusez depuis les serveurs distants en 4K Ultra HD sans aucune publicité.
+          Lecture 100 % sans pub • Qualité 4K Ultra HD & téléchargements illimités.
         </p>
 
         {isVip && (
@@ -59,20 +72,6 @@ export const SubscriptionsScreen: React.FC<SubscriptionsScreenProps> = ({
           <span>Statut VIP mis à jour ! Toutes les publicités du lecteur natif sont désactivées.</span>
         </div>
       )}
-
-      {/* Précision technique sur les serveurs & la publicité */}
-      <div className="p-3 rounded-xl bg-[#121620] mb-4 space-y-1 text-slate-300">
-        <div className="flex items-center gap-1.5 text-xs font-bold text-white">
-          <Server className="w-4 h-4 text-cyan-400" />
-          <span>Serveurs Distants & Régie Publicitaire</span>
-        </div>
-        <p className="text-[11px] text-slate-400 leading-relaxed">
-          • <strong className="text-slate-200">Mode Standard (Gratuit)</strong> : Les vidéos jouent depuis les serveurs avec des annonces pré-roll intégrées dans notre lecteur natif (passables après 5s).
-        </p>
-        <p className="text-[11px] text-slate-400 leading-relaxed">
-          • <strong className="text-amber-300">Mode VIP (Premium)</strong> : Suppression instantanée et totale de toutes les publicités vidéo. Accès direct aux flux 4K prioritaires.
-        </p>
-      </div>
 
       {/* Plans List */}
       <div className="space-y-3 mb-5">

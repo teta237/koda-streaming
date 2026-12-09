@@ -1,8 +1,15 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import Hls from 'hls.js';
+import { Capacitor } from '@capacitor/core';
 import { MediaItem, ServerSource, Episode, AdConfig } from '../types';
 import { getBaseApiUrl } from '../services/api';
 import { setNativeOrientation } from '../services/otaUpdate';
+import { extractStreamLocally } from '../services/nativeStreamExtractor';
+import {
+  registerNativeStreamHeaders,
+  clearNativeStreamHeaders,
+  playWithNativeExoPlayer,
+} from '../services/nativeVideoPlayer';
 import {
   Play,
   Pause,
@@ -56,6 +63,10 @@ export const NativeMovieBoxPlayer: React.FC<NativeMovieBoxPlayerProps> = ({
   const [resolvedStreamUrl, setResolvedStreamUrl] = useState<string | null>(null);
   const [embedSourceUrl, setEmbedSourceUrl] = useState<string>('');
   const [isResolvingStream, setIsResolvingStream] = useState<boolean>(true);
+  const [streamHeaders, setStreamHeaders] = useState<Record<string, string> | undefined>(undefined);
+  const [proxyFallbackUrl, setProxyFallbackUrl] = useState<string>('');
+  const usedProxyFallbackRef = useRef<boolean>(false);
+  const triedNativeExoRef = useRef<boolean>(false);
 
   // Video State
   const [isPlaying, setIsPlaying] = useState<boolean>(false);
@@ -133,61 +144,79 @@ export const NativeMovieBoxPlayer: React.FC<NativeMovieBoxPlayerProps> = ({
     return clean.endsWith('.m3u8') || clean.endsWith('.mp4') || clean.endsWith('.webm') || clean.includes('storage.googleapis.com');
   };
 
-  // Stream Resolution Effect: extract direct stream from backend or fallback to ad-shielded embed
+  // Stream Resolution Effect: extract directly on device first (0 VPS load), then fallback to edge/backend
   useEffect(() => {
     let isCancelled = false;
     setIsResolvingStream(true);
     setIsBuffering(true);
+    setStreamHeaders(undefined);
+    setProxyFallbackUrl('');
+    usedProxyFallbackRef.current = false;
+    triedNativeExoRef.current = false;
 
     const targetUrl = episode?.directVideoUrl || currentServer.directUrl || currentServer.embedUrl || media.directVideoUrl || '';
 
-    // 1. Direct Stream (MP4 or HLS m3u8)
-    if (isDirectVideoMedia(targetUrl)) {
-      setPlayerMode('native');
-      setResolvedStreamUrl(targetUrl);
-      setEmbedSourceUrl('');
-      setIsResolvingStream(false);
-      return;
-    }
-
-    // 2. Remote embed URL (Vidzy, Sibnet, VOE, FSVid, etc.)
-    if (targetUrl.startsWith('http')) {
-      const base = getBaseApiUrl();
-      fetch(`${base}/api/stream-url?url=${encodeURIComponent(targetUrl)}`)
-        .then(res => res.json())
-        .then(data => {
-          if (isCancelled) return;
-          setIsResolvingStream(false);
-          if (data.success && data.streamUrl) {
-            // Direct stream extracted by backend: play with our native player!
-            setPlayerMode('native');
-            const stream = data.proxyUrl ? `${base}${data.proxyUrl}` : data.streamUrl;
-            setResolvedStreamUrl(stream);
-            setEmbedSourceUrl('');
-          } else {
-            // 100% Native Player: Always play via our backend proxy relay (zero iframes)
-            setPlayerMode('native');
-            const stream = `${base}/api/proxy-stream?url=${encodeURIComponent(targetUrl)}`;
-            setResolvedStreamUrl(stream);
-            setEmbedSourceUrl('');
-          }
-        })
-        .catch(() => {
-          if (isCancelled) return;
-          setIsResolvingStream(false);
-          // 100% Native Player: Never show third-party embeds
+    const resolveStream = async () => {
+      if (!targetUrl || !targetUrl.startsWith('http')) {
+        if (!isCancelled) {
           setPlayerMode('native');
-          const stream = `${base}/api/proxy-stream?url=${encodeURIComponent(targetUrl)}`;
-          setResolvedStreamUrl(stream);
+          setResolvedStreamUrl('');
           setEmbedSourceUrl('');
-        });
-    } else {
-      // No valid stream URL available (never play /sample.mp4)
-      setPlayerMode('native');
-      setResolvedStreamUrl('');
-      setEmbedSourceUrl('');
-      setIsResolvingStream(false);
-    }
+          setIsResolvingStream(false);
+        }
+        return;
+      }
+
+      const base = getBaseApiUrl();
+
+      // 1. Client-side extraction via CapacitorHttp (uses phone IP, zero VPS bandwidth)
+      const localRes = await extractStreamLocally(targetUrl).catch(() => null);
+      if (isCancelled) return;
+
+      if (localRes?.streamUrl) {
+        await registerNativeStreamHeaders(localRes.streamUrl, localRes.headers);
+        if (isCancelled) return;
+        setStreamHeaders(localRes.headers);
+        setProxyFallbackUrl(`${base}/api/proxy-stream?url=${encodeURIComponent(localRes.streamUrl)}`);
+        setPlayerMode('native');
+        setResolvedStreamUrl(localRes.streamUrl);
+        setEmbedSourceUrl('');
+        setIsResolvingStream(false);
+        return;
+      }
+
+      await clearNativeStreamHeaders();
+
+      // 2. Edge / Backend stream-url resolver (still plays direct streamUrl first, proxy only as last resort)
+      try {
+        const res = await fetch(`${base}/api/stream-url?url=${encodeURIComponent(targetUrl)}`);
+        const data = await res.json();
+        if (isCancelled) return;
+        setIsResolvingStream(false);
+
+        if (data.success && data.streamUrl) {
+          setPlayerMode('native');
+          const backupProxy = data.proxyUrl
+            ? `${base}${data.proxyUrl}`
+            : `${base}/api/proxy-stream?url=${encodeURIComponent(data.streamUrl)}`;
+          setProxyFallbackUrl(backupProxy);
+          setResolvedStreamUrl(data.streamUrl);
+          setEmbedSourceUrl('');
+        } else {
+          setPlayerMode('native');
+          setResolvedStreamUrl(`${base}/api/proxy-stream?url=${encodeURIComponent(targetUrl)}`);
+          setEmbedSourceUrl('');
+        }
+      } catch {
+        if (isCancelled) return;
+        setIsResolvingStream(false);
+        setPlayerMode('native');
+        setResolvedStreamUrl(`${base}/api/proxy-stream?url=${encodeURIComponent(targetUrl)}`);
+        setEmbedSourceUrl('');
+      }
+    };
+
+    resolveStream();
 
     return () => {
       isCancelled = true;
@@ -255,6 +284,52 @@ export const NativeMovieBoxPlayer: React.FC<NativeMovieBoxPlayerProps> = ({
     }
   };
 
+  const handleStreamPlaybackFailure = useCallback(async () => {
+    setIsBuffering(false);
+    if (
+      Capacitor.isNativePlatform() &&
+      resolvedStreamUrl &&
+      !resolvedStreamUrl.includes('/api/proxy-stream') &&
+      !triedNativeExoRef.current
+    ) {
+      triedNativeExoRef.current = true;
+      try {
+        const res = await playWithNativeExoPlayer({
+          url: resolvedStreamUrl,
+          title: media.title,
+          subtitle: episode?.title || '',
+          headers: streamHeaders,
+          startPositionSec: videoRef.current?.currentTime || 0,
+        });
+        if (res && !res.error) {
+          if (videoRef.current && res.positionSec > 0) {
+            videoRef.current.currentTime = res.positionSec;
+            setCurrentTime(res.positionSec);
+          }
+          if (res.completed) {
+            onEnded();
+          }
+          return;
+        }
+      } catch {
+        // fall through to proxy/next server
+      }
+    }
+
+    if (!usedProxyFallbackRef.current && proxyFallbackUrl && resolvedStreamUrl !== proxyFallbackUrl) {
+      usedProxyFallbackRef.current = true;
+      setResolvedStreamUrl(proxyFallbackUrl);
+      return;
+    }
+
+    const currentIdx = allServers.findIndex(s => s.id === currentServer.id);
+    if (currentIdx !== -1 && currentIdx + 1 < allServers.length) {
+      setCurrentServer(allServers[currentIdx + 1]);
+    } else {
+      setIsPlaying(false);
+    }
+  }, [resolvedStreamUrl, media.title, episode?.title, streamHeaders, proxyFallbackUrl, allServers, currentServer.id, onEnded]);
+
   // Setup HLS or direct HTML5 stream for native mode
   useEffect(() => {
     if (playerMode !== 'native' || !resolvedStreamUrl) return;
@@ -278,6 +353,12 @@ export const NativeMovieBoxPlayer: React.FC<NativeMovieBoxPlayerProps> = ({
           setIsBuffering(false);
           video.play().catch(() => {});
           setIsPlaying(true);
+        });
+        hls.on(Hls.Events.ERROR, (_event, data) => {
+          if (data.fatal) {
+            hls.destroy();
+            handleStreamPlaybackFailure();
+          }
         });
         hlsRef.current = hls;
       } else if (video.canPlayType('application/vnd.apple.mpegurl')) {
@@ -501,15 +582,7 @@ export const NativeMovieBoxPlayer: React.FC<NativeMovieBoxPlayerProps> = ({
           onEnded();
         }}
         onError={() => {
-          // Automatic seamless failover to next server if current stream encounters an error
-          setIsBuffering(false);
-          const currentIdx = allServers.findIndex(s => s.id === currentServer.id);
-          if (currentIdx !== -1 && currentIdx + 1 < allServers.length) {
-            console.log('Automated failover to Server', currentIdx + 2);
-            setCurrentServer(allServers[currentIdx + 1]);
-          } else {
-            setIsPlaying(false);
-          }
+          handleStreamPlaybackFailure();
         }}
         onClick={handleTouchTap}
       />

@@ -1,9 +1,13 @@
 package com.cinestream.moviebox;
 
 import android.content.Context;
+import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.ActivityInfo;
+import android.net.Uri;
+import android.os.Build;
 import android.view.View;
+import androidx.core.content.FileProvider;
 import com.getcapacitor.JSArray;
 import com.getcapacitor.JSObject;
 import com.getcapacitor.Plugin;
@@ -125,5 +129,77 @@ public class OtaUpdatePlugin extends Plugin {
             }
             call.resolve();
         });
+    }
+
+    @PluginMethod
+    public void installApk(PluginCall call) {
+        String apkUrl = call.getString("url");
+        if (apkUrl == null || apkUrl.isEmpty()) {
+            call.reject("URL APK manquante.");
+            return;
+        }
+
+        new Thread(() -> {
+            try {
+                File apkFile = new File(getContext().getCacheDir(), "koda-update.apk");
+                if (apkFile.exists()) {
+                    apkFile.delete();
+                }
+
+                HttpURLConnection conn = (HttpURLConnection) new URL(apkUrl).openConnection();
+                conn.setInstanceFollowRedirects(true);
+                conn.setConnectTimeout(20000);
+                conn.setReadTimeout(120000);
+                conn.connect();
+                if (conn.getResponseCode() >= 400) {
+                    throw new RuntimeException("HTTP " + conn.getResponseCode());
+                }
+
+                long totalLength = conn.getContentLengthLong();
+                long downloaded = 0;
+                int lastPercent = -1;
+
+                try (InputStream in = conn.getInputStream();
+                     FileOutputStream out = new FileOutputStream(apkFile)) {
+                    byte[] buf = new byte[16384];
+                    int n;
+                    while ((n = in.read(buf)) > 0) {
+                        out.write(buf, 0, n);
+                        downloaded += n;
+                        if (totalLength > 0) {
+                            int percent = (int) Math.min(100, (downloaded * 100L) / totalLength);
+                            if (percent != lastPercent) {
+                                lastPercent = percent;
+                                JSObject progress = new JSObject();
+                                progress.put("percent", percent);
+                                notifyListeners("apkDownloadProgress", progress);
+                            }
+                        }
+                    }
+                }
+                conn.disconnect();
+
+                getActivity().runOnUiThread(() -> {
+                    try {
+                        Uri apkUri = FileProvider.getUriForFile(
+                            getContext(),
+                            getContext().getPackageName() + ".fileprovider",
+                            apkFile
+                        );
+                        Intent intent = new Intent(Intent.ACTION_VIEW);
+                        intent.setDataAndType(apkUri, "application/vnd.android.package-archive");
+                        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                        getContext().startActivity(intent);
+                        JSObject ret = new JSObject();
+                        ret.put("success", true);
+                        call.resolve(ret);
+                    } catch (Exception ex) {
+                        call.reject("Impossible d'ouvrir l'installeur APK: " + ex.getMessage());
+                    }
+                });
+            } catch (Exception e) {
+                call.reject("Échec téléchargement APK: " + e.getMessage());
+            }
+        }).start();
     }
 }

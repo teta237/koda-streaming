@@ -8,6 +8,11 @@ interface OtaUpdateNativePlugin {
     files: Array<{ path: string; url: string }>;
   }): Promise<{ success: boolean; version: string; path: string }>;
   setOrientation(options: { mode: 'landscape' | 'portrait' }): Promise<void>;
+  installApk(options: { url: string }): Promise<{ success: boolean }>;
+  addListener(
+    eventName: 'apkDownloadProgress',
+    listenerFunc: (data: { percent: number }) => void
+  ): Promise<{ remove: () => void }>;
 }
 
 const OtaUpdate = registerPlugin<OtaUpdateNativePlugin>('OtaUpdate');
@@ -86,5 +91,67 @@ export async function applyOtaUpdate(info: OtaUpdateInfo): Promise<boolean> {
     localStorage.setItem(LOCAL_VERSION_KEY, info.latestVersion);
     window.location.reload();
     return true;
+  }
+}
+
+export interface ApkUpdateInfo {
+  updateAvailable: boolean;
+  latestVersion: string;
+  apkUrl: string;
+  changelog?: string;
+  forceUpdate: boolean;
+}
+
+export const CURRENT_APK_VERSION = '1.0.0';
+
+export async function checkApkUpdate(): Promise<ApkUpdateInfo | null> {
+  try {
+    const base = getBaseApiUrl();
+    const resp = await fetch(`${base}/api/app-config?t=${Date.now()}`, { cache: 'no-store' });
+    if (!resp.ok) return null;
+    const data = await resp.json();
+    const cfg = data?.config;
+    if (!cfg || !cfg.latestAppVersion || !cfg.updateUrl) return null;
+
+    const latest = String(cfg.latestAppVersion).trim();
+    const installed = localStorage.getItem('koda_apk_version') || CURRENT_APK_VERSION;
+    if (latest === installed) return null;
+
+    const apkUrl = cfg.updateUrl.startsWith('http')
+      ? cfg.updateUrl
+      : `${base}${cfg.updateUrl.startsWith('/') ? '' : '/'}${cfg.updateUrl}`;
+
+    return {
+      updateAvailable: true,
+      latestVersion: latest,
+      apkUrl,
+      changelog: cfg.updateChangelog || 'Nouvelle mise à jour Koda disponible.',
+      forceUpdate: Boolean(cfg.forceUpdate),
+    };
+  } catch {
+    return null;
+  }
+}
+
+export async function installApkUpdate(
+  apkUrl: string,
+  onProgress?: (percent: number) => void
+): Promise<void> {
+  if (Capacitor.isNativePlatform()) {
+    let listenerHandle: { remove: () => void } | null = null;
+    try {
+      if (onProgress) {
+        listenerHandle = await OtaUpdate.addListener('apkDownloadProgress', (data) => {
+          onProgress(data?.percent ?? 0);
+        });
+      }
+      await OtaUpdate.installApk({ url: apkUrl });
+    } finally {
+      try {
+        listenerHandle?.remove();
+      } catch {}
+    }
+  } else {
+    window.open(apkUrl, '_blank');
   }
 }

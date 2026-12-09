@@ -112,6 +112,7 @@ export interface AdCampaign {
 
 export interface AdSettings {
   enabled: boolean;
+  maxAdsPerVideo?: number; // 0 = aucune pub, 1..5 = limite par vidéo, -1/undefined = illimité
   antiAdBlock?: {
     enabled: boolean;
     message: string;
@@ -164,6 +165,7 @@ export interface AdSettings {
   };
   shortsAds?: {
     enabled?: boolean;
+    maxAdsPerVideo?: number;
     interstitialFrequency?: number;
     midRollSeconds?: number;
     skipDelaySeconds?: number;

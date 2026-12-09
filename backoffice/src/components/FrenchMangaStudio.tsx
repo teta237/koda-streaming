@@ -102,18 +102,14 @@ const CATEGORY_TABS = [
 ];
 
 const DEFAULT_POPULAR_ANIMES: FrenchMangaItem[] = [
-  { newsId: '1498408', id: 'fm-1498408', title: 'Solo Leveling - Saison 2 : Arise from the Shadow', rawTitle: 'Solo Leveling - Saison 2', year: 2025, version: 'VF+VOSTFR', eps: '13 / 13', poster: 'https://image.tmdb.org/t/p/w500/451lpwzbSKClDUHmKxOcBboBf7E.jpg', url: 'https://w16.french-manga.net/1498408-solo-leveling-saison-2-2025.html', sourceSite: 'w16.french-manga.net' },
-  { newsId: '1498157', id: 'fm-1498157', title: 'Solo Leveling - Saison 1', rawTitle: 'Solo Leveling', year: 2024, version: 'VF+VOSTFR', eps: '12 / 12', poster: 'https://image.tmdb.org/t/p/w500/451lpwzbSKClDUHmKxOcBboBf7E.jpg', url: 'https://w16.french-manga.net/1498157-solo-leveling-saison-1-2024.html', sourceSite: 'w16.french-manga.net' },
-  { newsId: '1498583', id: 'fm-1498583', title: 'Demon Slayer : La Forteresse Infinie', rawTitle: 'Demon Slayer : Kimetsu no Yaiba La Forteresse Infinie', year: 2025, version: 'VF+VOSTFR', eps: 'Film HD', poster: 'https://image.tmdb.org/t/p/w1280/sUsVimPdA1l162FvdBIlmKBlWHx.jpg', url: 'https://w16.french-manga.net/1498583-demon-slayer-kimetsu-no-yaiba-la-forteresse-infinie-saison-1-2025.html', sourceSite: 'w16.french-manga.net' },
-  { newsId: '1498266', id: 'fm-1498266', title: 'Demon Slayer - Saison 5 : Entraînement des Piliers', rawTitle: 'Demon Slayer - Saison 5', year: 2024, version: 'VF+VOSTFR', eps: '8 / 8', poster: 'https://image.tmdb.org/t/p/w500/pBw3fbxBwtM6GPwgGqdkpbkzhNS.jpg', url: 'https://w16.french-manga.net/1498266-demon-slayer-kimetsu-no-yaiba-saison-5-2024.html', sourceSite: 'w16.french-manga.net' },
-  { newsId: '1498700', id: 'fm-1498700', title: 'One Piece - Saison 23 : ELBAPH Arc', rawTitle: 'One Piece - Saison 23', year: 2026, version: 'VOSTFR', eps: '26 / ?', poster: 'https://image.tmdb.org/t/p/w500/vvX9vEC5W2mL9WQFps9ckv0hTF7.jpg', url: 'https://w16.french-manga.net/1498700-one-piece-saison-23-1999.html', sourceSite: 'w16.french-manga.net' },
-  { newsId: '1499021', id: 'fm-1499021', title: 'Black Clover - Saison 1 & 2', rawTitle: 'Black Clover', year: 2024, version: 'VF+VOSTFR', eps: '50 / 50', poster: 'https://image.tmdb.org/t/p/w500/jE090N9cISxRIL0URRFEoHe55RL.jpg', url: 'https://w16.french-manga.net/index.php?newsid=1499021', sourceSite: 'w16.french-manga.net' },
-  { newsId: '1498756', id: 'fm-1498756', title: 'Naruto Shippuden Kai (Grande Guerre)', rawTitle: 'Naruto Shippuden Kai', year: 2025, version: 'VF', eps: '32 / 32', poster: 'https://image.tmdb.org/t/p/w500/rp9wF1s6KMSP5gYcAeQUkqksX3k.jpg', url: 'https://w16.french-manga.net/1498756-naruto-shippuden-cuarta-guerra-mundial-shinobi-saison-1-2025.html', sourceSite: 'w16.french-manga.net' },
-  { newsId: '1498754', id: 'fm-1498754', title: 'Naruto THE LAST : Le Film', rawTitle: 'Naruto the Last', year: 2014, version: 'VF+VOSTFR', eps: 'Film FHD', poster: 'https://image.tmdb.org/t/p/w500/jrSF0wDJxBvraQqd7F0YxAlt1xr.jpg', url: 'https://w16.french-manga.net/1498754-naruto-the-last-le-film-saison-1-2014.html', sourceSite: 'w16.french-manga.net' },
-  { newsId: '1497914', id: 'fm-1497914', title: 'Jujutsu Kaisen - Saison 2 : Drame de Shibuya', rawTitle: 'Jujutsu Kaisen - Saison 2', year: 2023, version: 'VF+VOSTFR', eps: '23 / 23', poster: 'https://image.tmdb.org/t/p/w500/hFWP5zL2r58sYpZzD8hD6wP4F2E.jpg', url: 'https://w16.french-manga.net/1497914-jujutsu-kaisen-saison-2-2023.html', sourceSite: 'w16.french-manga.net' },
-  { newsId: '1497878', id: 'fm-1497878', title: 'One Piece Film - Red', rawTitle: 'One Piece Film Red', year: 2022, version: 'VF+VOSTFR', eps: 'Film 4K', poster: 'https://image.tmdb.org/t/p/w500/dsIpS8NnmSfAJL02IdNZFzQPKpK.jpg', url: 'https://w16.french-manga.net/1497878-one-piece-film-red-saison-1-2022.html', sourceSite: 'w16.french-manga.net' },
-  { newsId: '1498960', id: 'fm-1498960', title: 'One Piece : Heroines', rawTitle: 'One Piece Heroines', year: 2026, version: 'VOSTFR', eps: '1 / 6', poster: 'https://image.tmdb.org/t/p/w500/mrONQ5gkWIVSf3hp5n6w7qoK2oN.jpg', url: 'https://w16.french-manga.net/1498960-one-piece-heroines-saison-1-2026.html', sourceSite: 'w16.french-manga.net' },
-  { newsId: '1498300', id: 'fm-1498300', title: 'Chainsaw Man - Saison 1', rawTitle: 'Chainsaw Man', year: 2023, version: 'VF+VOSTFR', eps: '12 / 12', poster: 'https://image.tmdb.org/t/p/w500/npdB6eFz4425itRBNA9m1mt0vVb.jpg', url: 'https://w16.french-manga.net/1498300-chainsaw-man-saison-1.html', sourceSite: 'w16.french-manga.net' }
+  { newsId: '1498157', id: 'fm-1498157', title: 'Solo Leveling', rawTitle: 'Solo Leveling', year: 2025, version: 'VF+VOSTFR', eps: '2 Saisons • Intégrale', poster: 'https://image.tmdb.org/t/p/w500/451lpwzbSKClDUHmKxOcBboBf7E.jpg', url: 'https://w16.french-manga.net/1498157-solo-leveling-saison-1-2024.html', sourceSite: 'w16.french-manga.net' },
+  { newsId: '1498266', id: 'fm-1498266', title: 'Demon Slayer : Kimetsu no Yaiba', rawTitle: 'Demon Slayer : Kimetsu no Yaiba', year: 2024, version: 'VF+VOSTFR', eps: '5 Saisons • Intégrale', poster: 'https://image.tmdb.org/t/p/w500/pBw3fbxBwtM6GPwgGqdkpbkzhNS.jpg', url: 'https://w16.french-manga.net/1498266-demon-slayer-kimetsu-no-yaiba-saison-5-2024.html', sourceSite: 'w16.french-manga.net' },
+  { newsId: '1498700', id: 'fm-1498700', title: 'One Piece', rawTitle: 'One Piece', year: 2026, version: 'VF+VOSTFR', eps: '23 Saisons • Intégrale', poster: 'https://image.tmdb.org/t/p/w500/vvX9vEC5W2mL9WQFps9ckv0hTF7.jpg', url: 'https://w16.french-manga.net/1498700-one-piece-saison-23-1999.html', sourceSite: 'w16.french-manga.net' },
+  { newsId: '1499021', id: 'fm-1499021', title: 'Black Clover', rawTitle: 'Black Clover', year: 2024, version: 'VF+VOSTFR', eps: 'Intégrale VF+VOSTFR', poster: 'https://image.tmdb.org/t/p/w500/jE090N9cISxRIL0URRFEoHe55RL.jpg', url: 'https://w16.french-manga.net/index.php?newsid=1499021', sourceSite: 'w16.french-manga.net' },
+  { newsId: '1498756', id: 'fm-1498756', title: 'Naruto Shippuden', rawTitle: 'Naruto Shippuden', year: 2025, version: 'VF+VOSTFR', eps: 'Intégrale VF+VOSTFR', poster: 'https://image.tmdb.org/t/p/w500/rp9wF1s6KMSP5gYcAeQUkqksX3k.jpg', url: 'https://w16.french-manga.net/1498756-naruto-shippuden-cuarta-guerra-mundial-shinobi-saison-1-2025.html', sourceSite: 'w16.french-manga.net' },
+  { newsId: '1497914', id: 'fm-1497914', title: 'Jujutsu Kaisen', rawTitle: 'Jujutsu Kaisen', year: 2023, version: 'VF+VOSTFR', eps: '2 Saisons • Intégrale', poster: 'https://image.tmdb.org/t/p/w500/hFWP5zL2r58sYpZzD8hD6wP4F2E.jpg', url: 'https://w16.french-manga.net/1497914-jujutsu-kaisen-saison-2-2023.html', sourceSite: 'w16.french-manga.net' },
+  { newsId: '1498300', id: 'fm-1498300', title: 'Chainsaw Man', rawTitle: 'Chainsaw Man', year: 2023, version: 'VF+VOSTFR', eps: 'Saison 1 • VF+VOSTFR', poster: 'https://image.tmdb.org/t/p/w500/npdB6eFz4425itRBNA9m1mt0vVb.jpg', url: 'https://w16.french-manga.net/1498300-chainsaw-man-saison-1.html', sourceSite: 'w16.french-manga.net' },
+  { newsId: '1498583', id: 'fm-1498583', title: 'Demon Slayer : Kimetsu no Yaiba La Forteresse Infinie', rawTitle: 'Demon Slayer : Kimetsu no Yaiba La Forteresse Infinie', year: 2025, version: 'VF+VOSTFR', eps: 'Film HD', poster: 'https://image.tmdb.org/t/p/w1280/sUsVimPdA1l162FvdBIlmKBlWHx.jpg', url: 'https://w16.french-manga.net/1498583-demon-slayer-kimetsu-no-yaiba-la-forteresse-infinie-saison-1-2025.html', sourceSite: 'w16.french-manga.net' }
 ];
 
 export const FrenchMangaStudio: React.FC<FrenchMangaStudioProps> = ({
@@ -165,24 +161,50 @@ export const FrenchMangaStudio: React.FC<FrenchMangaStudioProps> = ({
   const [inspectLogs, setInspectLogs] = useState<string[]>([]);
   const [isInspectLoading, setIsInspectLoading] = useState<boolean>(false);
 
+  const [catalogFilter, setCatalogFilter] = useState<'all' | 'unimported' | 'duplicates'>('all');
+
+  const normalizeAnimeBase = useCallback((t: string) => {
+    return (t || '')
+      .toLowerCase()
+      .normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+      .replace(/\s*[-–:]?\s*(?:saison|season|partie|part)\s*\d+.*$/i, '')
+      .replace(/\s*[-–:]\s*integrale.*$/i, '')
+      .replace(/\s*\(?(?:vf|vostfr|integrale|intégrale)\)?\s*$/gi, '')
+      .replace(/[^a-z0-9]/g, '')
+      .trim();
+  }, []);
+
   // Set for duplicate checking
   const catalogTitleSet = useMemo(() => {
-    return new Set(
-      currentCatalog.map(c =>
-        c.title.toLowerCase().replace(/[^a-z0-9]/g, '').trim()
-      )
-    );
-  }, [currentCatalog]);
+    const s = new Set<string>();
+    for (const c of currentCatalog) {
+      const n1 = (c.title || '').toLowerCase().replace(/[^a-z0-9]/g, '').trim();
+      const n2 = normalizeAnimeBase(c.title || '');
+      if (n1) s.add(n1);
+      if (n2) s.add(n2);
+    }
+    return s;
+  }, [currentCatalog, normalizeAnimeBase]);
 
   const isItemInCatalog = useCallback((title: string) => {
-    const clean = title.toLowerCase().replace(/[^a-z0-9]/g, '').trim();
-    return catalogTitleSet.has(clean);
-  }, [catalogTitleSet]);
+    const clean = (title || '').toLowerCase().replace(/[^a-z0-9]/g, '').trim();
+    const base = normalizeAnimeBase(title);
+    return catalogTitleSet.has(clean) || (base.length >= 3 && catalogTitleSet.has(base));
+  }, [catalogTitleSet, normalizeAnimeBase]);
 
-  // Hide already-imported items from the search/browse list
-  const visibleItems = useMemo(() => {
+  const unimportedItems = useMemo(() => {
     return items.filter((it) => !it.alreadyImported && !isItemInCatalog(it.title));
   }, [items, isItemInCatalog]);
+
+  const duplicateItems = useMemo(() => {
+    return items.filter((it) => it.alreadyImported || isItemInCatalog(it.title));
+  }, [items, isItemInCatalog]);
+
+  const visibleItems = useMemo(() => {
+    if (catalogFilter === 'unimported') return unimportedItems;
+    if (catalogFilter === 'duplicates') return duplicateItems;
+    return items;
+  }, [items, unimportedItems, duplicateItems, catalogFilter]);
 
   // Fetch category items from French-Manga live engine
   const fetchCategoryItems = useCallback(async (tabId: string, page: number, pagesOverride?: number) => {
@@ -287,7 +309,9 @@ export const FrenchMangaStudio: React.FC<FrenchMangaStudioProps> = ({
         setActiveEpIdx(0);
         setInspectLogs(data.logs || []);
         setInspectModalOpen(true);
-        showToast(`⛩️ "${data.mediaItem.title}" scrapé avec succès (${data.mediaItem.seasons?.[0]?.episodes?.length || 1} épisodes multi-lecteurs) !`, 'success');
+        const totalSeasons = data.mediaItem.seasons?.length || 1;
+        const totalEps = data.mediaItem.seasons?.reduce((acc: number, s: any) => acc + (s.episodes?.length || 0), 0) || 1;
+        showToast(`⛩️ "${data.mediaItem.title}" scrapé avec succès (${totalSeasons} saison(s), ${totalEps} épisodes multi-lecteurs) !`, 'success');
       } else {
         showToast(data.error || 'Impossible d\'extraire cet animé', 'error');
       }
@@ -349,7 +373,9 @@ export const FrenchMangaStudio: React.FC<FrenchMangaStudioProps> = ({
           showToast(`ℹ️ "${data.item.title}" est déjà présent dans le catalogue.`, 'info');
         } else {
           onImportItems([data.item]);
-          showToast(`✅ "${data.item.title}" (${data.item.seasons?.[0]?.episodes?.length || 1} épisodes) importé avec succès !`, 'success');
+          const totalSeasons = data.item.seasons?.length || 1;
+          const totalEps = data.item.seasons?.reduce((acc: number, s: any) => acc + (s.episodes?.length || 0), 0) || 1;
+          showToast(`✅ "${data.item.title}" (${totalSeasons} saison(s), ${totalEps} épisodes VF+VOSTFR) importé avec succès !`, 'success');
         }
       } else {
         showToast(data.error || 'Échec de l\'importation', 'error');
@@ -368,10 +394,10 @@ export const FrenchMangaStudio: React.FC<FrenchMangaStudioProps> = ({
   };
 
   const handleToggleSelectAll = () => {
-    if (selectedIds.size === visibleItems.length && visibleItems.length > 0) {
+    if (selectedIds.size === unimportedItems.length && unimportedItems.length > 0) {
       setSelectedIds(new Set());
     } else {
-      setSelectedIds(new Set(visibleItems.map(i => i.id)));
+      setSelectedIds(new Set(unimportedItems.map(i => i.id)));
     }
   };
 
@@ -682,15 +708,15 @@ export const FrenchMangaStudio: React.FC<FrenchMangaStudioProps> = ({
             onClick={handleToggleSelectAll}
             className="flex items-center gap-2 px-3.5 py-2 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-zinc-200 text-xs font-semibold border border-zinc-700 transition-all cursor-pointer"
           >
-            {selectedIds.size === visibleItems.length && visibleItems.length > 0 ? (
+            {selectedIds.size === unimportedItems.length && unimportedItems.length > 0 ? (
               <CheckSquare className="w-4 h-4 text-orange-400" />
             ) : (
               <Square className="w-4 h-4 text-zinc-400" />
             )}
             <span>
-              {selectedIds.size === visibleItems.length && visibleItems.length > 0
+              {selectedIds.size === unimportedItems.length && unimportedItems.length > 0
                 ? 'Tout Désélectionner'
-                : `Tout Sélectionner (${visibleItems.length})`}
+                : `Sélectionner nouveaux (${unimportedItems.length})`}
             </span>
           </button>
 
@@ -720,6 +746,42 @@ export const FrenchMangaStudio: React.FC<FrenchMangaStudioProps> = ({
         <div className="py-12 flex flex-col items-center justify-center gap-3 text-zinc-400">
           <RefreshCw className="w-8 h-8 text-orange-500 animate-spin" />
           <p className="text-xs font-semibold">Synchronisation des animés depuis https://w16.french-manga.net...</p>
+        </div>
+      )}
+
+      {/* Filter Pills: Tous | À importer | Déjà au catalogue */}
+      {!isLoading && !isSearching && items.length > 0 && (
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            onClick={() => setCatalogFilter('all')}
+            className={`px-3 py-1.5 rounded-xl text-xs font-bold border transition-all cursor-pointer ${
+              catalogFilter === 'all'
+                ? 'bg-orange-500/20 text-orange-300 border-orange-500/40'
+                : 'bg-zinc-900 text-zinc-400 border-zinc-800 hover:text-white'
+            }`}
+          >
+            Tous ({items.length})
+          </button>
+          <button
+            onClick={() => setCatalogFilter('unimported')}
+            className={`px-3 py-1.5 rounded-xl text-xs font-bold border transition-all cursor-pointer ${
+              catalogFilter === 'unimported'
+                ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40'
+                : 'bg-zinc-900 text-zinc-400 border-zinc-800 hover:text-white'
+            }`}
+          >
+            À importer ({unimportedItems.length})
+          </button>
+          <button
+            onClick={() => setCatalogFilter('duplicates')}
+            className={`px-3 py-1.5 rounded-xl text-xs font-bold border transition-all cursor-pointer ${
+              catalogFilter === 'duplicates'
+                ? 'bg-sky-500/20 text-sky-300 border-sky-500/40'
+                : 'bg-zinc-900 text-zinc-400 border-zinc-800 hover:text-white'
+            }`}
+          >
+            Déjà au catalogue ({duplicateItems.length})
+          </button>
         </div>
       )}
 
@@ -762,11 +824,15 @@ export const FrenchMangaStudio: React.FC<FrenchMangaStudioProps> = ({
                           {item.version || 'VF + VOSTFR'}
                         </span>
 
-                        {item.eps && (
+                        {inCatalog ? (
+                          <span className="px-2 py-0.5 rounded-lg text-[10px] font-black bg-emerald-600/90 text-white border border-emerald-400/40">
+                            Déjà au catalogue
+                          </span>
+                        ) : item.eps ? (
                           <span className="px-2 py-0.5 rounded-lg text-[10px] font-bold bg-black/80 backdrop-blur-md text-white border border-white/20">
                             {item.eps}
                           </span>
-                        )}
+                        ) : null}
                       </div>
 
                       {/* Selection Checkbox */}

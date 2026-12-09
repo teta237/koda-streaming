@@ -37,7 +37,8 @@ import {
   Activity,
   Filter,
   SlidersHorizontal,
-  Code
+  Code,
+  Users
 } from 'lucide-react';
 import { MediaItem, ServerSource, AudioLanguage, VideoQuality, AdSettings, Episode, Season } from '../types/streaming';
 import { safeJsonStringify } from '../utils/safeJson';
@@ -48,6 +49,7 @@ import { LiveMobileUsersDashboard } from './LiveMobileUsersDashboard';
 import { AdManagerStudio } from './AdManagerStudio';
 import { MobileControlStudio } from './MobileControlStudio';
 import { PushAndInAppStudio } from './PushAndInAppStudio';
+import { UsersAndModerationStudio } from './UsersAndModerationStudio';
 import { MobilePlayerIntegrationStudio } from './MobilePlayerIntegrationStudio';
 import { DramasShortsStudio } from './DramasShortsStudio';
 
@@ -73,7 +75,7 @@ export const BackOffice: React.FC<BackOfficeProps> = ({
   const [importerSubTab, setImporterSubTab] = useState<'french-manga' | 'french-stream' | 'export'>('french-manga');
 
   // Sub-tabs for Mobile & Settings Hub: 'mobile-control' | 'push' | 'ads' | 'player' | 'system'
-  const [settingsSubTab, setSettingsSubTab] = useState<'mobile-control' | 'push' | 'ads' | 'player' | 'system'>('mobile-control');
+  const [settingsSubTab, setSettingsSubTab] = useState<'mobile-control' | 'push' | 'ads' | 'player' | 'users' | 'system'>('mobile-control');
 
   // Catalog Management Filters
   const [searchQuery, setSearchQuery] = useState('');
@@ -1222,10 +1224,15 @@ export const BackOffice: React.FC<BackOfficeProps> = ({
               {importerSubTab === 'export' && (
                 <MassExportStudio
                   catalog={catalog}
-                  onImportCompleted={() => {}}
+                  onImportCompleted={(imported) => setCatalog((prev) => {
+                    const map = new Map(prev.map((m) => [m.id, m]));
+                    imported.forEach((m) => map.set(m.id, m));
+                    return Array.from(map.values());
+                  })}
                   onTestPlayer={onTestPlayer}
                   onSwitchToFrontOffice={onSwitchToFrontOffice}
                   showToast={showToast}
+                  initialMode="export"
                 />
               )}
             </div>
@@ -1295,6 +1302,18 @@ export const BackOffice: React.FC<BackOfficeProps> = ({
                   <Zap className="w-4 h-4" />
                   <span>4. Lecteur Mobile Universel</span>
                 </button>
+
+                <button
+                  onClick={() => setSettingsSubTab('users')}
+                  className={`px-4 py-2.5 rounded-xl font-bold text-xs flex items-center gap-2 transition-all cursor-pointer ${
+                    settingsSubTab === 'users'
+                      ? 'bg-gradient-to-r from-emerald-600 to-teal-600 text-white shadow-lg'
+                      : 'text-zinc-400 hover:text-white hover:bg-zinc-900'
+                  }`}
+                >
+                  <Users className="w-4 h-4" />
+                  <span>5. Comptes, VIP & Modération</span>
+                </button>
               </div>
 
               {/* Render Selected Sub-Module */}
@@ -1338,6 +1357,10 @@ export const BackOffice: React.FC<BackOfficeProps> = ({
                   catalog={catalog}
                   showToast={showToast}
                 />
+              )}
+
+              {settingsSubTab === 'users' && (
+                <UsersAndModerationStudio showToast={showToast} />
               )}
             </div>
           )}

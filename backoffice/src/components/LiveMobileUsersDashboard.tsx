@@ -297,7 +297,7 @@ export const LiveMobileUsersDashboard: React.FC<LiveMobileUsersDashboardProps> =
           <button
             onClick={() => {
               setTargetSessionForNotify(null);
-              setNotifyTitle('Annonce Officielle CinéStream');
+              setNotifyTitle('Annonce Officielle Koda');
               setIsNotifyModalOpen(true);
             }}
             className="flex items-center gap-2 px-3.5 py-2 rounded-xl bg-gradient-to-r from-indigo-600 to-purple-600 hover:from-indigo-500 hover:to-purple-500 text-white font-semibold text-xs transition-all shadow-lg shadow-indigo-600/20 cursor-pointer"
