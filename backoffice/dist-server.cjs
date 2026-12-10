@@ -63316,7 +63316,7 @@ async function resolveStreamFromEmbed(embedUrl) {
     } catch {
     }
   }
-  if (host.includes("fsvid") || host.includes("luluvid") || host.includes("sendvid")) {
+  if (host.includes("fsvid") || host.includes("luluvid") || host.includes("lplaygo") || host.includes("lulustream") || host.includes("sendvid")) {
     try {
       const html = await new Promise((resolve, reject) => {
         import_https.default.get(embedUrl, {
@@ -63337,7 +63337,7 @@ async function resolveStreamFromEmbed(embedUrl) {
         const sBody = sMatch[1].trim();
         if (sBody.startsWith("eval(")) {
           const unpacked = unpackPackedJs(sBody);
-          const m3u8Match = unpacked.match(/sources:\s*\[\{\s*src:\s*["'](https?:\/\/[^"']+\.m3u8[^"']*)["']/i) || unpacked.match(/["'](https?:\/\/[^\s"'<>]+\/hls2\/[^\s"'<>]+master\.m3u8[^\s"'<>]*)["']/i);
+          const m3u8Match = unpacked.match(/sources:\s*\[\{\s*(?:src|file):\s*["'](https?:\/\/[^"']+\.m3u8[^"']*)["']/i) || unpacked.match(/["'](https?:\/\/[^\s"'<>]+\/hls2\/[^\s"'<>]+master\.m3u8[^\s"'<>]*)["']/i);
           if (m3u8Match) {
             const stream = m3u8Match[1];
             const result = {

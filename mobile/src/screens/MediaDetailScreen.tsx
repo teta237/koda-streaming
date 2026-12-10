@@ -416,7 +416,7 @@ export const MediaDetailScreen: React.FC<MediaDetailScreenProps> = ({
     const scoreCandidate = (u: string) => {
       const l = u.toLowerCase();
       if (l.includes('.m3u8') || l.includes('.mp4')) return 0;
-      if (l.includes('fsvid.')) return 1;
+      if (l.includes('fsvid.') || l.includes('lplaygo.') || l.includes('lulustream.')) return 1;
       if (l.includes('vidzy.')) return 2;
       if (l.includes('fsprotect.')) return 4;
       return 3;
