@@ -7511,8 +7511,10 @@ async function scrapeDailymotionDramas(query: string, page: number = 1, language
   const results = await Promise.allSettled(
     queries.map(async (q) => {
       const apiUrl = `https://api.dailymotion.com/videos?search=${encodeURIComponent(q)}&fields=id,title,thumbnail_720_url,thumbnail_480_url,duration,language,description,owner.screenname&limit=20&page=${Math.max(1, page)}&longer_than=2`;
-      const resp = await axios.get(apiUrl, { timeout: 10000, headers: { 'Accept': 'application/json' } });
-      return resp.data?.list || [];
+      const resp = await fetch(apiUrl, { signal: AbortSignal.timeout(10000), headers: { 'Accept': 'application/json' } });
+      if (!resp.ok) return [];
+      const data: any = await resp.json();
+      return data?.list || [];
     })
   );
 
@@ -7582,14 +7584,14 @@ async function scrapeYouTubeDramas(query: string, languageFilter: string = 'all'
   const results = await Promise.allSettled(
     searchTerms.map(async (q) => {
       const url = `https://www.youtube.com/results?search_query=${encodeURIComponent(q)}`;
-      const resp = await axios.get(url, {
-        timeout: 12000,
+      const resp = await fetch(url, {
+        signal: AbortSignal.timeout(12000),
         headers: {
           'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
           'Accept-Language': 'fr-FR,fr;q=0.9,en;q=0.8'
         }
       });
-      const html = String(resp.data || '');
+      const html = await resp.text();
       const m = html.match(/var ytInitialData\s*=\s*(\{[\s\S]*?\});\s*<\/script>/);
       if (!m) return { videos: [], playlists: [] };
       const parsed = JSON.parse(m[1]);
@@ -7646,18 +7648,18 @@ async function scrapeDailymotionByUrl(input: string): Promise<any | null> {
   if (plMatch) {
     const plId = plMatch[1];
     const [plMeta, plVids] = await Promise.all([
-      axios.get(`https://api.dailymotion.com/playlist/${plId}?fields=id,name,description,thumbnail_720_url`, { timeout: 10000 }).catch(() => ({ data: {} as any })),
-      axios.get(`https://api.dailymotion.com/playlist/${plId}/videos?fields=id,title,thumbnail_720_url,duration,description,language&limit=100`, { timeout: 10000 })
+      fetch(`https://api.dailymotion.com/playlist/${plId}?fields=id,name,description,thumbnail_720_url`, { signal: AbortSignal.timeout(10000) }).then(r => r.json()).catch(() => ({} as any)),
+      fetch(`https://api.dailymotion.com/playlist/${plId}/videos?fields=id,title,thumbnail_720_url,duration,description,language&limit=100`, { signal: AbortSignal.timeout(10000) }).then(r => r.json())
     ]);
-    const list = plVids.data?.list || [];
+    const list = plVids?.list || [];
     if (list.length === 0) return null;
-    const rawTitle = decodeHtmlEntities(plMeta.data?.name || list[0].title || `Playlist Dailymotion ${plId}`);
+    const rawTitle = decodeHtmlEntities(plMeta?.name || list[0].title || `Playlist Dailymotion ${plId}`);
     const tier = classifyVideoAudioTier(rawTitle, list[0]?.language);
     const episodesList = list.map((v: any, idx: number) => ({
       episodeNumber: idx + 1,
       title: decodeHtmlEntities(v.title || `Épisode ${idx + 1}`),
       duration: `${Math.max(1, Math.round((Number(v.duration) || 300) / 60))} min`,
-      thumbnail: v.thumbnail_720_url || plMeta.data?.thumbnail_720_url || '',
+      thumbnail: v.thumbnail_720_url || plMeta?.thumbnail_720_url || '',
       watchUrl: `https://www.dailymotion.com/video/${v.id}`,
     }));
     return {
@@ -7665,7 +7667,7 @@ async function scrapeDailymotionByUrl(input: string): Promise<any | null> {
       originalId: plId,
       title: `${rawTitle} (Dailymotion)`,
       originalTitle: rawTitle,
-      poster: plMeta.data?.thumbnail_720_url || list[0]?.thumbnail_720_url || 'https://images.unsplash.com/photo-1546776310-eef45dd6d63c?w=800',
+      poster: plMeta?.thumbnail_720_url || list[0]?.thumbnail_720_url || 'https://images.unsplash.com/photo-1546776310-eef45dd6d63c?w=800',
       episodesCount: episodesList.length,
       episodesList,
       quality: '1080p FHD',
@@ -7677,7 +7679,7 @@ async function scrapeDailymotionByUrl(input: string): Promise<any | null> {
       badge: tier.badge,
       source: 'dailymotion',
       sourceName: 'Dailymotion',
-      synopsis: decodeHtmlEntities(String(plMeta.data?.description || '').replace(/<[^>]+>/g, ' ').trim()) || `${rawTitle} — ${episodesList.length} épisodes sur Dailymotion.`,
+      synopsis: decodeHtmlEntities(String(plMeta?.description || '').replace(/<[^>]+>/g, ' ').trim()) || `${rawTitle} — ${episodesList.length} épisodes sur Dailymotion.`,
       seriesUrl: `https://www.dailymotion.com/playlist/${plId}`,
       watchBaseUrl: episodesList[0].watchUrl,
     };
@@ -7686,8 +7688,8 @@ async function scrapeDailymotionByUrl(input: string): Promise<any | null> {
   const vidMatch = input.match(/(?:dailymotion\.com\/(?:video|embed\/video)\/|dai\.ly\/)([a-zA-Z0-9]+)/i);
   const dmId = vidMatch?.[1] || (/^x[a-zA-Z0-9]{5,10}$/i.test(input.trim()) ? input.trim() : null);
   if (!dmId) return null;
-  const resp = await axios.get(`https://api.dailymotion.com/video/${dmId}?fields=id,title,thumbnail_720_url,thumbnail_480_url,duration,language,description`, { timeout: 10000 });
-  const v = resp.data;
+  const resp = await fetch(`https://api.dailymotion.com/video/${dmId}?fields=id,title,thumbnail_720_url,thumbnail_480_url,duration,language,description`, { signal: AbortSignal.timeout(10000) });
+  const v: any = await resp.json();
   if (!v?.id) return null;
   const rawTitle = decodeHtmlEntities(String(v.title || '').trim());
   const tier = classifyVideoAudioTier(rawTitle, v.language);
@@ -7717,11 +7719,11 @@ async function scrapeYouTubeByUrl(input: string): Promise<any | null> {
   const plMatch = input.match(/[?&]list=([a-zA-Z0-9_-]+)/i);
   if (plMatch && input.includes('playlist')) {
     const listId = plMatch[1];
-    const resp = await axios.get(`https://www.youtube.com/playlist?list=${listId}`, {
-      timeout: 12000,
+    const resp = await fetch(`https://www.youtube.com/playlist?list=${listId}`, {
+      signal: AbortSignal.timeout(12000),
       headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36', 'Accept-Language': 'fr-FR,fr;q=0.9' }
     });
-    const html = String(resp.data || '');
+    const html = await resp.text();
     const m = html.match(/var ytInitialData\s*=\s*(\{[\s\S]*?\});\s*<\/script>/);
     if (m) {
       const parsed = JSON.parse(m[1]);
@@ -7771,8 +7773,9 @@ async function scrapeYouTubeByUrl(input: string): Promise<any | null> {
   const vidMatch = input.match(/(?:youtube\.com\/(?:watch\?.*?v=|shorts\/|embed\/)|youtu\.be\/)([a-zA-Z0-9_-]{11})/i);
   const ytId = vidMatch?.[1];
   if (!ytId) return null;
-  const oembedResp = await axios.get(`https://www.youtube.com/oembed?url=https://www.youtube.com/watch?v=${ytId}&format=json`, { timeout: 10000 });
-  const rawTitle = decodeHtmlEntities(String(oembedResp.data?.title || `YouTube ${ytId}`).trim());
+  const oembedResp = await fetch(`https://www.youtube.com/oembed?url=https://www.youtube.com/watch?v=${ytId}&format=json`, { signal: AbortSignal.timeout(10000) });
+  const oembedData: any = await oembedResp.json();
+  const rawTitle = decodeHtmlEntities(String(oembedData?.title || `YouTube ${ytId}`).trim());
   const tier = classifyVideoAudioTier(rawTitle);
   return {
     id: `yt-${ytId}`,
@@ -7790,7 +7793,7 @@ async function scrapeYouTubeByUrl(input: string): Promise<any | null> {
     badge: tier.badge,
     source: 'youtube',
     sourceName: 'YouTube',
-    synopsis: `${rawTitle} — Chaîne : ${oembedResp.data?.author_name || 'YouTube'}.`,
+    synopsis: `${rawTitle} — Chaîne : ${oembedData?.author_name || 'YouTube'}.`,
     seriesUrl: `https://www.youtube.com/watch?v=${ytId}`,
     watchBaseUrl: `https://www.youtube.com/watch?v=${ytId}`,
   };
@@ -10305,14 +10308,15 @@ async function resolveStreamFromEmbed(embedUrl: string): Promise<{ streamUrl: st
       const dmMatch = embedUrl.match(/(?:dailymotion\.com\/(?:video|embed\/video)\/|dai\.ly\/)([a-zA-Z0-9]+)/i);
       const dmId = dmMatch?.[1];
       if (dmId) {
-        const metaResp = await axios.get(`https://www.dailymotion.com/player/metadata/video/${dmId}?embedder=https%3A%2F%2Fwww.dailymotion.com%2F`, {
-          timeout: 10000,
+        const metaResp = await fetch(`https://www.dailymotion.com/player/metadata/video/${dmId}?embedder=https%3A%2F%2Fwww.dailymotion.com%2F`, {
+          signal: AbortSignal.timeout(10000),
           headers: {
             'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
             'Referer': 'https://www.dailymotion.com/'
           }
         });
-        const m3u8Url = metaResp.data?.qualities?.auto?.[0]?.url;
+        const metaData: any = await metaResp.json();
+        const m3u8Url = metaData?.qualities?.auto?.[0]?.url;
         if (m3u8Url && typeof m3u8Url === 'string') {
           const dmRes = { streamUrl: m3u8Url, proxyUrl: m3u8Url, type: 'hls' as const, host: 'dailymotion' };
           streamResolutionCache.set(embedUrl, { ...dmRes, expiresAt: now + 3600000 * 2 });
