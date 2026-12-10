@@ -1,0 +1,2 @@
+/api/*  http://92.4.142.34:3000/api/:splat  200!
+/*      /index.html                         200

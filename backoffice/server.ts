@@ -9267,7 +9267,9 @@ function writePushTokens(tokens: string[]) {
 }
 
 // 1a-bis. OTA LIVE WEB BUNDLE UPDATES (Sans recompiler l'APK)
-const MOBILE_DIST_DIR = path.resolve('../mobile/dist');
+const MOBILE_DIST_DIR = fs.existsSync(path.resolve('ota-dist'))
+  ? path.resolve('ota-dist')
+  : path.resolve('../mobile/dist');
 const OTA_MANIFEST_PATH = path.resolve('data/ota_manifest.json');
 
 app.use('/ota-files', express.static(MOBILE_DIST_DIR));
@@ -9322,9 +9324,9 @@ app.post('/api/mobile/ota/publish', async (req, res) => {
     const { version, notes = 'Nouvelles fonctionnalités et améliorations Koda', skipBuild = false } = req.body || {};
     const targetVersion = String(version || '').trim() || `1.0.${Date.now().toString().slice(-4)}`;
 
-    if (!skipBuild) {
+    const mobileDir = path.resolve('../mobile');
+    if (!skipBuild && fs.existsSync(path.join(mobileDir, 'package.json'))) {
       const { exec } = await import('child_process');
-      const mobileDir = path.resolve('../mobile');
       await new Promise<void>((resolve, reject) => {
         exec('npm run build', { cwd: mobileDir }, (err, _stdout, stderr) => {
           if (err) return reject(new Error(stderr || err.message));
