@@ -54391,7 +54391,39 @@ function normalizeMediaGenres(rawGenres, title = "", synopsis = "") {
   }
   return Array.from(result);
 }
-function sanitizeMediaForMobile(item, index = 0) {
+var MONITORED_STREAM_HOSTS = ["vidzy.org", "vidhsareup.io"];
+var STREAM_HOST_HEALTH = {
+  "vidzy.org": { healthy: false, status: 522, lastChecked: 0 },
+  "vidhsareup.io": { healthy: false, status: 0, lastChecked: 0 }
+};
+function isServerUrlDown(url) {
+  const low = String(url || "").toLowerCase();
+  if (!low || !low.startsWith("http")) return false;
+  if (low.includes("fsprotect.link")) return true;
+  for (const [host, info] of Object.entries(STREAM_HOST_HEALTH)) {
+    if (!info.healthy && low.includes(host)) return true;
+  }
+  return false;
+}
+function prioritizeWorkingServers(servers = [], filterDown = false) {
+  if (!Array.isArray(servers) || servers.length === 0) return [];
+  const list = filterDown ? servers.filter((s) => !isServerUrlDown(s?.directUrl || s?.embedUrl || "")) : servers;
+  const effectiveList = list.length > 0 ? list : filterDown ? [] : servers;
+  const score = (s) => {
+    const u = String(s?.directUrl || s?.embedUrl || "").toLowerCase();
+    const h = String(s?.host || "").toLowerCase();
+    if (u.includes(".m3u8") || u.includes(".mp4")) return 1e3;
+    if (h.includes("dramawave") || h.includes("dramapops") || h.includes("flextv") || h.includes("dailymotion") || h.includes("youtube")) return 950;
+    if (h.includes("fsvid") || u.includes("fsvid.") || h.includes("lplaygo") || u.includes("lplaygo.") || h.includes("lulustream") || u.includes("lulustream.") || h.includes("luluvid") || u.includes("luluvid.") || h.includes("sendvid") || u.includes("sendvid.")) return 900;
+    if (h.includes("vidzy") || u.includes("vidzy.")) return STREAM_HOST_HEALTH["vidzy.org"]?.healthy ? 850 : 10;
+    if (h.includes("sibnet") || u.includes("sibnet.") || h.includes("voe") || u.includes("voe.") || h.includes("uqload") || u.includes("uqload.") || h.includes("vidara") || u.includes("vidara.")) return 700;
+    if (u.includes("fsprotect.link")) return 5;
+    if (u.startsWith("http")) return 500;
+    return 0;
+  };
+  return [...effectiveList].sort((a, b) => score(b) - score(a));
+}
+function sanitizeMediaForMobile(item, index = 0, filterDownServers = false) {
   const isPub = item.isPublished !== false;
   const genres = normalizeMediaGenres(item.genres, item.title, item.synopsis);
   const isShortDrama = item.category === "drama-short" || Boolean(item.isShortDrama) || item.type === "short-drama" || String(item.id || "").startsWith("dramawave-") || String(item.id || "").startsWith("dramapops-") || String(item.id || "").startsWith("flextv-");
@@ -54408,6 +54440,22 @@ function sanitizeMediaForMobile(item, index = 0) {
   const releaseYear = typeof item.year === "number" ? item.year : 2024;
   const totalSeasons = Array.isArray(item.seasons) ? item.seasons.length : isSeries ? 1 : 0;
   const totalEpisodes = Array.isArray(item.seasons) ? item.seasons.reduce((acc, s) => acc + (s.episodes?.length || 0), 0) : Array.isArray(item.servers) ? item.servers.length : 1;
+  const rawServers = Array.isArray(item.servers) ? item.servers : [];
+  const effectiveServers = isShortDrama ? rawServers : prioritizeWorkingServers(rawServers, filterDownServers);
+  const rawSeasons = Array.isArray(item.seasons) ? item.seasons : [];
+  const effectiveSeasons = isShortDrama ? rawSeasons : rawSeasons.map((s) => ({
+    ...s,
+    episodes: Array.isArray(s?.episodes) ? s.episodes.map((ep) => {
+      const epSrvs = prioritizeWorkingServers(ep?.servers || [], filterDownServers);
+      const epDirect = epSrvs[0]?.directUrl || epSrvs[0]?.embedUrl || (filterDownServers && isServerUrlDown(ep?.directVideoUrl || "") ? void 0 : ep?.directVideoUrl);
+      return {
+        ...ep,
+        directVideoUrl: epDirect,
+        servers: epSrvs
+      };
+    }) : s?.episodes
+  }));
+  const firstHealthyDirect = effectiveServers[0]?.directUrl || effectiveServers[0]?.embedUrl || effectiveSeasons[0]?.episodes?.[0]?.directVideoUrl || (filterDownServers && isServerUrlDown(item.directVideoUrl || "") ? void 0 : item.directVideoUrl);
   return {
     id: String(item.id || `item-${index}`),
     title: String(item.title || "Titre inconnu"),
@@ -54417,7 +54465,7 @@ function sanitizeMediaForMobile(item, index = 0) {
     type,
     category,
     isShortDrama,
-    directVideoUrl: item.directVideoUrl,
+    directVideoUrl: isShortDrama ? item.directVideoUrl : firstHealthyDirect || item.directVideoUrl,
     audioTier: item.audioTier,
     badge: item.badge,
     language: item.language,
@@ -54458,8 +54506,8 @@ function sanitizeMediaForMobile(item, index = 0) {
     updatedAt: item.updatedAt || (/* @__PURE__ */ new Date()).toISOString(),
     seasonsCount: totalSeasons,
     episodesCount: totalEpisodes,
-    servers: Array.isArray(item.servers) ? item.servers : [],
-    seasons: Array.isArray(item.seasons) ? item.seasons : [],
+    servers: effectiveServers,
+    seasons: effectiveSeasons,
     playerUrl: `/player/${String(item.id || `item-${index}`)}`,
     mobilePlayerUrl: `/player/${String(item.id || `item-${index}`)}?mobile=true`,
     vastTagUrl: "/api/ads/vast.xml",
@@ -54661,11 +54709,6 @@ data: ${JSON.stringify({
     mobileSseClients.delete(res);
   });
 });
-var MONITORED_STREAM_HOSTS = ["vidzy.org", "vidhsareup.io"];
-var STREAM_HOST_HEALTH = {
-  "vidzy.org": { healthy: false, status: 522, lastChecked: 0 },
-  "vidhsareup.io": { healthy: false, status: 0, lastChecked: 0 }
-};
 async function refreshStreamHostHealth() {
   let changed = false;
   await Promise.all(
@@ -54742,7 +54785,7 @@ app.get(["/api/mobile/catalog", "/api/mobile/sync"], (req, res) => {
     const wantsGzip = String(req.headers["accept-encoding"] || "").includes("gzip");
     if (!hasQueryFilters && isLite) {
       if (!_mobileCatalogLiteResponseCache) {
-        const catalog2 = readCatalogDb().map((item, index) => sanitizeMediaForMobile(item, index));
+        const catalog2 = readCatalogDb().map((item, index) => sanitizeMediaForMobile(item, index, true));
         const published2 = catalog2.filter((m) => m.isPublished !== false && hasHealthyPlayableServer(m)).map(({ seasons, servers, ...rest }) => ({
           ...rest,
           seasonsCount: Array.isArray(seasons) ? seasons.length : 0,
@@ -54776,7 +54819,7 @@ app.get(["/api/mobile/catalog", "/api/mobile/sync"], (req, res) => {
     }
     if (!hasQueryFilters) {
       if (!_mobileCatalogResponseCache) {
-        const catalog2 = readCatalogDb().map((item, index) => sanitizeMediaForMobile(item, index));
+        const catalog2 = readCatalogDb().map((item, index) => sanitizeMediaForMobile(item, index, true));
         const published2 = catalog2.filter((m) => m.isPublished !== false && hasHealthyPlayableServer(m));
         const payload = JSON.stringify({
           success: true,
@@ -54803,7 +54846,7 @@ app.get(["/api/mobile/catalog", "/api/mobile/sync"], (req, res) => {
       }
       return res.send(_mobileCatalogResponseCache.raw);
     }
-    const catalog = readCatalogDb().map((item, index) => sanitizeMediaForMobile(item, index));
+    const catalog = readCatalogDb().map((item, index) => sanitizeMediaForMobile(item, index, true));
     const published = catalog.filter((m) => m.isPublished !== false && hasHealthyPlayableServer(m));
     let filtered = published;
     if (req.query.category) {
@@ -55012,7 +55055,8 @@ app.get(["/api/catalog/:id", "/api/videos/:id", "/api/media/:id"], (req, res) =>
     if (!item) {
       return res.status(404).json({ success: false, error: "M\xE9dia non trouv\xE9" });
     }
-    return res.json({ success: true, item: sanitizeMediaForMobile(item) });
+    const filterDown = req.query.admin !== "1";
+    return res.json({ success: true, item: sanitizeMediaForMobile(item, 0, filterDown) });
   } catch (err) {
     return res.status(500).json({ success: false, error: err.message });
   }
@@ -55054,21 +55098,6 @@ app.post("/api/catalog", (req, res) => {
     return res.status(500).json({ success: false, error: err.message });
   }
 });
-function prioritizeWorkingServers(servers = []) {
-  if (!Array.isArray(servers) || servers.length === 0) return [];
-  const score = (s) => {
-    const u = String(s?.directUrl || s?.embedUrl || "").toLowerCase();
-    const h = String(s?.host || "").toLowerCase();
-    if (u.includes(".m3u8") || u.includes(".mp4")) return 100;
-    if (h.includes("vidzy") || u.includes("vidzy")) return 90;
-    if (h.includes("fsvid") || u.includes("fsvid") || h.includes("luluvid") || u.includes("luluvid")) return 85;
-    if (h.includes("sibnet") || u.includes("sibnet") || h.includes("voe") || u.includes("voe")) return 80;
-    if (h.includes("dramawave") || h.includes("dramapops") || h.includes("flextv")) return 95;
-    if (u.startsWith("http")) return 50;
-    return 0;
-  };
-  return [...servers].sort((a, b) => score(b) - score(a));
-}
 app.post("/api/catalog/upsert", (req, res) => {
   try {
     const { items, item } = req.body;
@@ -56498,13 +56527,15 @@ function getServerScore(s) {
   const isVF = lang.includes("VF") && !lang.includes("VOSTFR");
   const isVOSTFR = lang.includes("VOSTFR");
   let score = 100;
-  if (host.includes("vidzy")) score = 1e3;
-  else if (host.includes("direct") || s.embedUrl && (s.embedUrl.includes(".mp4") || s.embedUrl.includes(".m3u8"))) score = 800;
-  else if (host.includes("voe")) score = 500;
-  else if (host.includes("fsvid") || host.includes("premium")) score = 400;
+  const u = String(s?.directUrl || s?.embedUrl || "").toLowerCase();
+  if (host.includes("direct") || u.includes(".mp4") || u.includes(".m3u8")) score = 1e3;
+  else if (host.includes("fsvid") || u.includes("fsvid.") || host.includes("lplaygo") || u.includes("lplaygo.") || host.includes("lulustream") || u.includes("lulustream.") || host.includes("luluvid") || u.includes("luluvid.") || host.includes("sendvid") || u.includes("sendvid.") || host.includes("premium")) score = 950;
+  else if (host.includes("vidzy") || u.includes("vidzy.")) score = STREAM_HOST_HEALTH["vidzy.org"]?.healthy ? 850 : 10;
+  else if (host.includes("voe") || u.includes("voe.")) score = 600;
+  else if (host.includes("uqload") || u.includes("uqload.") || host.includes("vidara") || u.includes("vidara.")) score = 500;
   else if (host.includes("filmoon") || host.includes("upstream") || host.includes("supervideo")) score = 300;
   else if (host.includes("dood")) score = 150;
-  else if (host.includes("uqload")) score = 100;
+  else if (u.includes("fsprotect.link")) score = 5;
   else if (host.includes("netu") || host.includes("mxdrop")) score = 50;
   if (isVF) score += 100;
   else if (isVOSTFR) score += 50;
@@ -56512,7 +56543,9 @@ function getServerScore(s) {
 }
 function sortServersWithVidzyFirst(servers) {
   if (!Array.isArray(servers)) return [];
-  return [...servers].sort((a, b) => getServerScore(b) - getServerScore(a));
+  const healthy = servers.filter((s) => !isServerUrlDown(s?.directUrl || s?.embedUrl || ""));
+  const target = healthy.length > 0 ? healthy : servers;
+  return [...target].sort((a, b) => getServerScore(b) - getServerScore(a));
 }
 function fetchDramaUrl(url, headers = {}) {
   return new Promise((resolve) => {
