@@ -7812,7 +7812,8 @@ app.post('/api/dramas/scrape-catalog', async (req, res) => {
       ignoreImported = true
     } = req.body || {};
 
-    const maxItems = Math.min(Math.max(parseInt(limit, 10) || 20, 5), 100);
+    const maxItems = Math.min(Math.max(parseInt(limit, 10) || 20, 5), 50);
+    const pageNum = Math.max(1, parseInt(page, 10) || 1);
     const frCookie = { 'Cookie': 'app_lang=fr' };
     const rawQuery = (query || '').trim();
 
@@ -7871,9 +7872,10 @@ app.post('/api/dramas/scrape-catalog', async (req, res) => {
     // 2. LIVE Scraping for FlexTV if source === 'flextv' or 'all' (only when not searching by ID/URL)
     if (!extractedId && (effectiveSource === 'all' || effectiveSource === 'flextv')) {
       try {
-        const flexPages = Array.from({ length: 5 }, (_, idx) => page + idx);
+        const numFlexPages = effectiveSource === 'flextv' && pageNum > 1 ? 8 : 5;
+        const flexPages = Array.from({ length: numFlexPages }, (_, idx) => idx + 1);
         const flexUrls = [
-          ...(page === 1 ? ['https://flextv.dramafren.org/'] : []),
+          'https://flextv.dramafren.org/',
           ...flexPages.map((p) => `https://flextv.dramafren.org/index.php?page=home&p=${p}`),
         ];
         const results = await Promise.allSettled(
@@ -7897,7 +7899,8 @@ app.post('/api/dramas/scrape-catalog', async (req, res) => {
           const parsed = parseDramaPopsDramas(data);
           if (parsed.length > 0) scrapedDramas.push(...parsed);
         } else {
-          const dpPages = Array.from({ length: 5 }, (_, idx) => page + idx);
+          const numDpPages = effectiveSource === 'dramapops' && pageNum > 1 ? 8 : 5;
+          const dpPages = Array.from({ length: numDpPages }, (_, idx) => idx + 1);
           const results = await Promise.allSettled(
             dpPages.map((p) =>
               fetchDramaUrl(`https://dramapops.dramafren.org/index.php?page=home&p_hist=${p}&lang=fr`)
@@ -7927,7 +7930,10 @@ app.post('/api/dramas/scrape-catalog', async (req, res) => {
     } else if (!extractedId || effectiveSource === 'dailymotion' || effectiveSource === 'youtube') {
       const liveTasks: Promise<any[]>[] = [];
       if (effectiveSource === 'all' || effectiveSource === 'dailymotion') {
-        liveTasks.push(scrapeDailymotionDramas(isUrl ? '' : rawQuery, page, language).catch(() => []));
+        const dmPagesToFetch = effectiveSource === 'dailymotion' ? Math.min(pageNum + 1, 4) : 1;
+        for (let dp = 1; dp <= dmPagesToFetch; dp++) {
+          liveTasks.push(scrapeDailymotionDramas(isUrl ? '' : rawQuery, dp, language).catch(() => []));
+        }
       }
       if (effectiveSource === 'all' || effectiveSource === 'youtube') {
         liveTasks.push(scrapeYouTubeDramas(isUrl ? '' : rawQuery, language).catch(() => []));
@@ -8078,8 +8084,12 @@ app.post('/api/dramas/scrape-catalog', async (req, res) => {
     }
     const alreadyImportedHiddenCount = Math.max(0, totalMatchingBeforeIgnore - uniqueDramas.length);
 
-    // Apply User-Requested Limit (10, 20, 30, 50, etc.)
-    const limitedDramas = uniqueDramas.slice(0, maxItems);
+    // Apply User-Requested Limit & Pagination (max 50 per page, remaining items paginated)
+    const totalFound = uniqueDramas.length;
+    const totalPages = Math.max(1, Math.ceil(totalFound / maxItems));
+    const safePage = Math.min(pageNum, totalPages);
+    const startIndex = (safePage - 1) * maxItems;
+    const limitedDramas = uniqueDramas.slice(startIndex, startIndex + maxItems);
 
     const cloudflareProtectedSources = new Set([
       'reelshort', 'shortmax', 'goodshort', 'moboreels', 'dramabite',
@@ -8093,10 +8103,11 @@ app.post('/api/dramas/scrape-catalog', async (req, res) => {
     return res.json({
       success: true,
       count: limitedDramas.length,
-      totalFound: uniqueDramas.length,
+      totalFound,
+      totalPages,
       alreadyImportedHiddenCount,
       limit: maxItems,
-      page,
+      page: safePage,
       source: effectiveSource,
       detectedPlatform: effectiveSource,
       detectedName: effectiveSource === 'all' ? 'Toutes les plateformes' : (DRAMA_SCRAPING_SOURCES[effectiveSource]?.name || effectiveSource),

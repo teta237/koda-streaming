@@ -98,6 +98,9 @@ export const DramasShortsStudio: React.FC<DramasShortsStudioProps> = ({
   const [isLoading, setIsLoading] = useState<boolean>(false);
   const [isBulkImporting, setIsBulkImporting] = useState<boolean>(false);
   const [scrapedDramas, setScrapedDramas] = useState<ScrapedDrama[]>([]);
+  const [currentPage, setCurrentPage] = useState<number>(1);
+  const [totalFound, setTotalFound] = useState<number>(0);
+  const [totalPages, setTotalPages] = useState<number>(1);
   const [selectedDramaIds, setSelectedDramaIds] = useState<Set<string>>(new Set());
   const [importingId, setImportingId] = useState<string | null>(null);
   const [previewDrama, setPreviewDrama] = useState<MediaItem | null>(null);
@@ -245,10 +248,11 @@ export const DramasShortsStudio: React.FC<DramasShortsStudioProps> = ({
 
   // Initial load: scrape with default parameters
   useEffect(() => {
-    handleScrapeDramas();
+    handleScrapeDramas(1);
   }, [selectedPlatform, selectedCategory, selectedLanguage, selectedLimit, hideAlreadyImported]);
 
-  const handleScrapeDramas = async () => {
+  const handleScrapeDramas = async (targetPage: number = 1) => {
+    const safeTargetPage = typeof targetPage === 'number' && targetPage > 0 ? targetPage : 1;
     setIsLoading(true);
     try {
       const res = await fetch('/api/dramas/scrape-catalog', {
@@ -259,14 +263,17 @@ export const DramasShortsStudio: React.FC<DramasShortsStudioProps> = ({
           category: selectedCategory,
           language: selectedLanguage,
           query: searchQuery,
-          limit: selectedLimit,
+          limit: Math.min(selectedLimit, 50),
           ignoreImported: hideAlreadyImported,
-          page: 1,
+          page: safeTargetPage,
         }),
       });
       const data = await res.json();
       if (data.success && Array.isArray(data.dramas)) {
         setScrapedDramas(data.dramas);
+        setCurrentPage(data.page || safeTargetPage);
+        setTotalFound(typeof data.totalFound === 'number' ? data.totalFound : data.dramas.length);
+        setTotalPages(data.totalPages || 1);
         setSelectedDramaIds(new Set());
         if (data.detectedPlatform && data.detectedPlatform !== selectedPlatform && (searchQuery.includes('http') || searchQuery.includes('://'))) {
           setSelectedPlatform(data.detectedPlatform);
@@ -615,12 +622,12 @@ export const DramasShortsStudio: React.FC<DramasShortsStudioProps> = ({
                     type="text"
                     value={searchQuery}
                     onChange={(e) => setSearchQuery(e.target.value)}
-                    onKeyDown={(e) => e.key === 'Enter' && handleScrapeDramas()}
+                    onKeyDown={(e) => e.key === 'Enter' && handleScrapeDramas(1)}
                     placeholder="Ex: Mariage, Kidney, Devil, Secret..."
                     className="flex-1 min-w-0 bg-black/60 border border-white/15 rounded-xl px-3 py-2 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-rose-500"
                   />
                   <button
-                    onClick={handleScrapeDramas}
+                    onClick={() => handleScrapeDramas(1)}
                     disabled={isLoading}
                     className="shrink-0 px-4 py-2 rounded-xl bg-gradient-to-r from-[#E52E2E] to-amber-500 text-white font-black text-xs flex items-center justify-center gap-1 active:scale-95 shadow-md"
                   >
@@ -822,6 +829,64 @@ export const DramasShortsStudio: React.FC<DramasShortsStudioProps> = ({
                     </div>
                   );
                 })}
+              </div>
+            )}
+
+            {/* Pagination Bar (max 50 vidéos par page) */}
+            {totalPages > 1 && (
+              <div className="mt-5 pt-4 border-t border-white/10 flex flex-col sm:flex-row items-center justify-between gap-3">
+                <div className="text-xs text-slate-400 font-medium">
+                  Page <span className="text-white font-bold">{currentPage}</span> / <span className="text-white font-bold">{totalPages}</span>
+                  <span className="mx-2 text-white/20">•</span>
+                  <span className="text-rose-300 font-bold">{totalFound}</span> vidéos trouvées (max {Math.min(selectedLimit, 50)} par page)
+                </div>
+                <div className="flex items-center gap-1.5 flex-wrap justify-center">
+                  <button
+                    type="button"
+                    disabled={isLoading || currentPage <= 1}
+                    onClick={() => handleScrapeDramas(currentPage - 1)}
+                    className="px-3 py-1.5 rounded-lg bg-white/10 hover:bg-white/20 disabled:opacity-35 text-xs font-bold text-white cursor-pointer disabled:cursor-not-allowed transition-all"
+                  >
+                    ← Précédent
+                  </button>
+                  {(() => {
+                    const pages: (number | string)[] = [];
+                    for (let p = 1; p <= totalPages; p++) {
+                      if (p === 1 || p === totalPages || (p >= currentPage - 1 && p <= currentPage + 1)) {
+                        pages.push(p);
+                      } else if (pages[pages.length - 1] !== '...') {
+                        pages.push('...');
+                      }
+                    }
+                    return pages.map((p, idx) =>
+                      p === '...' ? (
+                        <span key={`dots-${idx}`} className="px-2 text-xs text-slate-500">...</span>
+                      ) : (
+                        <button
+                          key={p}
+                          type="button"
+                          disabled={isLoading}
+                          onClick={() => handleScrapeDramas(p as number)}
+                          className={`min-w-[32px] h-8 px-2 rounded-lg text-xs font-black transition-all cursor-pointer ${
+                            p === currentPage
+                              ? 'bg-gradient-to-r from-[#E52E2E] to-amber-500 text-white shadow-md shadow-rose-500/30'
+                              : 'bg-white/5 hover:bg-white/15 text-slate-300'
+                          }`}
+                        >
+                          {p}
+                        </button>
+                      )
+                    );
+                  })()}
+                  <button
+                    type="button"
+                    disabled={isLoading || currentPage >= totalPages}
+                    onClick={() => handleScrapeDramas(currentPage + 1)}
+                    className="px-3 py-1.5 rounded-lg bg-white/10 hover:bg-white/20 disabled:opacity-35 text-xs font-bold text-white cursor-pointer disabled:cursor-not-allowed transition-all"
+                  >
+                    Suivant →
+                  </button>
+                </div>
               </div>
             )}
           </div>
