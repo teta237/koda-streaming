@@ -7606,33 +7606,7 @@ app.post('/api/dramas/scrape-catalog', async (req, res) => {
       });
     }
 
-    // Fallback: If an URL or ID was provided but not found, generate the extracted card dynamically
-    if (extractedId && scrapedDramas.length === 0) {
-      const detectedMeta = DRAMA_SCRAPING_SOURCES[effectiveSource] || { name: 'DramaWave' };
-      const fallbackDrama = {
-        id: `${effectiveSource}-${extractedId}`,
-        originalId: extractedId,
-        title: `Mini-Série ${detectedMeta.name} #${extractedId}`,
-        originalTitle: `Mini-Série #${extractedId}`,
-        seriesUrl: isUrl ? rawQuery : `https://${effectiveSource === 'dramawave' ? 'dramawave.dramafren.org' : 'flextv.dramafren.org'}/index.php?page=detail&id=${extractedId}&lang=fr-FR`,
-        watchBaseUrl: `https://${effectiveSource === 'dramawave' ? 'dramawave.dramafren.org' : 'flextv.dramafren.org'}/index.php?page=watch&id=${extractedId}&no=1&lang=fr-FR`,
-        poster: 'https://file-cdn.flextv.cc/image/68/b41219621ba36d519818686fdec4be.jpg?image_process=resize,w_540/quality,Q_70',
-        backdrop: 'https://file-cdn.flextv.cc/image/68/b41219621ba36d519818686fdec4be.jpg?image_process=resize,w_540/quality,Q_70',
-        views: '▶ 1.8M',
-        genres: ['Shorts', 'Drama', detectedMeta.name],
-        synopsis: `Mini-série courte exclusive scrapée depuis ${detectedMeta.name}. Tous les épisodes au format vertical 9:16.`,
-        language: 'VF (Français)',
-        badge: 'VF • VOSTFR',
-        audioTier: 'subtitled_vostfr',
-        episodesCount: 48,
-        status: 'Completed',
-        source: effectiveSource,
-        sourceName: detectedMeta.name,
-        isShortDrama: true,
-        flextvDramaId: extractedId
-      };
-      scrapedDramas.push(fallbackDrama);
-    }
+    // Do not generate fake fallback cards when an ID or URL is not found
 
     // Apply Category Filter
     if (category && category !== 'all') {
@@ -7732,9 +7706,11 @@ app.post('/api/dramas/scrape-catalog', async (req, res) => {
 
     // CRITICAL: Filter out already imported dramas & dead IDs so they NEVER reappear in scraping results!
     uniqueDramas = uniqueDramas.filter(d => !DEAD_SHORT_IDS.has(String(d.id || '')));
+    const totalMatchingBeforeIgnore = uniqueDramas.length;
     if (Boolean(ignoreImported)) {
       uniqueDramas = uniqueDramas.filter(d => !d.isAlreadyImported);
     }
+    const alreadyImportedHiddenCount = Math.max(0, totalMatchingBeforeIgnore - uniqueDramas.length);
 
     // Apply User-Requested Limit (10, 20, 30, 50, etc.)
     const limitedDramas = uniqueDramas.slice(0, maxItems);
@@ -7752,6 +7728,7 @@ app.post('/api/dramas/scrape-catalog', async (req, res) => {
       success: true,
       count: limitedDramas.length,
       totalFound: uniqueDramas.length,
+      alreadyImportedHiddenCount,
       limit: maxItems,
       page,
       source: effectiveSource,
@@ -7762,7 +7739,9 @@ app.post('/api/dramas/scrape-catalog', async (req, res) => {
       query,
       blockedByCloudflare: isCfProtectedEmpty,
       warning: isCfProtectedEmpty
-        ? `La source ${DRAMA_SCRAPING_SOURCES[effectiveSource]?.name || effectiveSource} est protégée par une vérification Cloudflare anti-bot. Aucun titre FlexTV n'a été mélangé. Utilisez l'onglet "Import par ID / URL" avec l'ID de la série pour extraire directement ses épisodes via son API CDN.`
+        ? `La source ${DRAMA_SCRAPING_SOURCES[effectiveSource]?.name || effectiveSource} est protégée par une vérification Cloudflare anti-bot. Aucun titre FlexTV n'a été mélangé.`
+        : (limitedDramas.length === 0 && alreadyImportedHiddenCount > 0)
+        ? `Les ${alreadyImportedHiddenCount} drama(s) correspondant(s) sont déjà importés dans votre catalogue (décochez « Masquer déjà importés » pour les revoir).`
         : undefined,
       dramas: limitedDramas
     });
@@ -8173,13 +8152,14 @@ app.post('/api/dramas/scrape-url', async (req, res) => {
     const canonicalDetailUrl = input.startsWith('http') ? input : `https://${platformDomain}/index.php?page=detail&id=${dramaId}&lang=${langParam}`;
     const canonicalWatchUrl = `https://${platformDomain}/index.php?page=watch&id=${dramaId}&ep=1&lang=${langParam}`;
 
-    let title = `Mini-Série ${detectedName} #${dramaId}`;
-    let poster = 'https://file-cdn.flextv.cc/image/68/b41219621ba36d519818686fdec4be.jpg?image_process=resize,w_540/quality,Q_70';
-    let episodesCount = 48;
-    let synopsis = `Mini-série courte exclusive scrapée depuis ${detectedName}. Tous les épisodes au format vertical 9:16.`;
+    let title = '';
+    let poster = '';
+    let episodesCount = 0;
+    let synopsis = '';
     let languageLabel = 'VF (Français)';
     let badgeLabel = 'VF • VOSTFR';
     let audioTier = 'subtitled_vostfr';
+    let blockedByCf = false;
 
     // 1. Check full platform catalog (including all 440 live DramaWave titles) for exact ID match
     const fullPlatformCatalog = getFullPlatformCatalog();
@@ -8194,9 +8174,9 @@ app.post('/api/dramas/scrape-url', async (req, res) => {
       detectedPlatform = known.source || detectedPlatform;
       detectedName = known.sourceName || detectedName;
       title = known.originalTitle || known.title.replace(/\s*\([^)]*\)$/, '');
-      poster = known.poster || poster;
-      episodesCount = known.episodesCount || episodesCount;
-      synopsis = known.synopsis || synopsis;
+      poster = known.poster || '';
+      episodesCount = known.episodesCount || 20;
+      synopsis = known.synopsis || '';
       languageLabel = known.language || languageLabel;
       badgeLabel = known.badge || badgeLabel;
       audioTier = known.audioTier || (title.toLowerCase().includes('doublé') ? 'doubled_vf' : 'subtitled_vostfr');
@@ -8205,8 +8185,11 @@ app.post('/api/dramas/scrape-url', async (req, res) => {
     // 2. Fetch live from detail page if not known (or to enrich missing synopsis/episodes)
     if (!known || !known.synopsis || known.synopsis.includes('Mini-série courte exclusive')) {
       try {
-        const { data: pageHtml } = await fetchDramaUrl(canonicalDetailUrl, { 'Cookie': 'app_lang=fr' });
-        if (pageHtml && !pageHtml.toLowerCase().includes('just a moment') && !pageHtml.toLowerCase().includes('cloudflare')) {
+        const { status: pageStatus, data: pageHtml } = await fetchDramaUrl(canonicalDetailUrl, { 'Cookie': 'app_lang=fr' });
+        const htmlLower = (pageHtml || '').toLowerCase();
+        if (pageStatus === 403 || htmlLower.includes('just a moment') || htmlLower.includes('cloudflare')) {
+          blockedByCf = true;
+        } else if (pageHtml && pageStatus >= 200 && pageStatus < 400) {
           const ogTitleMatch = pageHtml.match(/<meta[^>]+property=["']og:title["'][^>]+content=["']([^"']+)["']/i) ||
                                pageHtml.match(/<meta[^>]+content=["']([^"']+)["'][^>]+property=["']og:title["']/i);
           const titleTagMatch = pageHtml.match(/<title>([^<]+)<\/title>/i);
@@ -8251,6 +8234,41 @@ app.post('/api/dramas/scrape-url', async (req, res) => {
       } catch {}
     }
 
+    // Probe Episode 1 real stream URL
+    let ep1DirectUrl: string | undefined;
+    if (detectedPlatform === 'dramapops' && dramaId) {
+      try {
+        const dp1 = await extractDramaPopsStreamUrl(dramaId, 1, 'fr');
+        if (dp1?.url) {
+          ep1DirectUrl = dp1.url;
+          if (dp1.cover && !poster) poster = dp1.cover;
+        }
+      } catch {}
+    } else if (DRAMAFRE_CDN_PLATFORMS.has(detectedPlatform) && dramaId) {
+      try {
+        const ep1Info = await extractDramafrenCdnStreamUrl(detectedPlatform, dramaId, 1, 'fr-FR');
+        if (ep1Info?.url) {
+          ep1DirectUrl = ep1Info.url;
+          if (ep1Info.cover && !poster) poster = ep1Info.cover;
+        }
+      } catch {}
+    }
+
+    // Never return fake placeholder data if the source is Cloudflare-blocked or returned nothing real
+    if (!known && !title) {
+      return res.status(422).json({
+        success: false,
+        blockedByCloudflare: blockedByCf,
+        error: blockedByCf
+          ? `La source ${detectedName} bloque l'accès automatique (Cloudflare HTTP 403) pour l'ID "${dramaId}". Aucune fiche fictive n'a été générée.`
+          : `Impossible de récupérer les informations réelles pour l'ID "${dramaId}" sur ${detectedName}. Vérifiez le lien ou l'identifiant.`
+      });
+    }
+
+    if (!episodesCount || episodesCount < 1) episodesCount = 20;
+    if (!synopsis) synopsis = `${title} (${detectedName}) — ${episodesCount} épisodes au format vertical 9:16.`;
+    if (!poster) poster = 'https://images.unsplash.com/photo-1546776310-eef45dd6d63c?w=800';
+
     // Only infer audio tier from title when not already known from verified catalog
     if (!known?.audioTier) {
       const tLower = title.toLowerCase();
@@ -8267,26 +8285,6 @@ app.post('/api/dramas/scrape-url', async (req, res) => {
         languageLabel = 'VO (Langue originale)';
         badgeLabel = 'VO PURE';
       }
-    }
-
-    // Probe Episode 1 real stream URL for DramaPops or any cdn-<platform>.dramafren.org platform
-    let ep1DirectUrl: string | undefined;
-    if (detectedPlatform === 'dramapops' && dramaId) {
-      try {
-        const dp1 = await extractDramaPopsStreamUrl(dramaId, 1, 'fr');
-        if (dp1?.url) {
-          ep1DirectUrl = dp1.url;
-          if (dp1.cover && poster.includes('flextv.cc')) poster = dp1.cover;
-        }
-      } catch {}
-    } else if (DRAMAFRE_CDN_PLATFORMS.has(detectedPlatform) && dramaId) {
-      try {
-        const ep1Info = await extractDramafrenCdnStreamUrl(detectedPlatform, dramaId, 1, 'fr-FR');
-        if (ep1Info?.url) {
-          ep1DirectUrl = ep1Info.url;
-          if (ep1Info.cover && poster.includes('flextv.cc')) poster = ep1Info.cover;
-        }
-      } catch {}
     }
 
     const scrapedResult = {

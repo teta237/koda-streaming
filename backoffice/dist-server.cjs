@@ -60719,32 +60719,6 @@ app.post("/api/dramas/scrape-catalog", async (req, res) => {
         return t.includes(q) || ot.includes(q) || s.includes(q) || g.some((x) => x.includes(q)) || origId.includes(q);
       });
     }
-    if (extractedId && scrapedDramas.length === 0) {
-      const detectedMeta = DRAMA_SCRAPING_SOURCES[effectiveSource] || { name: "DramaWave" };
-      const fallbackDrama = {
-        id: `${effectiveSource}-${extractedId}`,
-        originalId: extractedId,
-        title: `Mini-S\xE9rie ${detectedMeta.name} #${extractedId}`,
-        originalTitle: `Mini-S\xE9rie #${extractedId}`,
-        seriesUrl: isUrl ? rawQuery : `https://${effectiveSource === "dramawave" ? "dramawave.dramafren.org" : "flextv.dramafren.org"}/index.php?page=detail&id=${extractedId}&lang=fr-FR`,
-        watchBaseUrl: `https://${effectiveSource === "dramawave" ? "dramawave.dramafren.org" : "flextv.dramafren.org"}/index.php?page=watch&id=${extractedId}&no=1&lang=fr-FR`,
-        poster: "https://file-cdn.flextv.cc/image/68/b41219621ba36d519818686fdec4be.jpg?image_process=resize,w_540/quality,Q_70",
-        backdrop: "https://file-cdn.flextv.cc/image/68/b41219621ba36d519818686fdec4be.jpg?image_process=resize,w_540/quality,Q_70",
-        views: "\u25B6 1.8M",
-        genres: ["Shorts", "Drama", detectedMeta.name],
-        synopsis: `Mini-s\xE9rie courte exclusive scrap\xE9e depuis ${detectedMeta.name}. Tous les \xE9pisodes au format vertical 9:16.`,
-        language: "VF (Fran\xE7ais)",
-        badge: "VF \u2022 VOSTFR",
-        audioTier: "subtitled_vostfr",
-        episodesCount: 48,
-        status: "Completed",
-        source: effectiveSource,
-        sourceName: detectedMeta.name,
-        isShortDrama: true,
-        flextvDramaId: extractedId
-      };
-      scrapedDramas.push(fallbackDrama);
-    }
     if (category && category !== "all") {
       const cat = category.toLowerCase().trim();
       scrapedDramas = scrapedDramas.filter((d) => {
@@ -60819,9 +60793,11 @@ app.post("/api/dramas/scrape-catalog", async (req, res) => {
       };
     });
     uniqueDramas = uniqueDramas.filter((d) => !DEAD_SHORT_IDS.has(String(d.id || "")));
+    const totalMatchingBeforeIgnore = uniqueDramas.length;
     if (Boolean(ignoreImported)) {
       uniqueDramas = uniqueDramas.filter((d) => !d.isAlreadyImported);
     }
+    const alreadyImportedHiddenCount = Math.max(0, totalMatchingBeforeIgnore - uniqueDramas.length);
     const limitedDramas = uniqueDramas.slice(0, maxItems);
     const cloudflareProtectedSources = /* @__PURE__ */ new Set([
       "reelshort",
@@ -60842,6 +60818,7 @@ app.post("/api/dramas/scrape-catalog", async (req, res) => {
       success: true,
       count: limitedDramas.length,
       totalFound: uniqueDramas.length,
+      alreadyImportedHiddenCount,
       limit: maxItems,
       page,
       source: effectiveSource,
@@ -60851,7 +60828,7 @@ app.post("/api/dramas/scrape-catalog", async (req, res) => {
       language,
       query,
       blockedByCloudflare: isCfProtectedEmpty,
-      warning: isCfProtectedEmpty ? `La source ${DRAMA_SCRAPING_SOURCES[effectiveSource]?.name || effectiveSource} est prot\xE9g\xE9e par une v\xE9rification Cloudflare anti-bot. Aucun titre FlexTV n'a \xE9t\xE9 m\xE9lang\xE9. Utilisez l'onglet "Import par ID / URL" avec l'ID de la s\xE9rie pour extraire directement ses \xE9pisodes via son API CDN.` : void 0,
+      warning: isCfProtectedEmpty ? `La source ${DRAMA_SCRAPING_SOURCES[effectiveSource]?.name || effectiveSource} est prot\xE9g\xE9e par une v\xE9rification Cloudflare anti-bot. Aucun titre FlexTV n'a \xE9t\xE9 m\xE9lang\xE9.` : limitedDramas.length === 0 && alreadyImportedHiddenCount > 0 ? `Les ${alreadyImportedHiddenCount} drama(s) correspondant(s) sont d\xE9j\xE0 import\xE9s dans votre catalogue (d\xE9cochez \xAB Masquer d\xE9j\xE0 import\xE9s \xBB pour les revoir).` : void 0,
       dramas: limitedDramas
     });
   } catch (err) {
@@ -61200,13 +61177,14 @@ app.post("/api/dramas/scrape-url", async (req, res) => {
     const langParam = detectedPlatform === "dramapops" ? "fr" : "fr-FR";
     const canonicalDetailUrl = input.startsWith("http") ? input : `https://${platformDomain}/index.php?page=detail&id=${dramaId}&lang=${langParam}`;
     const canonicalWatchUrl = `https://${platformDomain}/index.php?page=watch&id=${dramaId}&ep=1&lang=${langParam}`;
-    let title = `Mini-S\xE9rie ${detectedName} #${dramaId}`;
-    let poster = "https://file-cdn.flextv.cc/image/68/b41219621ba36d519818686fdec4be.jpg?image_process=resize,w_540/quality,Q_70";
-    let episodesCount = 48;
-    let synopsis = `Mini-s\xE9rie courte exclusive scrap\xE9e depuis ${detectedName}. Tous les \xE9pisodes au format vertical 9:16.`;
+    let title = "";
+    let poster = "";
+    let episodesCount = 0;
+    let synopsis = "";
     let languageLabel = "VF (Fran\xE7ais)";
     let badgeLabel = "VF \u2022 VOSTFR";
     let audioTier = "subtitled_vostfr";
+    let blockedByCf = false;
     const fullPlatformCatalog = getFullPlatformCatalog();
     const known = fullPlatformCatalog.find(
       (x) => String(x.originalId || "").toLowerCase() === String(dramaId).toLowerCase() || String(x.flextvDramaId || "").toLowerCase() === String(dramaId).toLowerCase() || String(x.id || "").toLowerCase() === String(dramaId).toLowerCase() || String(x.id || "").toLowerCase() === `${detectedPlatform}-${dramaId}`.toLowerCase()
@@ -61215,17 +61193,20 @@ app.post("/api/dramas/scrape-url", async (req, res) => {
       detectedPlatform = known.source || detectedPlatform;
       detectedName = known.sourceName || detectedName;
       title = known.originalTitle || known.title.replace(/\s*\([^)]*\)$/, "");
-      poster = known.poster || poster;
-      episodesCount = known.episodesCount || episodesCount;
-      synopsis = known.synopsis || synopsis;
+      poster = known.poster || "";
+      episodesCount = known.episodesCount || 20;
+      synopsis = known.synopsis || "";
       languageLabel = known.language || languageLabel;
       badgeLabel = known.badge || badgeLabel;
       audioTier = known.audioTier || (title.toLowerCase().includes("doubl\xE9") ? "doubled_vf" : "subtitled_vostfr");
     }
     if (!known || !known.synopsis || known.synopsis.includes("Mini-s\xE9rie courte exclusive")) {
       try {
-        const { data: pageHtml } = await fetchDramaUrl(canonicalDetailUrl, { "Cookie": "app_lang=fr" });
-        if (pageHtml && !pageHtml.toLowerCase().includes("just a moment") && !pageHtml.toLowerCase().includes("cloudflare")) {
+        const { status: pageStatus, data: pageHtml } = await fetchDramaUrl(canonicalDetailUrl, { "Cookie": "app_lang=fr" });
+        const htmlLower = (pageHtml || "").toLowerCase();
+        if (pageStatus === 403 || htmlLower.includes("just a moment") || htmlLower.includes("cloudflare")) {
+          blockedByCf = true;
+        } else if (pageHtml && pageStatus >= 200 && pageStatus < 400) {
           const ogTitleMatch = pageHtml.match(/<meta[^>]+property=["']og:title["'][^>]+content=["']([^"']+)["']/i) || pageHtml.match(/<meta[^>]+content=["']([^"']+)["'][^>]+property=["']og:title["']/i);
           const titleTagMatch = pageHtml.match(/<title>([^<]+)<\/title>/i);
           const h1Match = pageHtml.match(/<h[12][^>]*>([^<]+)<\/h[12]>/i);
@@ -61258,6 +61239,36 @@ app.post("/api/dramas/scrape-url", async (req, res) => {
       } catch {
       }
     }
+    let ep1DirectUrl;
+    if (detectedPlatform === "dramapops" && dramaId) {
+      try {
+        const dp1 = await extractDramaPopsStreamUrl(dramaId, 1, "fr");
+        if (dp1?.url) {
+          ep1DirectUrl = dp1.url;
+          if (dp1.cover && !poster) poster = dp1.cover;
+        }
+      } catch {
+      }
+    } else if (DRAMAFRE_CDN_PLATFORMS.has(detectedPlatform) && dramaId) {
+      try {
+        const ep1Info = await extractDramafrenCdnStreamUrl(detectedPlatform, dramaId, 1, "fr-FR");
+        if (ep1Info?.url) {
+          ep1DirectUrl = ep1Info.url;
+          if (ep1Info.cover && !poster) poster = ep1Info.cover;
+        }
+      } catch {
+      }
+    }
+    if (!known && !title) {
+      return res.status(422).json({
+        success: false,
+        blockedByCloudflare: blockedByCf,
+        error: blockedByCf ? `La source ${detectedName} bloque l'acc\xE8s automatique (Cloudflare HTTP 403) pour l'ID "${dramaId}". Aucune fiche fictive n'a \xE9t\xE9 g\xE9n\xE9r\xE9e.` : `Impossible de r\xE9cup\xE9rer les informations r\xE9elles pour l'ID "${dramaId}" sur ${detectedName}. V\xE9rifiez le lien ou l'identifiant.`
+      });
+    }
+    if (!episodesCount || episodesCount < 1) episodesCount = 20;
+    if (!synopsis) synopsis = `${title} (${detectedName}) \u2014 ${episodesCount} \xE9pisodes au format vertical 9:16.`;
+    if (!poster) poster = "https://images.unsplash.com/photo-1546776310-eef45dd6d63c?w=800";
     if (!known?.audioTier) {
       const tLower = title.toLowerCase();
       if (tLower.includes("doubl\xE9") || tLower.includes("double") || tLower.includes("dubbed") || tLower.includes("voix fran\xE7aise")) {
@@ -61272,26 +61283,6 @@ app.post("/api/dramas/scrape-url", async (req, res) => {
         audioTier = "original_vo";
         languageLabel = "VO (Langue originale)";
         badgeLabel = "VO PURE";
-      }
-    }
-    let ep1DirectUrl;
-    if (detectedPlatform === "dramapops" && dramaId) {
-      try {
-        const dp1 = await extractDramaPopsStreamUrl(dramaId, 1, "fr");
-        if (dp1?.url) {
-          ep1DirectUrl = dp1.url;
-          if (dp1.cover && poster.includes("flextv.cc")) poster = dp1.cover;
-        }
-      } catch {
-      }
-    } else if (DRAMAFRE_CDN_PLATFORMS.has(detectedPlatform) && dramaId) {
-      try {
-        const ep1Info = await extractDramafrenCdnStreamUrl(detectedPlatform, dramaId, 1, "fr-FR");
-        if (ep1Info?.url) {
-          ep1DirectUrl = ep1Info.url;
-          if (ep1Info.cover && poster.includes("flextv.cc")) poster = ep1Info.cover;
-        }
-      } catch {
       }
     }
     const scrapedResult = {
