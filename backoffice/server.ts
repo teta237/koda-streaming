@@ -7551,10 +7551,19 @@ app.post('/api/dramas/scrape-catalog', async (req, res) => {
     // 2. LIVE Scraping for FlexTV if source === 'flextv' or 'all' (only when not searching by ID/URL)
     if (!extractedId && (effectiveSource === 'all' || effectiveSource === 'flextv')) {
       try {
-        const { data } = await fetchDramaUrl('https://flextv.dramafren.org/', frCookie);
-        const parsed = parseFlexTvDramas(data, true);
-        if (parsed.length > 0) {
-          scrapedDramas.push(...parsed);
+        const flexPages = Array.from({ length: 5 }, (_, idx) => page + idx);
+        const flexUrls = [
+          ...(page === 1 ? ['https://flextv.dramafren.org/'] : []),
+          ...flexPages.map((p) => `https://flextv.dramafren.org/index.php?page=home&p=${p}`),
+        ];
+        const results = await Promise.allSettled(
+          flexUrls.map((u) => fetchDramaUrl(u, frCookie))
+        );
+        for (const r of results) {
+          if (r.status === 'fulfilled') {
+            const parsed = parseFlexTvDramas(r.value.data, true);
+            if (parsed.length > 0) scrapedDramas.push(...parsed);
+          }
         }
       } catch (err) {}
     }
@@ -7562,13 +7571,24 @@ app.post('/api/dramas/scrape-catalog', async (req, res) => {
     // LIVE Scraping for DramaPops if source === 'dramapops' or 'all' (French lang=fr)
     if (!extractedId && (effectiveSource === 'all' || effectiveSource === 'dramapops')) {
       try {
-        const dpUrl = rawQuery
-          ? `https://dramapops.dramafren.org/index.php?page=search&q=${encodeURIComponent(rawQuery)}&lang=fr`
-          : `https://dramapops.dramafren.org/index.php?page=home&p_hist=${page}&lang=fr`;
-        const { data } = await fetchDramaUrl(dpUrl);
-        const parsed = parseDramaPopsDramas(data);
-        if (parsed.length > 0) {
-          scrapedDramas.push(...parsed);
+        if (rawQuery) {
+          const dpUrl = `https://dramapops.dramafren.org/index.php?page=search&q=${encodeURIComponent(rawQuery)}&lang=fr`;
+          const { data } = await fetchDramaUrl(dpUrl);
+          const parsed = parseDramaPopsDramas(data);
+          if (parsed.length > 0) scrapedDramas.push(...parsed);
+        } else {
+          const dpPages = Array.from({ length: 5 }, (_, idx) => page + idx);
+          const results = await Promise.allSettled(
+            dpPages.map((p) =>
+              fetchDramaUrl(`https://dramapops.dramafren.org/index.php?page=home&p_hist=${p}&lang=fr`)
+            )
+          );
+          for (const r of results) {
+            if (r.status === 'fulfilled') {
+              const parsed = parseDramaPopsDramas(r.value.data);
+              if (parsed.length > 0) scrapedDramas.push(...parsed);
+            }
+          }
         }
       } catch (err) {}
     }
