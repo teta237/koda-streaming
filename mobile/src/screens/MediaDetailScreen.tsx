@@ -145,7 +145,7 @@ export const MediaDetailScreen: React.FC<MediaDetailScreenProps> = ({
 
   const scrollToPlayerTop = () => {
     try {
-      window.scrollTo({ top: 0, behavior: 'smooth' });
+      window.scrollTo({ top: 0, behavior: 'auto' });
       document.documentElement.scrollTop = 0;
       document.body.scrollTop = 0;
       let el: HTMLElement | null = topAnchorRef.current?.parentElement || null;
@@ -153,7 +153,7 @@ export const MediaDetailScreen: React.FC<MediaDetailScreenProps> = ({
         if (el.scrollTop > 0) el.scrollTop = 0;
         el = el.parentElement;
       }
-      topAnchorRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      topAnchorRef.current?.scrollIntoView({ behavior: 'auto', block: 'start' });
     } catch {}
   };
 
@@ -661,60 +661,20 @@ export const MediaDetailScreen: React.FC<MediaDetailScreenProps> = ({
     };
   }, [resolvedStreamUrl]);
 
-  // Resume/start playback when user clicks Play or pre-roll ad ends:
-  // On Android native, launch Native ExoPlayer by default after pre-roll ads!
+  // Resume/start inline playback (YouTube-style: never auto-enlarge unless user taps Fullscreen)
   useEffect(() => {
-    if (hasStarted && !isAdActive && !isUserPaused && resolvedStreamUrl) {
-      if (
-        Capacitor.isNativePlatform() &&
-        !resolvedStreamUrl.includes('/api/proxy-stream') &&
-        !triedNativeExoRef.current
-      ) {
-        triedNativeExoRef.current = true;
-        setIsBuffering(true);
-        playWithNativeExoPlayer({
-          url: resolvedStreamUrl,
-          title: activeMedia.title,
-          subtitle: selectedEpisode?.title || '',
-          headers: streamHeaders,
-          startPositionSec: currentTime || 0,
-        })
-          .then((res) => {
-            setIsBuffering(false);
-            setIsPlaying(false);
-            setHasStarted(false);
-            if (res && res.positionSec > 0) {
-              setCurrentTime(res.positionSec);
-              if (videoRef.current) {
-                videoRef.current.currentTime = res.positionSec;
-              }
-            }
-            if (res?.error) {
-              switchToNextBackupServer();
-            } else {
-              triedNativeExoRef.current = false;
-            }
-          })
-          .catch(() => {
-            setIsBuffering(false);
-            switchToNextBackupServer();
-          });
-        return;
-      }
-
-      if (videoRef.current) {
-        setIsBuffering(true);
-        videoRef.current.play().then(() => {
+    if (hasStarted && !isAdActive && !isUserPaused && videoRef.current && resolvedStreamUrl) {
+      setIsBuffering(true);
+      videoRef.current.play().then(() => {
+        setIsBuffering(false);
+        setIsPlaying(true);
+      }).catch((err) => {
+        if (err?.name === 'NotAllowedError') {
           setIsBuffering(false);
-          setIsPlaying(true);
-        }).catch((err) => {
-          if (err?.name === 'NotAllowedError') {
-            setIsBuffering(false);
-            setIsUserPaused(true);
-            isUserPausedRef.current = true;
-          }
-        });
-      }
+          setIsUserPaused(true);
+          isUserPausedRef.current = true;
+        }
+      });
     }
   }, [hasStarted, isAdActive, isUserPaused, resolvedStreamUrl]);
 
@@ -1194,38 +1154,91 @@ export const MediaDetailScreen: React.FC<MediaDetailScreenProps> = ({
           </button>
         </div>
 
-        {/* MINIMAL AD COUNTDOWN (AUTO-PASSES AT 0s) */}
+        {/* MINIMAL AD COUNTDOWN (BACK-OFFICE PRE-ROLL CONFIG) */}
         {isAdActive && !isVip && (
-          <div className="absolute inset-0 z-45 bg-black/95 flex flex-col items-center justify-center p-4">
-            <div className="w-16 h-16 rounded-full border-4 border-amber-400/25 border-t-amber-400 flex items-center justify-center mb-4">
-              <span className="text-xl font-black text-white">{adCountdown}</span>
+          <div className="absolute inset-0 z-45 bg-black/95 flex flex-col items-center justify-center p-4 text-center">
+            {adConfig?.preRoll?.poster && (
+              <img
+                src={adConfig.preRoll.poster}
+                alt={adConfig.preRoll.title || 'Publicité'}
+                className="w-full max-w-[260px] h-24 object-cover rounded-xl mb-3 border border-white/15"
+              />
+            )}
+            {adConfig?.preRoll?.title && (
+              <p className="text-xs font-bold text-amber-300 mb-2 max-w-[260px] truncate">
+                {adConfig.preRoll.title}
+              </p>
+            )}
+            <div className="w-14 h-14 rounded-full border-4 border-amber-400/25 border-t-amber-400 flex items-center justify-center mb-3">
+              <span className="text-lg font-black text-white">{adCountdown}</span>
             </div>
-            <button
-              onClick={() => {
-                setIsAdActive(false);
-                if (videoRef.current) videoRef.current.play().catch(() => {});
-              }}
-              className="px-4 py-1.5 rounded-full bg-white text-black font-black text-xs shadow-lg active:scale-95 transition-transform cursor-pointer"
-            >
-              {canSkipAd || adCountdown <= 0 ? "Passer ▶" : `${adCountdown}s`}
-            </button>
+            <div className="flex items-center gap-2">
+              {adConfig?.preRoll?.targetUrl && (
+                <a
+                  href={adConfig.preRoll.targetUrl}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="px-3 py-1.5 rounded-full bg-amber-400 text-black font-black text-xs shadow-lg active:scale-95 transition-transform"
+                >
+                  Découvrir
+                </a>
+              )}
+              <button
+                onClick={() => {
+                  setIsAdActive(false);
+                  if (videoRef.current) videoRef.current.play().catch(() => {});
+                }}
+                className="px-4 py-1.5 rounded-full bg-white text-black font-black text-xs shadow-lg active:scale-95 transition-transform cursor-pointer"
+              >
+                {canSkipAd || adCountdown <= 0 ? "Passer ▶" : `${adCountdown}s`}
+              </button>
+            </div>
           </div>
         )}
 
-        {/* BANNIÈRE PAUSE SPONSORISÉE */}
+        {/* BANNIÈRE PAUSE CONFIGURÉE DANS LE BACK-OFFICE */}
         {showPauseBanner && !isVip && (
-          <div className="absolute inset-0 z-35 bg-black/75 backdrop-blur-xs flex items-center justify-center p-4">
-            <div className="max-w-xs p-3.5 rounded-2xl bg-[#121824] border border-amber-400/30 text-center space-y-2 shadow-2xl">
-              <h4 className="text-xs font-black text-white">Koda Pass VIP</h4>
-              <p className="text-[10px] text-slate-300">
-                Films et séries en 4K Ultra HD illimité et 100% sans aucune publicité.
-              </p>
+          <div className="absolute inset-0 z-35 bg-black/80 backdrop-blur-xs flex items-center justify-center p-3">
+            <div className="relative w-full max-w-[300px] p-3 rounded-2xl bg-[#121824] border border-amber-400/35 text-center space-y-2 shadow-2xl">
               <button
-                onClick={togglePlayPause}
-                className="w-full py-1.5 rounded-full bg-gradient-to-r from-[#dfab52] to-[#f7d692] text-black font-black text-xs active:scale-95 shadow-md"
+                onClick={() => setShowPauseBanner(false)}
+                className="absolute top-2 right-2 p-1 rounded-full bg-white/10 text-slate-300 hover:text-white"
+                title="Fermer"
               >
-                Reprendre la lecture ▶
+                <X className="w-3.5 h-3.5" />
               </button>
+              {adConfig?.pauseBanner?.imageUrl && (
+                <img
+                  src={adConfig.pauseBanner.imageUrl}
+                  alt={adConfig.pauseBanner.title || 'Publicité'}
+                  className="w-full h-24 object-cover rounded-xl border border-white/10"
+                />
+              )}
+              <h4 className="text-xs font-black text-white pr-5">
+                {adConfig?.pauseBanner?.title || 'Koda Pass VIP'}
+              </h4>
+              <p className="text-[10px] text-slate-300 leading-snug">
+                {adConfig?.pauseBanner?.subtitle ||
+                  'Films et séries en 4K Ultra HD illimité et 100% sans aucune publicité.'}
+              </p>
+              <div className="flex items-center gap-2 pt-0.5">
+                {adConfig?.pauseBanner?.targetUrl && (
+                  <a
+                    href={adConfig.pauseBanner.targetUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="flex-1 py-1.5 px-2 rounded-full bg-white/15 hover:bg-white/25 text-white font-bold text-[11px] truncate"
+                  >
+                    {adConfig.pauseBanner.ctaText || 'En savoir plus'}
+                  </a>
+                )}
+                <button
+                  onClick={togglePlayPause}
+                  className="flex-1 py-1.5 px-2 rounded-full bg-gradient-to-r from-[#dfab52] to-[#f7d692] text-black font-black text-[11px] active:scale-95 shadow-md"
+                >
+                  Reprendre ▶
+                </button>
+              </div>
             </div>
           </div>
         )}

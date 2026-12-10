@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { MediaItem, Episode, AdConfig, SubscriptionPlan } from './types';
 import {
   fetchAllCatalog,
@@ -79,9 +79,25 @@ export const App: React.FC = () => {
     });
   }, []);
   const [isAccountDrawerOpen, setIsAccountDrawerOpen] = useState<boolean>(false);
+  const mainRef = useRef<HTMLElement | null>(null);
   const [selectedMediaDetail, setSelectedMediaDetail] = useState<MediaItem | null>(null);
   const [selectedShortDetail, setSelectedShortDetail] = useState<MediaItem | null>(null);
   const [selectedShortDrama, setSelectedShortDrama] = useState<MediaItem | null>(null);
+
+  // Always reset scroll position of <main> to the top when opening any movie, series, drama, or tab
+  useEffect(() => {
+    const resetScroll = () => {
+      if (mainRef.current) {
+        mainRef.current.scrollTop = 0;
+      }
+      window.scrollTo(0, 0);
+      document.documentElement.scrollTop = 0;
+      document.body.scrollTop = 0;
+    };
+    resetScroll();
+    const raf = requestAnimationFrame(resetScroll);
+    return () => cancelAnimationFrame(raf);
+  }, [activeTab, selectedMediaDetail?.id, selectedShortDetail?.id, selectedShortDrama?.id]);
   const [selectedShortEpisodeNum, setSelectedShortEpisodeNum] = useState<number>(1);
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [selectedCategoryFilter, setSelectedCategoryFilter] = useState<string>('all');
@@ -1024,7 +1040,7 @@ export const App: React.FC = () => {
         )}
 
         {/* Main Scrollable View */}
-        <main className="w-full flex-1 overflow-y-auto overflow-x-hidden no-scrollbar bg-black pb-20">
+        <main ref={mainRef} className="w-full flex-1 overflow-y-auto overflow-x-hidden no-scrollbar bg-black pb-20">
           {renderScreen()}
         </main>
 
