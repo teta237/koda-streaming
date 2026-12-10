@@ -60776,7 +60776,8 @@ app.post("/api/dramas/scrape-catalog", async (req, res) => {
         const b = (d.badge || "").toLowerCase();
         const tier = d.audioTier || "";
         if (lang === "doubled_vf" || lang === "dubbed") {
-          return tier === "doubled_vf" || l.includes("doubl\xE9") || l.includes("double") || b.includes("doubl\xE9") || l.includes("vf") || l.includes("fran\xE7ais") || b.includes("vf");
+          if (tier === "subtitled_vostfr" || tier === "original_vo") return false;
+          return tier === "doubled_vf" || l.includes("doubl\xE9") || l.includes("double") || b.includes("doubl\xE9");
         }
         if (lang === "subtitled_vostfr" || lang === "vostfr") {
           return (tier === "subtitled_vostfr" || l.includes("vostfr") || b.includes("vostfr") || l.includes("fran\xE7ais") || l.includes("vf")) && tier !== "doubled_vf" && !l.includes("doubl\xE9") && !b.includes("doubl\xE9");
@@ -61192,7 +61193,7 @@ app.post("/api/dramas/scrape-url", async (req, res) => {
         break;
       }
     }
-    const idParamMatch = input.match(/[?&]id=([a-zA-Z0-9_-]+)/i) || input.match(/(?:detail|watch|movie|drama)[/-]([a-zA-Z0-9_-]+)/i);
+    const idParamMatch = input.match(/[?&](?:id|dramaId|bookId)=([a-zA-Z0-9_-]+)/i) || input.match(/(?:detail|watch|movie|drama)[/-](?:[a-zA-Z0-9_-]*-)?([a-zA-Z0-9_-]{4,32})(?:[/?#]|$)/i);
     const isPureId = !input.includes("/") && !input.includes("?") && /^[a-zA-Z0-9_-]{3,32}$/.test(input);
     const dramaId = isPureId ? input : idParamMatch ? idParamMatch[1] : input;
     const platformDomain = detectedPlatform === "reelfren" ? "reelfren.net" : `${detectedPlatform || "dramawave"}.dramafren.org`;
@@ -61221,44 +61222,57 @@ app.post("/api/dramas/scrape-url", async (req, res) => {
       badgeLabel = known.badge || badgeLabel;
       audioTier = known.audioTier || (title.toLowerCase().includes("doubl\xE9") ? "doubled_vf" : "subtitled_vostfr");
     }
-    if (!known) {
+    if (!known || !known.synopsis || known.synopsis.includes("Mini-s\xE9rie courte exclusive")) {
       try {
         const { data: pageHtml } = await fetchDramaUrl(canonicalDetailUrl, { "Cookie": "app_lang=fr" });
-        if (pageHtml) {
-          const titleMatch = pageHtml.match(/<h[12][^>]*>([^<]+)<\/h[12]>/i) || pageHtml.match(/<title>([^<|]+)/i);
-          const rawFound = titleMatch ? titleMatch[1].trim() : "";
-          if (rawFound && !rawFound.toLowerCase().includes("just a moment") && !rawFound.toLowerCase().includes("cloudflare")) {
-            title = decodeHtmlEntities(rawFound);
+        if (pageHtml && !pageHtml.toLowerCase().includes("just a moment") && !pageHtml.toLowerCase().includes("cloudflare")) {
+          const ogTitleMatch = pageHtml.match(/<meta[^>]+property=["']og:title["'][^>]+content=["']([^"']+)["']/i) || pageHtml.match(/<meta[^>]+content=["']([^"']+)["'][^>]+property=["']og:title["']/i);
+          const titleTagMatch = pageHtml.match(/<title>([^<]+)<\/title>/i);
+          const h1Match = pageHtml.match(/<h[12][^>]*>([^<]+)<\/h[12]>/i);
+          const rawTitleCandidate = (ogTitleMatch?.[1] || titleTagMatch?.[1] || h1Match?.[1] || "").replace(/\s*-\s*Full Episodes.*$/i, "").replace(/\s*\|\s*(?:FlexPlayer|FlexTV|DramaWave|DramaPops|Dramafren).*$/i, "").trim();
+          if (rawTitleCandidate && !known) {
+            title = decodeHtmlEntities(rawTitleCandidate);
           }
-          const imgMatch = pageHtml.match(/<img[^>]+src="([^"]+)"[^>]*(?:alt="[^"]*"|class="[^"]*cover[^"]*")/i);
-          if (imgMatch && imgMatch[1].startsWith("http")) {
-            poster = imgMatch[1];
+          const ogDescMatch = pageHtml.match(/<meta[^>]+property=["']og:description["'][^>]+content=["']([^"']+)["']/i) || pageHtml.match(/<meta[^>]+name=["']description["'][^>]+content=["']([^"']+)["']/i) || pageHtml.match(/<meta[^>]+content=["']([^"']+)["'][^>]+(?:property=["']og:description["']|name=["']description["'])/i);
+          if (ogDescMatch?.[1]) {
+            const cleanDesc = decodeHtmlEntities(ogDescMatch[1].trim());
+            if (cleanDesc.length > 10) {
+              synopsis = cleanDesc;
+            }
           }
-          const totalEpsMatch = pageHtml.match(/Total:\s*(\d+)\s*Eps/i) || pageHtml.match(/(\d+)\s*(?:Eps|épisodes)/i);
-          if (totalEpsMatch) {
-            episodesCount = parseInt(totalEpsMatch[1], 10);
+          const ogImgMatch = pageHtml.match(/<meta[^>]+property=["']og:image["'][^>]+content=["']([^"']+)["']/i) || pageHtml.match(/<meta[^>]+content=["']([^"']+)["'][^>]+property=["']og:image["']/i) || pageHtml.match(/<img[^>]+src="([^"]+)"[^>]*(?:alt="[^"]*"|class="[^"]*cover[^"]*")/i);
+          if (ogImgMatch?.[1] && ogImgMatch[1].startsWith("http") && !known?.poster) {
+            poster = ogImgMatch[1];
           }
-          const epMatches = pageHtml.match(/page=watch&id=[a-zA-Z0-9_-]+(?:&ep_id=\d+)?&no=(\d+)/gi);
-          if (epMatches && epMatches.length > 0) {
-            episodesCount = Math.max(episodesCount, epMatches.length);
+          const flexEpMatches = [...pageHtml.matchAll(/page=watch&id=[a-zA-Z0-9_-]+(?:&ep_id=\d+)?&(?:no|ep)=(\d+)/gi)];
+          if (flexEpMatches.length > 0) {
+            const maxNo = Math.max(...flexEpMatches.map((m) => parseInt(m[1], 10)).filter((n) => !isNaN(n)));
+            episodesCount = Math.max(flexEpMatches.length, maxNo);
+          } else {
+            const totalEpsMatch = pageHtml.match(/Total:\s*(\d+)\s*Eps/i) || pageHtml.match(/(\d+)\s*(?:Eps|épisodes)/i);
+            if (totalEpsMatch) {
+              episodesCount = parseInt(totalEpsMatch[1], 10);
+            }
           }
         }
       } catch {
       }
     }
-    const tLower = title.toLowerCase();
-    if (tLower.includes("doubl\xE9") || tLower.includes("double") || tLower.includes("dubbed") || tLower.includes("voix fran\xE7aise")) {
-      audioTier = "doubled_vf";
-      languageLabel = "DOUBL\xC9 VF (Voix off fran\xE7aise)";
-      badgeLabel = "DOUBL\xC9 VF";
-    } else if (/[àâäéèêëîïôùûüœæç]/i.test(title) || tLower.includes("\xE9pouse") || tLower.includes("maman") || tLower.includes("mari\xE9e") || tLower.includes("tentation") || tLower.includes("enfant")) {
-      audioTier = "subtitled_vostfr";
-      languageLabel = "VF (Fran\xE7ais / VOSTFR)";
-      badgeLabel = "VF \u2022 VOSTFR";
-    } else {
-      audioTier = "original_vo";
-      languageLabel = "VO (Langue originale)";
-      badgeLabel = "VO PURE";
+    if (!known?.audioTier) {
+      const tLower = title.toLowerCase();
+      if (tLower.includes("doubl\xE9") || tLower.includes("double") || tLower.includes("dubbed") || tLower.includes("voix fran\xE7aise")) {
+        audioTier = "doubled_vf";
+        languageLabel = "DOUBL\xC9 VF (Voix off fran\xE7aise)";
+        badgeLabel = "DOUBL\xC9 VF";
+      } else if (/[àâäéèêëîïôùûüœæç]/i.test(title) || tLower.includes("\xE9pouse") || tLower.includes("maman") || tLower.includes("mari\xE9e") || tLower.includes("tentation") || tLower.includes("enfant")) {
+        audioTier = "subtitled_vostfr";
+        languageLabel = "VF (Fran\xE7ais / VOSTFR)";
+        badgeLabel = "VF \u2022 VOSTFR";
+      } else {
+        audioTier = "original_vo";
+        languageLabel = "VO (Langue originale)";
+        badgeLabel = "VO PURE";
+      }
     }
     let ep1DirectUrl;
     if (detectedPlatform === "dramapops" && dramaId) {
@@ -62122,7 +62136,7 @@ function writePushTokens(tokens) {
   } catch {
   }
 }
-var MOBILE_DIST_DIR = import_path.default.resolve("../mobile/dist");
+var MOBILE_DIST_DIR = import_fs.default.existsSync(import_path.default.resolve("ota-dist")) ? import_path.default.resolve("ota-dist") : import_path.default.resolve("../mobile/dist");
 var OTA_MANIFEST_PATH = import_path.default.resolve("data/ota_manifest.json");
 app.use("/ota-files", import_express.default.static(MOBILE_DIST_DIR));
 function readOtaManifest() {
@@ -62170,9 +62184,9 @@ app.post("/api/mobile/ota/publish", async (req, res) => {
   try {
     const { version: version5, notes = "Nouvelles fonctionnalit\xE9s et am\xE9liorations Koda", skipBuild = false } = req.body || {};
     const targetVersion = String(version5 || "").trim() || `1.0.${Date.now().toString().slice(-4)}`;
-    if (!skipBuild) {
+    const mobileDir = import_path.default.resolve("../mobile");
+    if (!skipBuild && import_fs.default.existsSync(import_path.default.join(mobileDir, "package.json"))) {
       const { exec } = await import("child_process");
-      const mobileDir = import_path.default.resolve("../mobile");
       await new Promise((resolve, reject) => {
         exec("npm run build", { cwd: mobileDir }, (err, _stdout, stderr) => {
           if (err) return reject(new Error(stderr || err.message));

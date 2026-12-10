@@ -7670,14 +7670,12 @@ app.post('/api/dramas/scrape-catalog', async (req, res) => {
         const tier = d.audioTier || '';
 
         if (lang === 'doubled_vf' || lang === 'dubbed') {
+          if (tier === 'subtitled_vostfr' || tier === 'original_vo') return false;
           return (
             tier === 'doubled_vf' ||
             l.includes('doublé') ||
             l.includes('double') ||
-            b.includes('doublé') ||
-            l.includes('vf') ||
-            l.includes('français') ||
-            b.includes('vf')
+            b.includes('doublé')
           );
         }
         if (lang === 'subtitled_vostfr' || lang === 'vostfr') {
@@ -8160,7 +8158,9 @@ app.post('/api/dramas/scrape-url', async (req, res) => {
     }
 
     // Extract drama ID: alphanumeric ID (e.g. "Jg9n4cb9kU", "16520", "16309", etc.)
-    const idParamMatch = input.match(/[?&]id=([a-zA-Z0-9_-]+)/i) || input.match(/(?:detail|watch|movie|drama)[/-]([a-zA-Z0-9_-]+)/i);
+    const idParamMatch =
+      input.match(/[?&](?:id|dramaId|bookId)=([a-zA-Z0-9_-]+)/i) ||
+      input.match(/(?:detail|watch|movie|drama)[/-](?:[a-zA-Z0-9_-]*-)?([a-zA-Z0-9_-]{4,32})(?:[/?#]|$)/i);
     const isPureId = !input.includes('/') && !input.includes('?') && /^[a-zA-Z0-9_-]{3,32}$/.test(input);
     const dramaId = isPureId ? input : (idParamMatch ? idParamMatch[1] : input);
 
@@ -8202,47 +8202,71 @@ app.post('/api/dramas/scrape-url', async (req, res) => {
       audioTier = known.audioTier || (title.toLowerCase().includes('doublé') ? 'doubled_vf' : 'subtitled_vostfr');
     }
 
-    // 2. Fetch live from mirror if not already known in verified database
-    if (!known) {
+    // 2. Fetch live from detail page if not known (or to enrich missing synopsis/episodes)
+    if (!known || !known.synopsis || known.synopsis.includes('Mini-série courte exclusive')) {
       try {
         const { data: pageHtml } = await fetchDramaUrl(canonicalDetailUrl, { 'Cookie': 'app_lang=fr' });
-        if (pageHtml) {
-          const titleMatch = pageHtml.match(/<h[12][^>]*>([^<]+)<\/h[12]>/i) || pageHtml.match(/<title>([^<|]+)/i);
-          const rawFound = titleMatch ? titleMatch[1].trim() : '';
-          if (rawFound && !rawFound.toLowerCase().includes('just a moment') && !rawFound.toLowerCase().includes('cloudflare')) {
-            title = decodeHtmlEntities(rawFound);
+        if (pageHtml && !pageHtml.toLowerCase().includes('just a moment') && !pageHtml.toLowerCase().includes('cloudflare')) {
+          const ogTitleMatch = pageHtml.match(/<meta[^>]+property=["']og:title["'][^>]+content=["']([^"']+)["']/i) ||
+                               pageHtml.match(/<meta[^>]+content=["']([^"']+)["'][^>]+property=["']og:title["']/i);
+          const titleTagMatch = pageHtml.match(/<title>([^<]+)<\/title>/i);
+          const h1Match = pageHtml.match(/<h[12][^>]*>([^<]+)<\/h[12]>/i);
+          const rawTitleCandidate = (ogTitleMatch?.[1] || titleTagMatch?.[1] || h1Match?.[1] || '')
+            .replace(/\s*-\s*Full Episodes.*$/i, '')
+            .replace(/\s*\|\s*(?:FlexPlayer|FlexTV|DramaWave|DramaPops|Dramafren).*$/i, '')
+            .trim();
+          if (rawTitleCandidate && !known) {
+            title = decodeHtmlEntities(rawTitleCandidate);
           }
-          const imgMatch = pageHtml.match(/<img[^>]+src="([^"]+)"[^>]*(?:alt="[^"]*"|class="[^"]*cover[^"]*")/i);
-          if (imgMatch && imgMatch[1].startsWith('http')) {
-            poster = imgMatch[1];
+
+          const ogDescMatch = pageHtml.match(/<meta[^>]+property=["']og:description["'][^>]+content=["']([^"']+)["']/i) ||
+                              pageHtml.match(/<meta[^>]+name=["']description["'][^>]+content=["']([^"']+)["']/i) ||
+                              pageHtml.match(/<meta[^>]+content=["']([^"']+)["'][^>]+(?:property=["']og:description["']|name=["']description["'])/i);
+          if (ogDescMatch?.[1]) {
+            const cleanDesc = decodeHtmlEntities(ogDescMatch[1].trim());
+            if (cleanDesc.length > 10) {
+              synopsis = cleanDesc;
+            }
           }
-          // Count real episode links or parse total eps:
-          const totalEpsMatch = pageHtml.match(/Total:\s*(\d+)\s*Eps/i) || pageHtml.match(/(\d+)\s*(?:Eps|épisodes)/i);
-          if (totalEpsMatch) {
-            episodesCount = parseInt(totalEpsMatch[1], 10);
+
+          const ogImgMatch = pageHtml.match(/<meta[^>]+property=["']og:image["'][^>]+content=["']([^"']+)["']/i) ||
+                             pageHtml.match(/<meta[^>]+content=["']([^"']+)["'][^>]+property=["']og:image["']/i) ||
+                             pageHtml.match(/<img[^>]+src="([^"]+)"[^>]*(?:alt="[^"]*"|class="[^"]*cover[^"]*")/i);
+          if (ogImgMatch?.[1] && ogImgMatch[1].startsWith('http') && !known?.poster) {
+            poster = ogImgMatch[1];
           }
-          const epMatches = pageHtml.match(/page=watch&id=[a-zA-Z0-9_-]+(?:&ep_id=\d+)?&no=(\d+)/gi);
-          if (epMatches && epMatches.length > 0) {
-            episodesCount = Math.max(episodesCount, epMatches.length);
+
+          // Count real episode links on detail page (FlexTV / DramaPops / Dramafren)
+          const flexEpMatches = [...pageHtml.matchAll(/page=watch&id=[a-zA-Z0-9_-]+(?:&ep_id=\d+)?&(?:no|ep)=(\d+)/gi)];
+          if (flexEpMatches.length > 0) {
+            const maxNo = Math.max(...flexEpMatches.map(m => parseInt(m[1], 10)).filter(n => !isNaN(n)));
+            episodesCount = Math.max(flexEpMatches.length, maxNo);
+          } else {
+            const totalEpsMatch = pageHtml.match(/Total:\s*(\d+)\s*Eps/i) || pageHtml.match(/(\d+)\s*(?:Eps|épisodes)/i);
+            if (totalEpsMatch) {
+              episodesCount = parseInt(totalEpsMatch[1], 10);
+            }
           }
         }
       } catch {}
     }
 
-    // Precise 3-Tier Audio classification on title:
-    const tLower = title.toLowerCase();
-    if (tLower.includes('doublé') || tLower.includes('double') || tLower.includes('dubbed') || tLower.includes('voix française')) {
-      audioTier = 'doubled_vf';
-      languageLabel = 'DOUBLÉ VF (Voix off française)';
-      badgeLabel = 'DOUBLÉ VF';
-    } else if (/[àâäéèêëîïôùûüœæç]/i.test(title) || tLower.includes('épouse') || tLower.includes('maman') || tLower.includes('mariée') || tLower.includes('tentation') || tLower.includes('enfant')) {
-      audioTier = 'subtitled_vostfr';
-      languageLabel = 'VF (Français / VOSTFR)';
-      badgeLabel = 'VF • VOSTFR';
-    } else {
-      audioTier = 'original_vo';
-      languageLabel = 'VO (Langue originale)';
-      badgeLabel = 'VO PURE';
+    // Only infer audio tier from title when not already known from verified catalog
+    if (!known?.audioTier) {
+      const tLower = title.toLowerCase();
+      if (tLower.includes('doublé') || tLower.includes('double') || tLower.includes('dubbed') || tLower.includes('voix française')) {
+        audioTier = 'doubled_vf';
+        languageLabel = 'DOUBLÉ VF (Voix off française)';
+        badgeLabel = 'DOUBLÉ VF';
+      } else if (/[àâäéèêëîïôùûüœæç]/i.test(title) || tLower.includes('épouse') || tLower.includes('maman') || tLower.includes('mariée') || tLower.includes('tentation') || tLower.includes('enfant')) {
+        audioTier = 'subtitled_vostfr';
+        languageLabel = 'VF (Français / VOSTFR)';
+        badgeLabel = 'VF • VOSTFR';
+      } else {
+        audioTier = 'original_vo';
+        languageLabel = 'VO (Langue originale)';
+        badgeLabel = 'VO PURE';
+      }
     }
 
     // Probe Episode 1 real stream URL for DramaPops or any cdn-<platform>.dramafren.org platform
