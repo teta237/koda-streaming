@@ -113,6 +113,7 @@ export const MediaDetailScreen: React.FC<MediaDetailScreenProps> = ({
   const currentCandidateIdxRef = useRef<number>(0);
   const triedNativeExoRef = useRef<boolean>(false);
   const [resolvedStreamUrl, setResolvedStreamUrl] = useState<string | null>(null);
+  const [embedFallbackUrl, setEmbedFallbackUrl] = useState<string | null>(null);
   const [streamError, setStreamError] = useState<string | null>(null);
   const [streamHeaders, setStreamHeaders] = useState<Record<string, string> | undefined>(undefined);
   const [isResolvingStream, setIsResolvingStream] = useState<boolean>(false);
@@ -400,11 +401,16 @@ export const MediaDetailScreen: React.FC<MediaDetailScreenProps> = ({
     const base = getBaseApiUrl();
 
     // Collect ALL available servers for this media/episode to try in priority order
-    const allServers = selectedEpisode?.servers || activeMedia.servers || [];
+    const epServers = selectedEpisode?.servers || [];
+    const mediaServers = activeMedia.servers || [];
+    const allServers = [...epServers, ...mediaServers.filter((ms) => !epServers.some((es) => (es.embedUrl || es.directUrl) === (ms.embedUrl || ms.directUrl)))];
     const serversForLang = allServers.filter((s) => s.language === selectedLanguage);
-    const orderedServers = serversForLang.length > 0 ? serversForLang : allServers;
+    const orderedServers = [
+      ...serversForLang,
+      ...allServers.filter((s) => s.language !== selectedLanguage),
+    ];
 
-    // Build list of candidate URLs: direct first, then all server embedUrls (prioritize fsvid over vidzy/fsprotect)
+    // Build list of candidate URLs: direct first, then all server embedUrls (prioritize fsvid/lplaygo over vidzy/fsprotect)
     const rawCandidates: string[] = [];
     if (targetUrl && targetUrl.startsWith('http')) rawCandidates.push(targetUrl);
     for (const srv of orderedServers) {
@@ -417,66 +423,96 @@ export const MediaDetailScreen: React.FC<MediaDetailScreenProps> = ({
       const l = u.toLowerCase();
       if (l.includes('.m3u8') || l.includes('.mp4')) return 0;
       if (l.includes('fsvid.') || l.includes('lplaygo.') || l.includes('lulustream.')) return 1;
-      if (l.includes('vidzy.')) return 2;
+      if (l.includes('vidzy.')) return 3;
       if (l.includes('fsprotect.')) return 4;
-      return 3;
+      return 2;
     };
     const candidateUrls = [...rawCandidates].sort((a, b) => scoreCandidate(a) - scoreCandidate(b));
     candidateUrlsRef.current = candidateUrls;
     currentCandidateIdxRef.current = 0;
 
-    // Try each candidate URL locally on device first (0 VPS load), then fallback to edge/backend
+    // Resolve single candidate URL (device-first, then Edge/Backend)
+    const resolveOne = async (url: string, idx: number): Promise<{ streamUrl: string; backupStream: string; headers?: Record<string, string>; idx: number; sourceUrl: string }> => {
+      // 1. Direct client-side extraction via CapacitorHttp (uses phone IP, bypasses CORS & VPS)
+      try {
+        const localRes = await extractStreamLocally(url);
+        if (localRes?.streamUrl && !localRes.streamUrl.includes('/sample.mp4') && !localRes.streamUrl.includes('BigBuckBunny')) {
+          return {
+            streamUrl: localRes.streamUrl,
+            backupStream: `${base}/api/proxy-stream?url=${encodeURIComponent(localRes.streamUrl)}`,
+            headers: localRes.headers,
+            idx,
+            sourceUrl: url,
+          };
+        }
+      } catch {}
+
+      // 2. Edge / Backend resolver with fast 6.5s timeout
+      const resp = await fetch(`${base}/api/stream-url?url=${encodeURIComponent(url)}`, {
+        signal: typeof AbortSignal !== 'undefined' && AbortSignal.timeout ? AbortSignal.timeout(6500) : undefined,
+      });
+      const data = await resp.json();
+      if (data.success && data.streamUrl && !data.streamUrl.includes('/sample.mp4') && !data.streamUrl.includes('BigBuckBunny')) {
+        return {
+          streamUrl: data.streamUrl,
+          backupStream: data.proxyUrl ? `${base}${data.proxyUrl}` : '',
+          idx,
+          sourceUrl: url,
+        };
+      }
+      throw new Error('No stream');
+    };
+
+    // Probe all servers in parallel batches so broken servers (like vidzy 522) are bypassed silently in ~1-2s
     async function tryResolveStream() {
       triedNativeExoRef.current = false;
       setStreamHeaders(undefined);
-      for (let i = 0; i < candidateUrls.length; i++) {
-        const url = candidateUrls[i];
+      setEmbedFallbackUrl(null);
+
+      for (let start = 0; start < candidateUrls.length; start += 4) {
         if (isCancelled) return;
+        const batch = candidateUrls.slice(start, start + 4);
         try {
-          // 1. Direct client-side extraction via CapacitorHttp (uses phone IP, bypasses CORS & VPS)
-          const localRes = await extractStreamLocally(url).catch(() => null);
+          const winner = await Promise.any(batch.map((u, offset) => resolveOne(u, start + offset)));
           if (isCancelled) return;
-          if (localRes?.streamUrl && !localRes.streamUrl.includes('/sample.mp4') && !localRes.streamUrl.includes('BigBuckBunny')) {
-            await registerNativeStreamHeaders(localRes.streamUrl, localRes.headers);
+          if (winner.headers) {
+            await registerNativeStreamHeaders(winner.streamUrl, winner.headers);
             if (isCancelled) return;
-            setStreamHeaders(localRes.headers);
-            const backupStream = `${base}/api/proxy-stream?url=${encodeURIComponent(localRes.streamUrl)}`;
-            if (!candidateUrlsRef.current.includes(backupStream)) {
-              candidateUrlsRef.current.splice(i + 1, 0, backupStream);
-            }
-            currentCandidateIdxRef.current = i;
-            setIsResolvingStream(false);
-            setResolvedStreamUrl(localRes.streamUrl);
-            return;
+            setStreamHeaders(winner.headers);
+          } else {
+            await clearNativeStreamHeaders();
           }
-
-          await clearNativeStreamHeaders();
-
-          // 2. Fallback to Edge / Backend resolver — still play direct streamUrl FIRST (proxy only as last resort)
-          const resp = await fetch(`${base}/api/stream-url?url=${encodeURIComponent(url)}`, {
-            signal: typeof AbortSignal !== 'undefined' && AbortSignal.timeout ? AbortSignal.timeout(7000) : undefined,
-          });
-          const data = await resp.json();
-          if (isCancelled) return;
-          if (data.success && data.streamUrl && !data.streamUrl.includes('/sample.mp4') && !data.streamUrl.includes('BigBuckBunny')) {
-            const primaryStream = data.streamUrl;
-            const backupStream = data.proxyUrl ? `${base}${data.proxyUrl}` : '';
-            if (backupStream && !candidateUrlsRef.current.includes(backupStream)) {
-              candidateUrlsRef.current.splice(i + 1, 0, backupStream);
-            }
-            currentCandidateIdxRef.current = i;
-            setIsResolvingStream(false);
-            setResolvedStreamUrl(primaryStream);
-            return;
+          if (winner.backupStream && !candidateUrlsRef.current.includes(winner.backupStream)) {
+            candidateUrlsRef.current.splice(winner.idx + 1, 0, winner.backupStream);
           }
+          currentCandidateIdxRef.current = winner.idx;
+          setIsResolvingStream(false);
+          setEmbedFallbackUrl(null);
+          setResolvedStreamUrl(winner.streamUrl);
+          return;
         } catch {
-          // This server failed, try next
+          // Batch failed, try next batch
         }
       }
+
+      // All direct extractors failed — check if a clean iframe embed server is available
+      const embedCandidate = candidateUrls.find((u) => {
+        const l = u.toLowerCase();
+        return !l.includes('vidzy.') && !l.includes('fsprotect.') && (l.includes('lplaygo.') || l.includes('fsvid.') || l.includes('uqload.') || l.includes('vidara.') || l.includes('voe.'));
+      });
+      if (!isCancelled && embedCandidate) {
+        setIsResolvingStream(false);
+        setResolvedStreamUrl(null);
+        setStreamError(null);
+        setEmbedFallbackUrl(embedCandidate);
+        return;
+      }
+
       // All servers exhausted — never play /ref_video.mp4
       if (!isCancelled) {
         setIsResolvingStream(false);
         setResolvedStreamUrl(null);
+        setEmbedFallbackUrl(null);
         setStreamError('Flux vidéo source indisponible pour ce serveur.');
       }
     }
@@ -978,6 +1014,15 @@ export const MediaDetailScreen: React.FC<MediaDetailScreenProps> = ({
         }`}
       >
         {/* VIDEO ELEMENT (100% NOTRE PROPRE LECTEUR NATIF, ZÉRO LECTEUR DISTANT) */}
+        {embedFallbackUrl && !resolvedStreamUrl && hasStarted && (
+          <iframe
+            src={embedFallbackUrl}
+            className="w-full h-full border-0 z-10"
+            allow="autoplay; encrypted-media; picture-in-picture; fullscreen"
+            allowFullScreen
+            title={media.title}
+          />
+        )}
         <video
           ref={videoRef}
           playsInline
