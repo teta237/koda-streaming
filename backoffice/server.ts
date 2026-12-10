@@ -935,10 +935,39 @@ function isServerUrlDown(url: string): boolean {
   return false;
 }
 
+function isExtractablePlayableUrl(url: string): boolean {
+  const low = String(url || '').toLowerCase();
+  if (!low || !low.startsWith('http')) return false;
+  if (isServerUrlDown(low)) return false;
+  if (low.includes('.m3u8') || low.includes('.mp4') || low.includes('.webm')) return true;
+  if (
+    low.includes('fsvid.') ||
+    low.includes('lplaygo.') ||
+    low.includes('lulustream.') ||
+    low.includes('luluvid.') ||
+    low.includes('sendvid.') ||
+    low.includes('filelions.') ||
+    low.includes('streamwish.') ||
+    low.includes('dramafren.org') ||
+    low.includes('flextv.cc') ||
+    low.includes('mydramawave.com') ||
+    low.includes('dailymotion.com') ||
+    low.includes('dai.ly') ||
+    low.includes('youtube.com') ||
+    low.includes('youtu.be')
+  ) {
+    return true;
+  }
+  if (low.includes('vidzy.')) {
+    return Boolean(STREAM_HOST_HEALTH['vidzy.org']?.healthy);
+  }
+  return false;
+}
+
 function prioritizeWorkingServers(servers: any[] = [], filterDown: boolean = false): any[] {
   if (!Array.isArray(servers) || servers.length === 0) return [];
   const list = filterDown
-    ? servers.filter((s) => !isServerUrlDown(s?.directUrl || s?.embedUrl || ''))
+    ? servers.filter((s) => isExtractablePlayableUrl(s?.directUrl || s?.embedUrl || ''))
     : servers;
   const effectiveList = list.length > 0 ? list : (filterDown ? [] : servers);
 
@@ -1359,16 +1388,8 @@ function hasHealthyPlayableServer(item: any): boolean {
   }
   if (urls.length === 0) return false;
 
-  const downHosts = Object.entries(STREAM_HOST_HEALTH)
-    .filter(([, v]) => !v.healthy)
-    .map(([h]) => h);
-
-  // Keep item if at least one server URL is NOT on a currently-down host and NOT an expired fsprotect link
-  return urls.some((u) => {
-    const low = u.toLowerCase();
-    if (low.includes('fsprotect.link')) return false;
-    return !downHosts.some((dh) => low.includes(dh));
-  });
+  // Strictly keep item ONLY if at least one server URL is genuinely extractable and currently UP
+  return urls.some((u) => isExtractablePlayableUrl(u));
 }
 
 // Dedicated Mobile Catalog & Sync API

@@ -54405,9 +54405,22 @@ function isServerUrlDown(url) {
   }
   return false;
 }
+function isExtractablePlayableUrl(url) {
+  const low = String(url || "").toLowerCase();
+  if (!low || !low.startsWith("http")) return false;
+  if (isServerUrlDown(low)) return false;
+  if (low.includes(".m3u8") || low.includes(".mp4") || low.includes(".webm")) return true;
+  if (low.includes("fsvid.") || low.includes("lplaygo.") || low.includes("lulustream.") || low.includes("luluvid.") || low.includes("sendvid.") || low.includes("filelions.") || low.includes("streamwish.") || low.includes("dramafren.org") || low.includes("flextv.cc") || low.includes("mydramawave.com") || low.includes("dailymotion.com") || low.includes("dai.ly") || low.includes("youtube.com") || low.includes("youtu.be")) {
+    return true;
+  }
+  if (low.includes("vidzy.")) {
+    return Boolean(STREAM_HOST_HEALTH["vidzy.org"]?.healthy);
+  }
+  return false;
+}
 function prioritizeWorkingServers(servers = [], filterDown = false) {
   if (!Array.isArray(servers) || servers.length === 0) return [];
-  const list = filterDown ? servers.filter((s) => !isServerUrlDown(s?.directUrl || s?.embedUrl || "")) : servers;
+  const list = filterDown ? servers.filter((s) => isExtractablePlayableUrl(s?.directUrl || s?.embedUrl || "")) : servers;
   const effectiveList = list.length > 0 ? list : filterDown ? [] : servers;
   const score = (s) => {
     const u = String(s?.directUrl || s?.embedUrl || "").toLowerCase();
@@ -54768,12 +54781,7 @@ function hasHealthyPlayableServer(item) {
     }
   }
   if (urls.length === 0) return false;
-  const downHosts = Object.entries(STREAM_HOST_HEALTH).filter(([, v]) => !v.healthy).map(([h]) => h);
-  return urls.some((u) => {
-    const low = u.toLowerCase();
-    if (low.includes("fsprotect.link")) return false;
-    return !downHosts.some((dh) => low.includes(dh));
-  });
+  return urls.some((u) => isExtractablePlayableUrl(u));
 }
 app.get(["/api/mobile/catalog", "/api/mobile/sync"], (req, res) => {
   try {
