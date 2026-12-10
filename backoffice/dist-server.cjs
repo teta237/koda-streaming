@@ -54661,6 +54661,77 @@ data: ${JSON.stringify({
     mobileSseClients.delete(res);
   });
 });
+var MONITORED_STREAM_HOSTS = ["vidzy.org", "vidhsareup.io"];
+var STREAM_HOST_HEALTH = {
+  "vidzy.org": { healthy: false, status: 522, lastChecked: 0 },
+  "vidhsareup.io": { healthy: false, status: 0, lastChecked: 0 }
+};
+async function refreshStreamHostHealth() {
+  let changed = false;
+  await Promise.all(
+    MONITORED_STREAM_HOSTS.map(async (host) => {
+      const prev = STREAM_HOST_HEALTH[host]?.healthy;
+      let healthy = false;
+      let status = 0;
+      try {
+        const resp = await fetch(`https://${host}/`, {
+          method: "GET",
+          signal: AbortSignal.timeout(4500),
+          headers: { "User-Agent": "Mozilla/5.0" }
+        });
+        status = resp.status;
+        healthy = resp.status < 500;
+      } catch {
+        healthy = false;
+        status = 0;
+      }
+      STREAM_HOST_HEALTH[host] = { healthy, status, lastChecked: Date.now() };
+      if (prev !== healthy) changed = true;
+    })
+  );
+  if (changed) {
+    _mobileCatalogLiteResponseCache = null;
+    _mobileCatalogResponseCache = null;
+  }
+  console.log(
+    "[Host Health]",
+    Object.entries(STREAM_HOST_HEALTH).map(([h, v]) => `${h}=${v.healthy ? "UP" : "DOWN"}(${v.status})`).join(", ")
+  );
+}
+setTimeout(() => {
+  refreshStreamHostHealth().catch(() => {
+  });
+}, 2e3);
+setInterval(() => {
+  refreshStreamHostHealth().catch(() => {
+  });
+}, 5 * 60 * 1e3);
+function hasHealthyPlayableServer(item) {
+  if (!item) return false;
+  if (item.category === "drama-short" || item.isShortDrama || item.type === "short-drama") return true;
+  const urls = [];
+  if (typeof item.directVideoUrl === "string" && item.directVideoUrl.startsWith("http")) urls.push(item.directVideoUrl);
+  if (Array.isArray(item.servers)) {
+    for (const s of item.servers) {
+      const u = s?.directUrl || s?.embedUrl;
+      if (typeof u === "string" && u.startsWith("http")) urls.push(u);
+    }
+  }
+  const ep0Servers = item.seasons?.[0]?.episodes?.[0]?.servers;
+  if (Array.isArray(ep0Servers)) {
+    for (const s of ep0Servers) {
+      const u = s?.directUrl || s?.embedUrl;
+      if (typeof u === "string" && u.startsWith("http")) urls.push(u);
+    }
+  }
+  if (urls.length === 0) return false;
+  const downHosts = Object.entries(STREAM_HOST_HEALTH).filter(([, v]) => !v.healthy).map(([h]) => h);
+  return urls.some((u) => {
+    const low = u.toLowerCase();
+    if (low.includes("fsprotect.link")) return false;
+    return !downHosts.some((dh) => low.includes(dh));
+  });
+}
 app.get(["/api/mobile/catalog", "/api/mobile/sync"], (req, res) => {
   try {
     res.set("Cache-Control", "no-store, no-cache, must-revalidate");
@@ -54672,7 +54743,7 @@ app.get(["/api/mobile/catalog", "/api/mobile/sync"], (req, res) => {
     if (!hasQueryFilters && isLite) {
       if (!_mobileCatalogLiteResponseCache) {
         const catalog2 = readCatalogDb().map((item, index) => sanitizeMediaForMobile(item, index));
-        const published2 = catalog2.filter((m) => m.isPublished !== false).map(({ seasons, servers, ...rest }) => ({
+        const published2 = catalog2.filter((m) => m.isPublished !== false && hasHealthyPlayableServer(m)).map(({ seasons, servers, ...rest }) => ({
           ...rest,
           seasonsCount: Array.isArray(seasons) ? seasons.length : 0,
           episodesCount: Array.isArray(seasons) ? seasons.reduce((acc, s) => acc + (Array.isArray(s?.episodes) ? s.episodes.length : 0), 0) : 0
@@ -54686,6 +54757,7 @@ app.get(["/api/mobile/catalog", "/api/mobile/sync"], (req, res) => {
           totalCount: catalog2.length,
           publishedCount: published2.length,
           filteredCount: published2.length,
+          hostHealth: STREAM_HOST_HEALTH,
           lastUpdated: (/* @__PURE__ */ new Date()).toISOString(),
           timestamp: Date.now(),
           items: published2
@@ -54705,7 +54777,7 @@ app.get(["/api/mobile/catalog", "/api/mobile/sync"], (req, res) => {
     if (!hasQueryFilters) {
       if (!_mobileCatalogResponseCache) {
         const catalog2 = readCatalogDb().map((item, index) => sanitizeMediaForMobile(item, index));
-        const published2 = catalog2.filter((m) => m.isPublished !== false);
+        const published2 = catalog2.filter((m) => m.isPublished !== false && hasHealthyPlayableServer(m));
         const payload = JSON.stringify({
           success: true,
           autoSync: true,
@@ -54714,6 +54786,7 @@ app.get(["/api/mobile/catalog", "/api/mobile/sync"], (req, res) => {
           totalCount: catalog2.length,
           publishedCount: published2.length,
           filteredCount: published2.length,
+          hostHealth: STREAM_HOST_HEALTH,
           lastUpdated: (/* @__PURE__ */ new Date()).toISOString(),
           timestamp: Date.now(),
           items: published2
@@ -54731,7 +54804,7 @@ app.get(["/api/mobile/catalog", "/api/mobile/sync"], (req, res) => {
       return res.send(_mobileCatalogResponseCache.raw);
     }
     const catalog = readCatalogDb().map((item, index) => sanitizeMediaForMobile(item, index));
-    const published = catalog.filter((m) => m.isPublished !== false);
+    const published = catalog.filter((m) => m.isPublished !== false && hasHealthyPlayableServer(m));
     let filtered = published;
     if (req.query.category) {
       filtered = filtered.filter((m) => m.category === req.query.category);

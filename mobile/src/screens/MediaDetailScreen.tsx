@@ -461,9 +461,9 @@ export const MediaDetailScreen: React.FC<MediaDetailScreenProps> = ({
         }
       } catch {}
 
-      // 2. Edge / Backend resolver with fast 6.5s timeout
+      // 2. Edge / Backend resolver with 12s timeout (handles slower fsvid/lplaygo responses)
       const resp = await fetch(`${base}/api/stream-url?url=${encodeURIComponent(url)}`, {
-        signal: typeof AbortSignal !== 'undefined' && AbortSignal.timeout ? AbortSignal.timeout(6500) : undefined,
+        signal: typeof AbortSignal !== 'undefined' && AbortSignal.timeout ? AbortSignal.timeout(12000) : undefined,
       });
       const data = await resp.json();
       if (data.success && data.streamUrl && !data.streamUrl.includes('/sample.mp4') && !data.streamUrl.includes('BigBuckBunny')) {
