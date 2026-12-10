@@ -94,7 +94,11 @@ export const MediaDetailScreen: React.FC<MediaDetailScreenProps> = ({
 
   // Hydrated media (ensures full seasons/episodes even when catalog loaded via ?lite=1)
   const [hydratedMedia, setHydratedMedia] = useState<MediaItem>(media);
+  const [hydratedForId, setHydratedForId] = useState<string | null>(null);
   const activeMedia = hydratedMedia.id === media.id ? hydratedMedia : media;
+  const isHydrated = hydratedForId === media.id;
+  const resolvedStreamUrlRef = useRef<string | null>(null);
+  const [resolveAttempt, setResolveAttempt] = useState<number>(0);
 
   // Playback State
   const [isPlaying, setIsPlaying] = useState<boolean>(false);
@@ -176,11 +180,16 @@ export const MediaDetailScreen: React.FC<MediaDetailScreenProps> = ({
     setSelectedSeasonNumber(firstSeasonNum);
     setSelectedEpisode(media.seasons?.[0]?.episodes?.[0]);
 
-    // If media came from ?lite=1 without seasons, fetch full details immediately
-    if (!media.seasons || media.seasons.length === 0) {
-      let cancelled = false;
-      fetchMediaById(media.id).then((full) => {
-        if (!cancelled && full) {
+    // Always fetch full details (local/lite catalog copies may miss backup servers like fsvid/lplaygo)
+    setHydratedForId(null);
+    let cancelled = false;
+    const hydrateTimeout = setTimeout(() => {
+      if (!cancelled) setHydratedForId(media.id);
+    }, 6000);
+    fetchMediaById(media.id)
+      .then((full) => {
+        if (cancelled) return;
+        if (full) {
           setHydratedMedia(full);
           if (full.seasons && full.seasons.length > 0) {
             const s1 = full.seasons[0];
@@ -188,11 +197,16 @@ export const MediaDetailScreen: React.FC<MediaDetailScreenProps> = ({
             setSelectedEpisode((prev) => prev || s1.episodes?.[0]);
           }
         }
+      })
+      .catch(() => {})
+      .finally(() => {
+        clearTimeout(hydrateTimeout);
+        if (!cancelled) setHydratedForId(media.id);
       });
-      return () => {
-        cancelled = true;
-      };
-    }
+    return () => {
+      cancelled = true;
+      clearTimeout(hydrateTimeout);
+    };
   }, [media.id]);
 
   // UI Tabs & Modals
@@ -453,9 +467,17 @@ export const MediaDetailScreen: React.FC<MediaDetailScreenProps> = ({
       });
       const data = await resp.json();
       if (data.success && data.streamUrl && !data.streamUrl.includes('/sample.mp4') && !data.streamUrl.includes('BigBuckBunny')) {
+        const proxyFull = data.proxyUrl ? `${base}${data.proxyUrl}` : '';
+        const needsWebProxy =
+          !Capacitor.isNativePlatform() &&
+          Boolean(proxyFull) &&
+          (data.streamUrl.includes('fsvid.') ||
+            data.streamUrl.includes('cdn-tnmr.') ||
+            data.streamUrl.includes('lplaygo.') ||
+            data.streamUrl.includes('lulustream.'));
         return {
-          streamUrl: data.streamUrl,
-          backupStream: data.proxyUrl ? `${base}${data.proxyUrl}` : '',
+          streamUrl: needsWebProxy ? proxyFull : data.streamUrl,
+          backupStream: needsWebProxy ? data.streamUrl : proxyFull,
           idx,
           sourceUrl: url,
         };
@@ -487,12 +509,20 @@ export const MediaDetailScreen: React.FC<MediaDetailScreenProps> = ({
           }
           currentCandidateIdxRef.current = winner.idx;
           setIsResolvingStream(false);
+          setStreamError(null);
           setEmbedFallbackUrl(null);
+          resolvedStreamUrlRef.current = winner.streamUrl;
           setResolvedStreamUrl(winner.streamUrl);
+          setResolveAttempt((n) => n + 1);
           return;
         } catch {
           // Batch failed, try next batch
         }
+      }
+
+      // If full catalog details are still loading, wait silently instead of flashing an error!
+      if (!isHydrated) {
+        return;
       }
 
       // All direct extractors failed — check if a clean iframe embed server is available
@@ -503,6 +533,7 @@ export const MediaDetailScreen: React.FC<MediaDetailScreenProps> = ({
       if (!isCancelled && embedCandidate) {
         setIsResolvingStream(false);
         setResolvedStreamUrl(null);
+        resolvedStreamUrlRef.current = null;
         setStreamError(null);
         setEmbedFallbackUrl(embedCandidate);
         return;
@@ -512,6 +543,7 @@ export const MediaDetailScreen: React.FC<MediaDetailScreenProps> = ({
       if (!isCancelled) {
         setIsResolvingStream(false);
         setResolvedStreamUrl(null);
+        resolvedStreamUrlRef.current = null;
         setEmbedFallbackUrl(null);
         setStreamError('Flux vidéo source indisponible pour ce serveur.');
       }
@@ -520,16 +552,17 @@ export const MediaDetailScreen: React.FC<MediaDetailScreenProps> = ({
     setStreamError(null);
     if (candidateUrls.length > 0) {
       tryResolveStream();
-    } else {
+    } else if (isHydrated) {
       setIsResolvingStream(false);
       setResolvedStreamUrl(null);
+      resolvedStreamUrlRef.current = null;
       setStreamError('Aucune source vidéo disponible pour ce média.');
     }
 
     return () => {
       isCancelled = true;
     };
-  }, [media.id, selectedEpisode?.id, selectedLanguage]);
+  }, [media.id, selectedEpisode?.id, selectedLanguage, isHydrated, hydratedMedia]);
 
   // Silent automatic failover to Native ExoPlayer or next backup server on playback/HLS error
   const switchToNextBackupServer = async (): Promise<boolean> => {
@@ -706,7 +739,7 @@ export const MediaDetailScreen: React.FC<MediaDetailScreenProps> = ({
         hlsRef.current = null;
       }
     };
-  }, [resolvedStreamUrl]);
+  }, [resolvedStreamUrl, resolveAttempt]);
 
   // Resume/start inline playback (YouTube-style: never auto-enlarge unless user taps Fullscreen)
   useEffect(() => {
