@@ -85,9 +85,14 @@ export const PushAndInAppStudio: React.FC<PushAndInAppStudioProps> = ({
 
   // Push form
   const [pushTitle, setPushTitle] = useState(
-    catalog[0]?.title ? `${catalog[0].title} - Il est disponible en 4K VF` : 'Nouveau contenu disponible en 4K VF'
+    catalog[0]?.title
+      ? `🔥 NOUVEAUTÉ : ${catalog[0].title} disponible en 4K VF !`
+      : '🔥 NOUVEAUTÉ : Gladiator II disponible en 4K VF !'
   );
-  const [pushBody, setPushBody] = useState('Retrouvez le blockbuster de l\'année en streaming fluide avec son Dolby Atmos sur votre smartphone.');
+  const [pushBody, setPushBody] = useState(
+    catalog[0]?.synopsis?.trim() ||
+      'Retrouvez le blockbuster de l\'année en streaming fluide avec son Dolby Atmos sur votre smartphone.'
+  );
   const [pushImageUrl, setPushImageUrl] = useState('');
   const [pushActionType, setPushActionType] = useState<'media' | 'url' | 'tab' | 'none'>('media');
   const [pushTargetMediaId, setPushTargetMediaId] = useState(catalog[0]?.id || '');
@@ -577,32 +582,47 @@ export const PushAndInAppStudio: React.FC<PushAndInAppStudioProps> = ({
                     <label className="block text-xs font-bold text-zinc-300">
                       Sélectionner le média à ouvrir ({filteredMedia.length}) :
                     </label>
-                    <button
-                      type="button"
-                      onClick={() => setIsPushMediaDropdownOpen(prev => !prev)}
-                      className="w-full bg-black/60 border border-zinc-800 hover:border-zinc-600 rounded-xl p-3 text-left text-white text-xs flex items-center justify-between gap-2 focus:outline-none focus:border-red-500"
-                    >
-                      <span className="truncate">
-                        {currentSelected
-                          ? `${currentSelected.title} (${getTypeLabel(currentSelected)})`
-                          : 'Choisir un film, série, manga ou short...'}
-                      </span>
-                      <ChevronRight className={`w-4 h-4 text-zinc-400 shrink-0 transition-transform ${isPushMediaDropdownOpen ? 'rotate-90' : ''}`} />
-                    </button>
+                    <div className="relative">
+                      <input
+                        type="text"
+                        value={
+                          isPushMediaDropdownOpen
+                            ? pushMediaSearch
+                            : currentSelected
+                            ? `${currentSelected.title} (${getTypeLabel(currentSelected)})`
+                            : pushMediaSearch
+                        }
+                        onFocus={() => {
+                          setPushMediaSearch('');
+                          setIsPushMediaDropdownOpen(true);
+                        }}
+                        onBlur={() => {
+                          setTimeout(() => setIsPushMediaDropdownOpen(false), 180);
+                        }}
+                        onChange={(e) => {
+                          setPushMediaSearch(e.target.value);
+                          setIsPushMediaDropdownOpen(true);
+                        }}
+                        placeholder="Rechercher ou sélectionner un film, série, manga, short..."
+                        className="w-full bg-black/60 border border-zinc-800 hover:border-zinc-600 focus:border-red-500 rounded-xl p-3 pr-9 text-white text-xs focus:outline-none transition-colors"
+                      />
+                      <button
+                        type="button"
+                        onMouseDown={(e) => {
+                          e.preventDefault();
+                          if (!isPushMediaDropdownOpen) setPushMediaSearch('');
+                          setIsPushMediaDropdownOpen(prev => !prev);
+                        }}
+                        className="absolute right-2.5 top-1/2 -translate-y-1/2 text-zinc-400 hover:text-white"
+                        tabIndex={-1}
+                      >
+                        <ChevronRight className={`w-4 h-4 transition-transform ${isPushMediaDropdownOpen ? 'rotate-90' : ''}`} />
+                      </button>
+                    </div>
 
                     {isPushMediaDropdownOpen && (
                       <div className="absolute left-0 right-0 top-full mt-1 z-50 bg-[#0d1018] border border-zinc-700 rounded-xl shadow-2xl overflow-hidden">
-                        <div className="p-2 border-b border-zinc-800 bg-black/60">
-                          <input
-                            type="text"
-                            autoFocus
-                            value={pushMediaSearch}
-                            onChange={(e) => setPushMediaSearch(e.target.value)}
-                            placeholder="Rechercher un film, série, manga, short..."
-                            className="w-full bg-zinc-900 border border-zinc-700 rounded-lg px-2.5 py-1.5 text-white text-xs focus:outline-none focus:border-red-500"
-                          />
-                        </div>
-                        <div className="max-h-56 overflow-y-auto divide-y divide-zinc-800/60">
+                        <div className="max-h-60 overflow-y-auto divide-y divide-zinc-800/60">
                           {filteredMedia.length === 0 ? (
                             <div className="p-3 text-center text-xs text-zinc-500">Aucun média trouvé</div>
                           ) : (
@@ -610,9 +630,15 @@ export const PushAndInAppStudio: React.FC<PushAndInAppStudioProps> = ({
                               <button
                                 key={m.id}
                                 type="button"
-                                onClick={() => {
+                                onMouseDown={(e) => {
+                                  e.preventDefault();
                                   setPushTargetMediaId(m.id);
-                                  setPushTitle(`${m.title} - Il est disponible en 4K VF`);
+                                  setPushTitle(`🔥 NOUVEAUTÉ : ${m.title} disponible en 4K VF !`);
+                                  setPushBody(
+                                    (m.synopsis || '').trim() ||
+                                      `Découvrez "${m.title}" maintenant en streaming haute définition VF & VOSTFR sur Koda.`
+                                  );
+                                  setPushMediaSearch('');
                                   setIsPushMediaDropdownOpen(false);
                                 }}
                                 className={`w-full px-3 py-2 text-left text-xs flex items-center gap-2.5 hover:bg-zinc-800/80 transition-colors ${
@@ -807,32 +833,34 @@ export const PushAndInAppStudio: React.FC<PushAndInAppStudioProps> = ({
                       <span className="text-[10px] text-zinc-400">À l'instant</span>
                     </div>
 
-                    {/* Content */}
-                    <div>
-                      <h4 className="text-xs font-bold text-white leading-tight">
-                        {pushTitle || 'Titre de la notification'}
-                      </h4>
-                      <p className="text-[11px] text-zinc-300 mt-1 line-clamp-3 leading-snug">
-                        {pushBody || 'Corps du message reçu par le smartphone...'}
-                      </p>
-                    </div>
-
-                    {/* Rich Image thumbnail if present (custom URL or selected media cover poster) */}
+                    {/* Content + Right Vertical Cover Poster */}
                     {(() => {
                       const previewMedia = pushActionType === 'media'
                         ? catalog.find(x => x.id === pushTargetMediaId)
                         : undefined;
                       const previewImg = pushImageUrl.trim() || previewMedia?.poster || previewMedia?.backdrop || '';
-                      return previewImg ? (
-                        <div className="rounded-xl overflow-hidden max-h-32 border border-zinc-800/80 mt-1">
-                          <img
-                            src={previewImg}
-                            alt="Push Banner"
-                            className="w-full h-full object-cover"
-                            onError={(e) => ((e.target as HTMLElement).style.display = 'none')}
-                          />
+                      return (
+                        <div className="flex items-stretch gap-3">
+                          <div className="flex-1 min-w-0">
+                            <h4 className="text-xs font-bold text-white leading-tight">
+                              {pushTitle || 'Titre de la notification'}
+                            </h4>
+                            <p className="text-[11px] text-zinc-300 mt-1 line-clamp-4 leading-snug">
+                              {pushBody || 'Corps du message reçu par le smartphone...'}
+                            </p>
+                          </div>
+                          {previewImg && (
+                            <div className="w-16 h-24 rounded-xl overflow-hidden border border-zinc-800/80 shrink-0 bg-zinc-950">
+                              <img
+                                src={previewImg}
+                                alt="Push Cover"
+                                className="w-full h-full object-cover"
+                                onError={(e) => ((e.target as HTMLElement).style.display = 'none')}
+                              />
+                            </div>
+                          )}
                         </div>
-                      ) : null;
+                      );
                     })()}
 
                     {/* Action button preview */}
