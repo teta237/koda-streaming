@@ -26,6 +26,10 @@ export function getBaseApiUrl(): string {
     if (Capacitor.isNativePlatform()) {
       return DEFAULT_NATIVE_API_URL;
     }
+    const host = window.location.hostname;
+    if (host && host !== 'localhost' && host !== '127.0.0.1') {
+      return DEFAULT_NATIVE_API_URL;
+    }
   }
   return ''; // Relative '/api' (proxied by Vite to localhost:3005)
 }

@@ -404,15 +404,24 @@ export const MediaDetailScreen: React.FC<MediaDetailScreenProps> = ({
     const serversForLang = allServers.filter((s) => s.language === selectedLanguage);
     const orderedServers = serversForLang.length > 0 ? serversForLang : allServers;
 
-    // Build list of candidate URLs: direct first, then all server embedUrls
-    const candidateUrls: string[] = [];
-    if (targetUrl && targetUrl.startsWith('http')) candidateUrls.push(targetUrl);
+    // Build list of candidate URLs: direct first, then all server embedUrls (prioritize fsvid over vidzy/fsprotect)
+    const rawCandidates: string[] = [];
+    if (targetUrl && targetUrl.startsWith('http')) rawCandidates.push(targetUrl);
     for (const srv of orderedServers) {
       const u = srv.directUrl || srv.embedUrl;
-      if (u && u.startsWith('http') && !candidateUrls.includes(u)) {
-        candidateUrls.push(u);
+      if (u && u.startsWith('http') && !rawCandidates.includes(u)) {
+        rawCandidates.push(u);
       }
     }
+    const scoreCandidate = (u: string) => {
+      const l = u.toLowerCase();
+      if (l.includes('.m3u8') || l.includes('.mp4')) return 0;
+      if (l.includes('fsvid.')) return 1;
+      if (l.includes('vidzy.')) return 2;
+      if (l.includes('fsprotect.')) return 4;
+      return 3;
+    };
+    const candidateUrls = [...rawCandidates].sort((a, b) => scoreCandidate(a) - scoreCandidate(b));
     candidateUrlsRef.current = candidateUrls;
     currentCandidateIdxRef.current = 0;
 
@@ -444,7 +453,9 @@ export const MediaDetailScreen: React.FC<MediaDetailScreenProps> = ({
           await clearNativeStreamHeaders();
 
           // 2. Fallback to Edge / Backend resolver — still play direct streamUrl FIRST (proxy only as last resort)
-          const resp = await fetch(`${base}/api/stream-url?url=${encodeURIComponent(url)}`);
+          const resp = await fetch(`${base}/api/stream-url?url=${encodeURIComponent(url)}`, {
+            signal: typeof AbortSignal !== 'undefined' && AbortSignal.timeout ? AbortSignal.timeout(7000) : undefined,
+          });
           const data = await resp.json();
           if (isCancelled) return;
           if (data.success && data.streamUrl && !data.streamUrl.includes('/sample.mp4') && !data.streamUrl.includes('BigBuckBunny')) {

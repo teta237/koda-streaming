@@ -714,7 +714,7 @@ export const DramasShortsStudio: React.FC<DramasShortsStudioProps> = ({
                     (inst) =>
                       inst.id === drama.id ||
                       inst.title.toLowerCase().trim() === drama.title.toLowerCase().trim() ||
-                      (inst as any).sourceMetadata?.flextvDramaId === (drama as any).flextvDramaId
+                      Boolean((drama as any).flextvDramaId && (inst as any).sourceMetadata?.flextvDramaId === (drama as any).flextvDramaId)
                   );
 
                   return (
@@ -1013,12 +1013,12 @@ export const DramasShortsStudio: React.FC<DramasShortsStudioProps> = ({
 
             {/* APERÇU DU DRAMA DÉTECTÉ PAR ID OU URL */}
             {scrapedUrlResult && (() => {
-              const isAlreadyInCatalog = installedDramas.some(
+              const isAlreadyInCatalog = Boolean((scrapedUrlResult as any).isAlreadyImported) || installedDramas.some(
                 (inst) =>
                   inst.id === scrapedUrlResult.id ||
                   inst.title.toLowerCase().trim() === scrapedUrlResult.title.toLowerCase().trim() ||
-                  (inst as any).sourceMetadata?.flextvDramaId === (scrapedUrlResult as any).flextvDramaId ||
-                  (inst as any).originalId === (scrapedUrlResult as any).originalId
+                  Boolean((scrapedUrlResult as any).flextvDramaId && (inst as any).sourceMetadata?.flextvDramaId === (scrapedUrlResult as any).flextvDramaId) ||
+                  Boolean((scrapedUrlResult as any).originalId && (inst as any).originalId === (scrapedUrlResult as any).originalId)
               );
 
               return (

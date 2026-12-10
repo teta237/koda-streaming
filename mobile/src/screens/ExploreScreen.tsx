@@ -159,8 +159,8 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
 
   return (
     <div className="w-full min-h-screen pb-24 max-w-md mx-auto select-none bg-black">
-      {/* Top Hero Slider strictly filtered to Movies (on Films tab) or Series (on Séries tab) */}
-      {heroItems.length > 0 && (
+      {/* Top Hero Slider strictly filtered to Movies (on Films tab) or Series (on Séries tab), hidden during search */}
+      {!searchQuery.trim() && heroItems.length > 0 && (
         <div className="mb-3">
           <HeroBanner
             items={heroItems}

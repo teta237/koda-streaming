@@ -61,6 +61,26 @@ export const ShortsHomeScreen: React.FC<ShortsHomeScreenProps> = ({
   // Sub-nav tabs: Accueil | Catégories | Marque
   const [activeNav, setActiveNav] = useState<'accueil' | 'categories' | 'marque'>('accueil');
   const [activeHeroIndex, setActiveHeroIndex] = useState<number>(0);
+  const [isSearchOpen, setIsSearchOpen] = useState<boolean>(false);
+  const [dramaSearchQuery, setDramaSearchQuery] = useState<string>('');
+
+  const trimmedDramaQuery = dramaSearchQuery.trim().toLowerCase();
+  const searchedDramas = trimmedDramaQuery
+    ? dramas.filter((d) => {
+        const t = (d.title || '').toLowerCase();
+        const ot = ((d as any).originalTitle || '').toLowerCase();
+        const s = (d.synopsis || '').toLowerCase();
+        const g = (d.genres || []).map((x) => x.toLowerCase()).join(' ');
+        const l = (d.language || '').toLowerCase();
+        return (
+          t.includes(trimmedDramaQuery) ||
+          ot.includes(trimmedDramaQuery) ||
+          s.includes(trimmedDramaQuery) ||
+          g.includes(trimmedDramaQuery) ||
+          l.includes(trimmedDramaQuery)
+        );
+      })
+    : dramas;
 
   // Filtered featured short dramas ONLY (strictly shorts for the banner)
   const featuredDramas = dramas.slice(0, 6);
@@ -205,7 +225,7 @@ export const ShortsHomeScreen: React.FC<ShortsHomeScreenProps> = ({
          ═══════════════════════════════════════ */}
       <header
         className={`z-30 px-3.5 pt-3 pb-1 transition-all ${
-          activeNav === 'accueil'
+          activeNav === 'accueil' && !isSearchOpen
             ? 'absolute top-0 inset-x-0 bg-gradient-to-b from-black/90 via-black/40 to-transparent pointer-events-auto'
             : 'sticky top-0 bg-black/95 backdrop-blur-md border-b border-white/5'
         }`}
@@ -227,8 +247,23 @@ export const ShortsHomeScreen: React.FC<ShortsHomeScreenProps> = ({
           </div>
 
           <div className="flex items-center gap-2.5">
-            <button className="w-8 h-8 flex items-center justify-center rounded-full bg-black/40 backdrop-blur-md border border-white/10 hover:bg-white/15 transition-colors active:scale-90">
-              <Search className="w-4 h-4 text-slate-200" />
+            <button
+              type="button"
+              onClick={() => {
+                setIsSearchOpen((prev) => {
+                  const next = !prev;
+                  if (!next) setDramaSearchQuery('');
+                  return next;
+                });
+              }}
+              className={`w-8 h-8 flex items-center justify-center rounded-full backdrop-blur-md border transition-colors active:scale-90 ${
+                isSearchOpen
+                  ? 'bg-rose-500 border-rose-400 text-white'
+                  : 'bg-black/40 border-white/10 hover:bg-white/15 text-slate-200'
+              }`}
+              title="Rechercher un drama"
+            >
+              {isSearchOpen ? <X className="w-4 h-4" /> : <Search className="w-4 h-4" />}
             </button>
             <button
               onClick={onOpenVip}
@@ -244,29 +279,110 @@ export const ShortsHomeScreen: React.FC<ShortsHomeScreenProps> = ({
           </div>
         </div>
 
-        {/* Sous-onglets : Accueil | Catégories | Marque */}
-        <div className="flex items-center gap-6 px-0.5">
-          {(['accueil', 'categories', 'marque'] as const).map((tab) => (
-            <button
-              key={tab}
-              onClick={() => setActiveNav(tab)}
-              className={`pb-2 text-xs font-black capitalize transition-all relative drop-shadow ${
-                activeNav === tab ? 'text-white' : 'text-slate-300/80 hover:text-white'
-              }`}
-            >
-              {tab === 'accueil' ? 'Accueil' : tab === 'categories' ? 'Catégories' : 'Marque'}
-              {activeNav === tab && (
-                <div className="absolute bottom-0 inset-x-0 h-0.5 bg-white rounded-full shadow-[0_0_8px_rgba(255,255,255,0.8)]" />
+        {/* Barre de recherche Dramas (affichée au clic sur la loupe) */}
+        {isSearchOpen ? (
+          <div className="pb-2.5 pt-1 flex items-center gap-2">
+            <div className="flex-1 flex items-center bg-[#141a26] border border-white/15 rounded-xl px-3 py-2 focus-within:border-rose-500">
+              <Search className="w-3.5 h-3.5 text-slate-400 mr-2 shrink-0" />
+              <input
+                type="text"
+                autoFocus
+                value={dramaSearchQuery}
+                onChange={(e) => setDramaSearchQuery(e.target.value)}
+                placeholder="Rechercher un drama, un genre, VF..."
+                className="w-full bg-transparent text-xs text-white placeholder-slate-400 focus:outline-none"
+              />
+              {dramaSearchQuery && (
+                <button
+                  type="button"
+                  onClick={() => setDramaSearchQuery('')}
+                  className="text-slate-400 hover:text-white ml-1"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
               )}
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                setDramaSearchQuery('');
+                setIsSearchOpen(false);
+              }}
+              className="text-xs font-bold text-slate-300 hover:text-white px-2 py-1.5"
+            >
+              Fermer
             </button>
-          ))}
-        </div>
+          </div>
+        ) : (
+          /* Sous-onglets : Accueil | Catégories | Marque */
+          <div className="flex items-center gap-6 px-0.5">
+            {(['accueil', 'categories', 'marque'] as const).map((tab) => (
+              <button
+                key={tab}
+                onClick={() => setActiveNav(tab)}
+                className={`pb-2 text-xs font-black capitalize transition-all relative drop-shadow ${
+                  activeNav === tab ? 'text-white' : 'text-slate-300/80 hover:text-white'
+                }`}
+              >
+                {tab === 'accueil' ? 'Accueil' : tab === 'categories' ? 'Catégories' : 'Marque'}
+                {activeNav === tab && (
+                  <div className="absolute bottom-0 inset-x-0 h-0.5 bg-white rounded-full shadow-[0_0_8px_rgba(255,255,255,0.8)]" />
+                )}
+              </button>
+            ))}
+          </div>
+        )}
       </header>
+
+      {/* ═══════════════════════════════════════
+          RÉSULTATS DE RECHERCHE DRAMAS (MASQUE LA BANNIÈRE)
+         ═══════════════════════════════════════ */}
+      {isSearchOpen && (
+        <div className="px-3.5 pt-3 pb-6">
+          <div className="flex items-center justify-between mb-3">
+            <h3 className="text-xs font-black text-white uppercase tracking-wider">
+              {trimmedDramaQuery ? `Résultats pour « ${dramaSearchQuery.trim()} »` : 'Tous les dramas'}
+            </h3>
+            <span className="text-[11px] text-rose-400 font-bold">
+              {searchedDramas.length} titre{searchedDramas.length > 1 ? 's' : ''}
+            </span>
+          </div>
+          {searchedDramas.length === 0 ? (
+            <div className="py-16 text-center text-xs text-slate-400 bg-white/5 rounded-2xl border border-white/10">
+              Aucun drama trouvé pour « {dramaSearchQuery.trim()} ».
+            </div>
+          ) : (
+            <div className="grid grid-cols-3 gap-2.5">
+              {searchedDramas.map((d) => (
+                <div
+                  key={d.id}
+                  onClick={() => onSelectDrama(d, 1, false)}
+                  className="cursor-pointer group active:scale-95 transition-transform"
+                >
+                  <div className="relative aspect-[9/15] rounded-xl overflow-hidden bg-[#101622] border border-white/10">
+                    <img
+                      src={d.poster}
+                      alt={d.title}
+                      className="w-full h-full object-cover"
+                    />
+                    <div className="absolute top-1 right-1 px-1.5 py-0.5 rounded bg-black/80 text-[8px] font-black text-emerald-300">
+                      {getLangBadge(d)}
+                    </div>
+                  </div>
+                  <p className="text-[11px] font-bold text-white line-clamp-2 mt-1 leading-tight">
+                    {d.title}
+                  </p>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
 
       {/* ═══════════════════════════════════════
           TAB 1: ACCUEIL
          ═══════════════════════════════════════ */}
-      {activeNav === 'accueil' && (
+      {!isSearchOpen && activeNav === 'accueil' && (
         <>
           {/* ── 2. BANNIÈRE HERO QUI MONTE TOUT EN HAUT (HAUTEUR AJUSTÉE +18% ~340px) ── */}
           {heroDrama && (
@@ -491,7 +607,7 @@ export const ShortsHomeScreen: React.FC<ShortsHomeScreenProps> = ({
       {/* ═══════════════════════════════════════
           TAB 2: CATÉGORIES (EXACTEMENT SCREENSHOT 3 REFERENCE)
          ═══════════════════════════════════════ */}
-      {activeNav === 'categories' && (
+      {!isSearchOpen && activeNav === 'categories' && (
         <div className="pt-3 px-3.5">
           {/* Dropdown Selector Button (e.g. "Acteurs ⌵") */}
           <div className="mb-4">
@@ -568,7 +684,7 @@ export const ShortsHomeScreen: React.FC<ShortsHomeScreenProps> = ({
       {/* ═══════════════════════════════════════
           TAB 3: MARQUE (Sources & Plateformes)
          ═══════════════════════════════════════ */}
-      {activeNav === 'marque' && (
+      {!isSearchOpen && activeNav === 'marque' && (
         <div className="pt-4 px-3.5">
           <h3 className="text-sm font-black text-white mb-4">Plateformes & Réseaux Partenaires</h3>
           {(() => {

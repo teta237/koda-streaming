@@ -7510,7 +7510,7 @@ async function scrapeDailymotionDramas(query: string, page: number = 1, language
 
   const results = await Promise.allSettled(
     queries.map(async (q) => {
-      const apiUrl = `https://api.dailymotion.com/videos?search=${encodeURIComponent(q)}&fields=id,title,thumbnail_720_url,thumbnail_480_url,duration,language,description,owner.screenname&limit=20&page=${Math.max(1, page)}&longer_than=2`;
+      const apiUrl = `https://api.dailymotion.com/videos?search=${encodeURIComponent(q)}&fields=id,title,thumbnail_720_url,thumbnail_480_url,duration,language,description,owner.screenname&limit=20&page=${Math.max(1, page)}&longer_than=2&sort=visited-month`;
       const resp = await fetch(apiUrl, { signal: AbortSignal.timeout(10000), headers: { 'Accept': 'application/json' } });
       if (!resp.ok) return [];
       const data: any = await resp.json();

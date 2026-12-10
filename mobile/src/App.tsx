@@ -905,14 +905,13 @@ export const App: React.FC = () => {
               setSelectedCategoryFilter(catName);
               setActiveTab('movies');
             }}
-            onOpenSearch={() => setActiveTab('movies')}
+            onOpenSearch={() => {}}
             onOpenAccount={() => setIsAccountDrawerOpen(true)}
             onOpenNotifications={() => setIsNotificationsOpen(true)}
             unreadNotificationsCount={unreadNotificationsCount}
             searchQuery={searchQuery}
             onSearchChange={(q) => {
               setSearchQuery(q);
-              setActiveTab('movies');
             }}
             isVip={isVip}
           />

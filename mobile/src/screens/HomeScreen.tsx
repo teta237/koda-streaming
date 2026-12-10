@@ -4,7 +4,7 @@ import { HeroBanner } from '../components/HeroBanner';
 import { VipGoldBanner } from '../components/VipGoldBanner';
 import { MediaRow } from '../components/MediaRow';
 import { DiscoverMoreRow } from '../components/DiscoverMoreRow';
-import { Play } from 'lucide-react';
+import { Play, Search, X } from 'lucide-react';
 
 interface HomeScreenProps {
   catalog: MediaItem[];
@@ -40,6 +40,26 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
   isVip,
 }) => {
   const [selectedQuickFilter, setSelectedQuickFilter] = useState<string>('all');
+  const [isSearchActive, setIsSearchActive] = useState<boolean>(false);
+
+  const trimmedQuery = searchQuery.trim().toLowerCase();
+  const isSearching = isSearchActive || trimmedQuery.length > 0;
+  const searchResults = trimmedQuery
+    ? catalog.filter((m) => {
+        const t = (m.title || '').toLowerCase();
+        const ot = ((m as any).originalTitle || '').toLowerCase();
+        const s = (m.synopsis || '').toLowerCase();
+        const g = (m.genres || []).map((x) => x.toLowerCase()).join(' ');
+        const l = (m.language || '').toLowerCase();
+        return (
+          t.includes(trimmedQuery) ||
+          ot.includes(trimmedQuery) ||
+          s.includes(trimmedQuery) ||
+          g.includes(trimmedQuery) ||
+          l.includes(trimmedQuery)
+        );
+      })
+    : [];
 
   // Classification Helpers
   const isAnimeItem = (m: MediaItem) => {
@@ -179,13 +199,101 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
 
   return (
     <div className="w-full pb-28 max-w-md mx-auto space-y-2 pt-0 select-none bg-black border-none">
+      {isSearching ? (
+        <div className="px-3.5 pt-3 pb-4 space-y-4">
+          {/* Barre de recherche sticky en haut (la bannière slide est masquée) */}
+          <div className="sticky top-0 z-30 bg-black/95 backdrop-blur-md pt-1 pb-2.5 flex items-center gap-2 border-b border-white/10">
+            <div className="flex-1 flex items-center bg-[#141a26] border border-white/15 rounded-xl px-3 py-2 focus-within:border-emerald-400">
+              <Search className="w-4 h-4 text-slate-400 mr-2 shrink-0" />
+              <input
+                type="text"
+                autoFocus
+                value={searchQuery}
+                onChange={(e) => onSearchChange(e.target.value)}
+                placeholder="Rechercher un film, série, animé, drama..."
+                className="w-full bg-transparent text-xs text-white placeholder-slate-400 focus:outline-none"
+              />
+              {searchQuery && (
+                <button
+                  type="button"
+                  onClick={() => onSearchChange('')}
+                  className="text-slate-400 hover:text-white ml-1"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              )}
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                onSearchChange('');
+                setIsSearchActive(false);
+              }}
+              className="text-xs font-bold text-slate-300 hover:text-white px-2 py-1.5 shrink-0"
+            >
+              Annuler
+            </button>
+          </div>
+
+          <div className="flex items-center justify-between">
+            <h3 className="text-xs font-black text-white uppercase tracking-wider">
+              {trimmedQuery ? `Résultats pour « ${searchQuery.trim()} »` : 'Tapez pour rechercher'}
+            </h3>
+            {trimmedQuery && (
+              <span className="text-[11px] font-bold text-emerald-400">
+                {searchResults.length} titre{searchResults.length > 1 ? 's' : ''}
+              </span>
+            )}
+          </div>
+
+          {trimmedQuery && searchResults.length === 0 ? (
+            <div className="py-16 text-center text-xs text-slate-400 bg-white/5 rounded-2xl border border-white/10">
+              Aucun résultat trouvé pour « {searchQuery.trim()} ».
+            </div>
+          ) : (
+            <div className="grid grid-cols-3 gap-2.5">
+              {(trimmedQuery ? searchResults : catalog.slice(0, 18)).map((item) => (
+                <div
+                  key={item.id}
+                  onClick={() => {
+                    if (isDramaShort(item) && onOpenShorts) {
+                      onOpenShorts(item);
+                    } else {
+                      onSelectMedia(item);
+                    }
+                  }}
+                  className="cursor-pointer group active:scale-95 transition-transform"
+                >
+                  <div className="relative aspect-[2/3] rounded-xl overflow-hidden bg-[#101622] border border-white/10">
+                    <img
+                      src={item.poster}
+                      alt={item.title}
+                      className="w-full h-full object-cover"
+                    />
+                    <div className="absolute top-1 right-1 px-1.5 py-0.5 rounded bg-black/80 text-[8px] font-black text-emerald-300">
+                      {isDramaShort(item) ? 'SHORT' : item.type === 'series' ? 'SÉRIE' : 'FILM'}
+                    </div>
+                  </div>
+                  <p className="text-[11px] font-bold text-white line-clamp-2 mt-1 leading-tight">
+                    {item.title}
+                  </p>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      ) : (
+        <>
       {/* 1. HERO TOP BANNER (HAUTEUR COMPACTE 330px, FOND TOTALEMENT VISIBLE) */}
       <HeroBanner
         items={homeHeroItems.length > 0 ? homeHeroItems : catalog.slice(0, 6)}
         onPlay={onPlayDirect}
         onOpenDetail={onSelectMedia}
         onOpenVip={onOpenVip}
-        onOpenSearch={onOpenSearch}
+        onOpenSearch={() => {
+          setIsSearchActive(true);
+          onOpenSearch();
+        }}
         onOpenAccount={onOpenAccount}
         onOpenNotifications={onOpenNotifications}
         unreadNotificationsCount={unreadNotificationsCount}
@@ -414,6 +522,8 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
           onSelect={onSelectMedia}
           onSeeAll={() => onSeeAllCategory('Natation')}
         />
+      )}
+        </>
       )}
     </div>
   );
