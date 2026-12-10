@@ -62,11 +62,13 @@ export const PLATFORMS_LIST = [
   { key: 'dramawave', name: 'DramaWave', url: 'https://dramawave.dramafren.org/' },
   { key: 'all', name: '⚡ Toutes les 14 Sources', url: 'Multi-scraping simultané' },
   { key: 'flextv', name: 'FlexTV', url: 'https://flextv.dramafren.org/' },
+  { key: 'dramapops', name: 'DramaPops', url: 'https://dramapops.dramafren.org/' },
+  { key: 'dailymotion', name: 'Dailymotion (Sans blocage)', url: 'https://www.dailymotion.com/' },
+  { key: 'youtube', name: 'YouTube (Sans blocage)', url: 'https://www.youtube.com/' },
   { key: 'reelshort', name: 'ReelShort', url: 'https://reelshort.dramafren.org/' },
   { key: 'shortmax', name: 'ShortMax', url: 'https://shortmax.dramafren.org/' },
   { key: 'goodshort', name: 'GoodShort', url: 'https://goodshort.dramafren.org/' },
   { key: 'moboreels', name: 'MoboReels', url: 'https://moboreels.dramafren.org/' },
-  { key: 'dramapops', name: 'DramaPops', url: 'https://dramapops.dramafren.org/' },
   { key: 'reelfren', name: 'ReelFren', url: 'https://reelfren.net/' },
   { key: 'dramabite', name: 'DramaBite', url: 'https://dramabite.dramafren.org/' },
   { key: 'kalostv', name: 'KalosTV', url: 'https://kalostv.dramafren.org/' },
@@ -149,7 +151,12 @@ export const DramasShortsStudio: React.FC<DramasShortsStudioProps> = ({
   }, [testStreamUrl]);
 
   const buildEpisodeWatchUrl = (drama: ScrapedDrama, epNum: number) => {
+    const epItem = (drama as any).episodesList?.[epNum - 1];
+    if (epItem?.watchUrl) return epItem.watchUrl;
     let targetUrl = drama.watchBaseUrl || drama.seriesUrl;
+    if (targetUrl.includes('youtube.com') || targetUrl.includes('youtu.be') || targetUrl.includes('dailymotion.com') || targetUrl.includes('dai.ly')) {
+      return targetUrl;
+    }
     if (targetUrl.includes('ep=')) {
       targetUrl = targetUrl.replace(/ep=\d+/, `ep=${epNum}`);
     } else if (targetUrl.includes('no=')) {
@@ -1048,24 +1055,34 @@ export const DramasShortsStudio: React.FC<DramasShortsStudioProps> = ({
                 {/* Video Stream Element */}
                 <div className="relative w-full h-full bg-black flex items-center justify-center overflow-hidden">
                   {testStreamUrl ? (
-                    <video
-                      ref={testVideoRef}
-                      className="w-full h-full object-cover"
-                      autoPlay
-                      playsInline
-                      muted={isTestMuted}
-                      onTimeUpdate={() => {
-                        if (testVideoRef.current) {
-                          setTestCurrentTime(testVideoRef.current.currentTime);
-                          setTestDuration(testVideoRef.current.duration || 0);
-                        }
-                      }}
-                      onEnded={() => {
-                        if (testingDrama && testingEpNum < (testingDrama.episodesCount || 50)) {
-                          handleSwitchEpisode(testingEpNum + 1);
-                        }
-                      }}
-                    />
+                    (testStreamUrl.includes('youtube-nocookie.com/embed') || testStreamUrl.includes('youtube.com/embed')) ? (
+                      <iframe
+                        src={testStreamUrl}
+                        className="w-full h-full border-0"
+                        allow="autoplay; encrypted-media; picture-in-picture"
+                        allowFullScreen
+                        title={testingDrama?.title || 'YouTube Drama'}
+                      />
+                    ) : (
+                      <video
+                        ref={testVideoRef}
+                        className="w-full h-full object-cover"
+                        autoPlay
+                        playsInline
+                        muted={isTestMuted}
+                        onTimeUpdate={() => {
+                          if (testVideoRef.current) {
+                            setTestCurrentTime(testVideoRef.current.currentTime);
+                            setTestDuration(testVideoRef.current.duration || 0);
+                          }
+                        }}
+                        onEnded={() => {
+                          if (testingDrama && testingEpNum < (testingDrama.episodesCount || 50)) {
+                            handleSwitchEpisode(testingEpNum + 1);
+                          }
+                        }}
+                      />
+                    )
                   ) : null}
 
                   {/* Buffering loader */}

@@ -3265,7 +3265,9 @@ const DRAMA_SCRAPING_SOURCES: Record<string, { name: string; url: string; badge:
   microdrama: { name: 'MicroDrama', url: 'https://microdrama.dramafren.org/', badge: 'MicroDrama', defaultTropes: ['Suspense', 'Action', 'Thriller'] },
   tvseries: { name: 'TVSeries', url: 'https://tvseries.dramafren.org/', badge: 'TVSeries', defaultTropes: ['Mini-Série', 'Drame', 'Vengeance'] },
   idrama: { name: 'iDrama', url: 'https://idrama.dramafren.org/', badge: 'iDrama', defaultTropes: ['Action', 'Espionnage', 'Combat'] },
-  flickreels: { name: 'FlickReels', url: 'https://flickreels.dramafren.org/', badge: 'FlickReels', defaultTropes: ['Romance', 'Drame', 'Shorts'] }
+  flickreels: { name: 'FlickReels', url: 'https://flickreels.dramafren.org/', badge: 'FlickReels', defaultTropes: ['Romance', 'Drame', 'Shorts'] },
+  dailymotion: { name: 'Dailymotion', url: 'https://www.dailymotion.com/', badge: 'Dailymotion', defaultTropes: ['Drama', 'VF', 'Complet', 'Shorts'] },
+  youtube: { name: 'YouTube', url: 'https://www.youtube.com/', badge: 'YouTube', defaultTropes: ['Drama', 'VF', 'Complet', 'Shorts'] }
 };
 
 // 1. Get Platforms Metadata
@@ -7485,7 +7487,316 @@ function getFullPlatformCatalog(): any[] {
   return list;
 }
 
-// 2. Comprehensive Scrape Catalog Endpoint with 14 Platforms & Filtering
+function classifyVideoAudioTier(title: string, langHint?: string): { audioTier: 'doubled_vf' | 'subtitled_vostfr' | 'vo'; language: string; badge: string } {
+  const t = (title || '').toLowerCase();
+  if (/\b(?:vf|doubl[ée]|français|francais|en français|french dub)\b/i.test(t) || langHint === 'fr') {
+    if (/\bvostfr\b/i.test(t)) {
+      return { audioTier: 'subtitled_vostfr', language: 'VOSTFR (Sous-titré FR)', badge: 'VOSTFR' };
+    }
+    return { audioTier: 'doubled_vf', language: 'DOUBLÉ VF (Français)', badge: 'DOUBLÉ VF' };
+  }
+  if (/\b(?:vostfr|sous[- ]?titr[ée]|fr sub)\b/i.test(t) || /[àâäéèêëîïôùûüœæç]/i.test(title)) {
+    return { audioTier: 'subtitled_vostfr', language: 'VOSTFR (Sous-titré FR)', badge: 'VOSTFR' };
+  }
+  return { audioTier: 'vo', language: 'VO (Version Originale)', badge: 'VO' };
+}
+
+async function scrapeDailymotionDramas(query: string, page: number = 1, languageFilter: string = 'all'): Promise<any[]> {
+  const queries = query
+    ? [query]
+    : languageFilter === 'subtitled_vostfr'
+      ? ['drama vostfr complet', 'mini serie drama vostfr']
+      : ['drama complet en francais', 'short drama vf', 'mini serie drama francais'];
+
+  const results = await Promise.allSettled(
+    queries.map(async (q) => {
+      const apiUrl = `https://api.dailymotion.com/videos?search=${encodeURIComponent(q)}&fields=id,title,thumbnail_720_url,thumbnail_480_url,duration,language,description,owner.screenname&limit=20&page=${Math.max(1, page)}&longer_than=2`;
+      const resp = await axios.get(apiUrl, { timeout: 10000, headers: { 'Accept': 'application/json' } });
+      return resp.data?.list || [];
+    })
+  );
+
+  const seen = new Set<string>();
+  const items: any[] = [];
+  for (const r of results) {
+    if (r.status !== 'fulfilled') continue;
+    for (const v of r.value) {
+      if (!v?.id || seen.has(v.id)) continue;
+      seen.add(v.id);
+      const rawTitle = decodeHtmlEntities(String(v.title || '').trim());
+      if (!rawTitle) continue;
+      const tier = classifyVideoAudioTier(rawTitle, v.language);
+      const mins = Math.max(1, Math.round((Number(v.duration) || 600) / 60));
+      items.push({
+        id: `dm-${v.id}`,
+        originalId: v.id,
+        title: `${rawTitle} (Dailymotion)`,
+        originalTitle: rawTitle,
+        poster: v.thumbnail_720_url || v.thumbnail_480_url || 'https://images.unsplash.com/photo-1546776310-eef45dd6d63c?w=800',
+        episodesCount: 1,
+        duration: `${mins} min`,
+        quality: '1080p FHD',
+        rating: 9.4,
+        year: 2026,
+        genres: ['Drama', 'Dailymotion', tier.badge],
+        language: tier.language,
+        audioTier: tier.audioTier,
+        badge: tier.badge,
+        source: 'dailymotion',
+        sourceName: 'Dailymotion',
+        synopsis: decodeHtmlEntities(String(v.description || '').replace(/<[^>]+>/g, ' ').trim()).slice(0, 320) || `${rawTitle} — Drama complet disponible sur Dailymotion.`,
+        seriesUrl: `https://www.dailymotion.com/video/${v.id}`,
+        watchBaseUrl: `https://www.dailymotion.com/video/${v.id}`,
+      });
+    }
+  }
+  return items;
+}
+
+function collectYouTubeRenderers(node: any, outVideos: any[], outPlaylists: any[]) {
+  if (!node || typeof node !== 'object') return;
+  if (Array.isArray(node)) {
+    for (const item of node) collectYouTubeRenderers(item, outVideos, outPlaylists);
+    return;
+  }
+  if (node.videoRenderer?.videoId) {
+    outVideos.push(node.videoRenderer);
+    return;
+  }
+  if (node.playlistRenderer?.playlistId) {
+    outPlaylists.push(node.playlistRenderer);
+    return;
+  }
+  for (const val of Object.values(node)) {
+    if (val && typeof val === 'object') collectYouTubeRenderers(val, outVideos, outPlaylists);
+  }
+}
+
+async function scrapeYouTubeDramas(query: string, languageFilter: string = 'all'): Promise<any[]> {
+  const searchTerms = query
+    ? [query]
+    : languageFilter === 'subtitled_vostfr'
+      ? ['drama asiatique vostfr complet', 'short drama vostfr']
+      : ['drama chinois complet en francais', 'short drama complet vf'];
+
+  const results = await Promise.allSettled(
+    searchTerms.map(async (q) => {
+      const url = `https://www.youtube.com/results?search_query=${encodeURIComponent(q)}`;
+      const resp = await axios.get(url, {
+        timeout: 12000,
+        headers: {
+          'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
+          'Accept-Language': 'fr-FR,fr;q=0.9,en;q=0.8'
+        }
+      });
+      const html = String(resp.data || '');
+      const m = html.match(/var ytInitialData\s*=\s*(\{[\s\S]*?\});\s*<\/script>/);
+      if (!m) return { videos: [], playlists: [] };
+      const parsed = JSON.parse(m[1]);
+      const videos: any[] = [];
+      const playlists: any[] = [];
+      collectYouTubeRenderers(parsed, videos, playlists);
+      return { videos, playlists };
+    })
+  );
+
+  const seen = new Set<string>();
+  const items: any[] = [];
+  for (const r of results) {
+    if (r.status !== 'fulfilled') continue;
+    for (const v of r.value.videos) {
+      const vid = v.videoId;
+      if (!vid || seen.has(vid)) continue;
+      // Skip live streams (no lengthText)
+      const lengthStr = v.lengthText?.simpleText || '';
+      if (!lengthStr) continue;
+      seen.add(vid);
+      const rawTitle = (v.title?.runs?.map((x: any) => x.text).join('') || v.title?.simpleText || '').trim();
+      if (!rawTitle) continue;
+      const tier = classifyVideoAudioTier(rawTitle);
+      const snippet = v.detailedMetadataSnippets?.[0]?.snippetText?.runs?.map((x: any) => x.text).join('') || '';
+      items.push({
+        id: `yt-${vid}`,
+        originalId: vid,
+        title: `${rawTitle} (YouTube)`,
+        originalTitle: rawTitle,
+        poster: `https://i.ytimg.com/vi/${vid}/hqdefault.jpg`,
+        episodesCount: 1,
+        duration: lengthStr,
+        quality: '1080p FHD',
+        rating: 9.5,
+        year: 2026,
+        genres: ['Drama', 'YouTube', tier.badge],
+        language: tier.language,
+        audioTier: tier.audioTier,
+        badge: tier.badge,
+        source: 'youtube',
+        sourceName: 'YouTube',
+        synopsis: snippet || `${rawTitle} — Disponible sur YouTube (${lengthStr}).`,
+        seriesUrl: `https://www.youtube.com/watch?v=${vid}`,
+        watchBaseUrl: `https://www.youtube.com/watch?v=${vid}`,
+      });
+    }
+  }
+  return items;
+}
+
+async function scrapeDailymotionByUrl(input: string): Promise<any | null> {
+  const plMatch = input.match(/dailymotion\.com\/playlist\/([a-zA-Z0-9]+)/i);
+  if (plMatch) {
+    const plId = plMatch[1];
+    const [plMeta, plVids] = await Promise.all([
+      axios.get(`https://api.dailymotion.com/playlist/${plId}?fields=id,name,description,thumbnail_720_url`, { timeout: 10000 }).catch(() => ({ data: {} as any })),
+      axios.get(`https://api.dailymotion.com/playlist/${plId}/videos?fields=id,title,thumbnail_720_url,duration,description,language&limit=100`, { timeout: 10000 })
+    ]);
+    const list = plVids.data?.list || [];
+    if (list.length === 0) return null;
+    const rawTitle = decodeHtmlEntities(plMeta.data?.name || list[0].title || `Playlist Dailymotion ${plId}`);
+    const tier = classifyVideoAudioTier(rawTitle, list[0]?.language);
+    const episodesList = list.map((v: any, idx: number) => ({
+      episodeNumber: idx + 1,
+      title: decodeHtmlEntities(v.title || `Épisode ${idx + 1}`),
+      duration: `${Math.max(1, Math.round((Number(v.duration) || 300) / 60))} min`,
+      thumbnail: v.thumbnail_720_url || plMeta.data?.thumbnail_720_url || '',
+      watchUrl: `https://www.dailymotion.com/video/${v.id}`,
+    }));
+    return {
+      id: `dm-pl-${plId}`,
+      originalId: plId,
+      title: `${rawTitle} (Dailymotion)`,
+      originalTitle: rawTitle,
+      poster: plMeta.data?.thumbnail_720_url || list[0]?.thumbnail_720_url || 'https://images.unsplash.com/photo-1546776310-eef45dd6d63c?w=800',
+      episodesCount: episodesList.length,
+      episodesList,
+      quality: '1080p FHD',
+      rating: 9.5,
+      year: 2026,
+      genres: ['Drama', 'Dailymotion', tier.badge],
+      language: tier.language,
+      audioTier: tier.audioTier,
+      badge: tier.badge,
+      source: 'dailymotion',
+      sourceName: 'Dailymotion',
+      synopsis: decodeHtmlEntities(String(plMeta.data?.description || '').replace(/<[^>]+>/g, ' ').trim()) || `${rawTitle} — ${episodesList.length} épisodes sur Dailymotion.`,
+      seriesUrl: `https://www.dailymotion.com/playlist/${plId}`,
+      watchBaseUrl: episodesList[0].watchUrl,
+    };
+  }
+
+  const vidMatch = input.match(/(?:dailymotion\.com\/(?:video|embed\/video)\/|dai\.ly\/)([a-zA-Z0-9]+)/i);
+  const dmId = vidMatch?.[1] || (/^x[a-zA-Z0-9]{5,10}$/i.test(input.trim()) ? input.trim() : null);
+  if (!dmId) return null;
+  const resp = await axios.get(`https://api.dailymotion.com/video/${dmId}?fields=id,title,thumbnail_720_url,thumbnail_480_url,duration,language,description`, { timeout: 10000 });
+  const v = resp.data;
+  if (!v?.id) return null;
+  const rawTitle = decodeHtmlEntities(String(v.title || '').trim());
+  const tier = classifyVideoAudioTier(rawTitle, v.language);
+  return {
+    id: `dm-${v.id}`,
+    originalId: v.id,
+    title: `${rawTitle} (Dailymotion)`,
+    originalTitle: rawTitle,
+    poster: v.thumbnail_720_url || v.thumbnail_480_url || 'https://images.unsplash.com/photo-1546776310-eef45dd6d63c?w=800',
+    episodesCount: 1,
+    quality: '1080p FHD',
+    rating: 9.5,
+    year: 2026,
+    genres: ['Drama', 'Dailymotion', tier.badge],
+    language: tier.language,
+    audioTier: tier.audioTier,
+    badge: tier.badge,
+    source: 'dailymotion',
+    sourceName: 'Dailymotion',
+    synopsis: decodeHtmlEntities(String(v.description || '').replace(/<[^>]+>/g, ' ').trim()).slice(0, 320) || `${rawTitle} — Vidéo Dailymotion.`,
+    seriesUrl: `https://www.dailymotion.com/video/${v.id}`,
+    watchBaseUrl: `https://www.dailymotion.com/video/${v.id}`,
+  };
+}
+
+async function scrapeYouTubeByUrl(input: string): Promise<any | null> {
+  const plMatch = input.match(/[?&]list=([a-zA-Z0-9_-]+)/i);
+  if (plMatch && input.includes('playlist')) {
+    const listId = plMatch[1];
+    const resp = await axios.get(`https://www.youtube.com/playlist?list=${listId}`, {
+      timeout: 12000,
+      headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36', 'Accept-Language': 'fr-FR,fr;q=0.9' }
+    });
+    const html = String(resp.data || '');
+    const m = html.match(/var ytInitialData\s*=\s*(\{[\s\S]*?\});\s*<\/script>/);
+    if (m) {
+      const parsed = JSON.parse(m[1]);
+      const plVideos: any[] = [];
+      const walkPl = (n: any) => {
+        if (!n || typeof n !== 'object') return;
+        if (Array.isArray(n)) { n.forEach(walkPl); return; }
+        if (n.playlistVideoRenderer?.videoId) { plVideos.push(n.playlistVideoRenderer); return; }
+        Object.values(n).forEach(walkPl);
+      };
+      walkPl(parsed);
+      if (plVideos.length > 0) {
+        const plTitle = parsed?.metadata?.playlistMetadataRenderer?.title || `Playlist YouTube ${listId}`;
+        const tier = classifyVideoAudioTier(plTitle);
+        const episodesList = plVideos.map((pv: any, idx: number) => ({
+          episodeNumber: idx + 1,
+          title: pv.title?.runs?.map((x: any) => x.text).join('') || `Épisode ${idx + 1}`,
+          duration: pv.lengthText?.simpleText || '2:00',
+          thumbnail: `https://i.ytimg.com/vi/${pv.videoId}/hqdefault.jpg`,
+          watchUrl: `https://www.youtube.com/watch?v=${pv.videoId}`,
+        }));
+        return {
+          id: `yt-pl-${listId}`,
+          originalId: listId,
+          title: `${plTitle} (YouTube)`,
+          originalTitle: plTitle,
+          poster: episodesList[0].thumbnail,
+          episodesCount: episodesList.length,
+          episodesList,
+          quality: '1080p FHD',
+          rating: 9.5,
+          year: 2026,
+          genres: ['Drama', 'YouTube', tier.badge],
+          language: tier.language,
+          audioTier: tier.audioTier,
+          badge: tier.badge,
+          source: 'youtube',
+          sourceName: 'YouTube',
+          synopsis: `${plTitle} — Playlist YouTube (${episodesList.length} vidéos).`,
+          seriesUrl: `https://www.youtube.com/playlist?list=${listId}`,
+          watchBaseUrl: episodesList[0].watchUrl,
+        };
+      }
+    }
+  }
+
+  const vidMatch = input.match(/(?:youtube\.com\/(?:watch\?.*?v=|shorts\/|embed\/)|youtu\.be\/)([a-zA-Z0-9_-]{11})/i);
+  const ytId = vidMatch?.[1];
+  if (!ytId) return null;
+  const oembedResp = await axios.get(`https://www.youtube.com/oembed?url=https://www.youtube.com/watch?v=${ytId}&format=json`, { timeout: 10000 });
+  const rawTitle = decodeHtmlEntities(String(oembedResp.data?.title || `YouTube ${ytId}`).trim());
+  const tier = classifyVideoAudioTier(rawTitle);
+  return {
+    id: `yt-${ytId}`,
+    originalId: ytId,
+    title: `${rawTitle} (YouTube)`,
+    originalTitle: rawTitle,
+    poster: `https://i.ytimg.com/vi/${ytId}/hqdefault.jpg`,
+    episodesCount: 1,
+    quality: '1080p FHD',
+    rating: 9.5,
+    year: 2026,
+    genres: ['Drama', 'YouTube', tier.badge],
+    language: tier.language,
+    audioTier: tier.audioTier,
+    badge: tier.badge,
+    source: 'youtube',
+    sourceName: 'YouTube',
+    synopsis: `${rawTitle} — Chaîne : ${oembedResp.data?.author_name || 'YouTube'}.`,
+    seriesUrl: `https://www.youtube.com/watch?v=${ytId}`,
+    watchBaseUrl: `https://www.youtube.com/watch?v=${ytId}`,
+  };
+}
+
+// 2. Comprehensive Scrape Catalog Endpoint with 14+ Platforms & Filtering
 app.post('/api/dramas/scrape-catalog', async (req, res) => {
   try {
     const {
@@ -7505,17 +7816,23 @@ app.post('/api/dramas/scrape-catalog', async (req, res) => {
     // 0. Intelligent detection of URL or Drama ID:
     const urlIdMatch = rawQuery.match(/[?&]id=([a-zA-Z0-9_-]+)/i) || rawQuery.match(/(?:detail|watch|movie|drama)[/-]([a-zA-Z0-9_-]+)/i);
     const isPureAlphanumericId = /^[a-zA-Z0-9_-]{3,32}$/.test(rawQuery) && !rawQuery.includes(' ');
-    const isUrl = rawQuery.startsWith('http') || rawQuery.includes('://') || rawQuery.includes('.org') || rawQuery.includes('.com');
+    const isUrl = rawQuery.startsWith('http') || rawQuery.includes('://') || rawQuery.includes('.org') || rawQuery.includes('.com') || rawQuery.includes('youtu.be') || rawQuery.includes('dai.ly');
     const extractedId = urlIdMatch ? urlIdMatch[1] : (isPureAlphanumericId ? rawQuery : null);
 
     // Auto-detect platform from URL if provided
     let effectiveSource = source;
     if (isUrl) {
       const lowerQ = rawQuery.toLowerCase();
-      for (const [key, sourceMeta] of Object.entries(DRAMA_SCRAPING_SOURCES)) {
-        if (lowerQ.includes(key) || lowerQ.includes(sourceMeta.name.toLowerCase())) {
-          effectiveSource = key;
-          break;
+      if (lowerQ.includes('youtu.be') || lowerQ.includes('youtube.com')) {
+        effectiveSource = 'youtube';
+      } else if (lowerQ.includes('dai.ly') || lowerQ.includes('dailymotion.com')) {
+        effectiveSource = 'dailymotion';
+      } else {
+        for (const [key, sourceMeta] of Object.entries(DRAMA_SCRAPING_SOURCES)) {
+          if (lowerQ.includes(key) || lowerQ.includes(sourceMeta.name.toLowerCase())) {
+            effectiveSource = key;
+            break;
+          }
         }
       }
     }
@@ -7593,6 +7910,31 @@ app.post('/api/dramas/scrape-catalog', async (req, res) => {
       } catch (err) {}
     }
 
+    // LIVE Scraping for Dailymotion & YouTube (no anti-bot protection)
+    if (isUrl && effectiveSource === 'dailymotion') {
+      try {
+        const dmItem = await scrapeDailymotionByUrl(rawQuery);
+        if (dmItem) scrapedDramas.push(dmItem);
+      } catch (err) {}
+    } else if (isUrl && effectiveSource === 'youtube') {
+      try {
+        const ytItem = await scrapeYouTubeByUrl(rawQuery);
+        if (ytItem) scrapedDramas.push(ytItem);
+      } catch (err) {}
+    } else if (!extractedId || effectiveSource === 'dailymotion' || effectiveSource === 'youtube') {
+      const liveTasks: Promise<any[]>[] = [];
+      if (effectiveSource === 'all' || effectiveSource === 'dailymotion') {
+        liveTasks.push(scrapeDailymotionDramas(isUrl ? '' : rawQuery, page, language).catch(() => []));
+      }
+      if (effectiveSource === 'all' || effectiveSource === 'youtube') {
+        liveTasks.push(scrapeYouTubeDramas(isUrl ? '' : rawQuery, language).catch(() => []));
+      }
+      if (liveTasks.length > 0) {
+        const liveLists = await Promise.all(liveTasks);
+        for (const l of liveLists) scrapedDramas.push(...l);
+      }
+    }
+
     // 3. Merge full platform catalog (including all 440 real DramaWave titles!) matching the requested source
     const extraSources = fullCatalog.filter(d => {
       if (effectiveSource !== 'all' && d.source !== effectiveSource) return false;
@@ -7610,6 +7952,7 @@ app.post('/api/dramas/scrape-catalog', async (req, res) => {
     if (rawQuery) {
       const q = rawQuery.toLowerCase();
       scrapedDramas = scrapedDramas.filter(d => {
+        if (d.source === 'dailymotion' || d.source === 'youtube') return true;
         const origId = String(d.originalId || d.flextvDramaId || d.id || '').toLowerCase();
         // If an ID was detected, match ID immediately
         if (extractedId) {
@@ -7851,6 +8194,35 @@ app.post('/api/dramas/bulk-import', async (req, res) => {
         } catch {}
       }
 
+      // 0. If pre-parsed episodesList is provided (e.g. YouTube/Dailymotion playlist), use it directly
+      if (Array.isArray(dramaData.episodesList) && dramaData.episodesList.length > 0) {
+        episodes = dramaData.episodesList.map((ep: any, idx: number) => {
+          const epNum = ep.episodeNumber || idx + 1;
+          const epUrl = ep.watchUrl || ep.embedUrl || dramaData.watchBaseUrl || dramaData.seriesUrl || '';
+          return {
+            id: `ep-${dramaId}-${epNum}`,
+            episodeNumber: epNum,
+            title: ep.title || `Épisode ${epNum}`,
+            duration: ep.duration || '2:00',
+            thumbnail: ep.thumbnail || resolvedPoster || 'https://images.unsplash.com/photo-1546776310-eef45dd6d63c?w=800',
+            synopsis: ep.title || `Épisode ${epNum} de ${dramaData.title}.`,
+            isFree: true,
+            directVideoUrl: epUrl,
+            embedUrl: epUrl,
+            servers: epUrl ? [{
+              id: `srv-ep-${dramaId}-${epNum}`,
+              name: `${dramaData.sourceName || DRAMA_SCRAPING_SOURCES[platformKey]?.name || 'Drama'} HD`,
+              host: platformKey || 'dramafren',
+              quality: '1080p FHD',
+              language: dramaData.language || 'VF',
+              embedUrl: epUrl,
+              status: 'online',
+              pingMs: 15
+            }] : []
+          };
+        });
+      }
+
       // Fallback: generate stubs pointing to real watch page on the right platform (NOT /sample.mp4)
       if (episodes.length === 0) {
         const epCount = dramaData.episodesCount || 20;
@@ -8031,6 +8403,35 @@ app.post('/api/dramas/import', async (req, res) => {
       } catch {}
     }
 
+    if (episodes.length === 0 && Array.isArray(dramaData.episodesList) && dramaData.episodesList.length > 0) {
+      episodes = dramaData.episodesList.map((ep: any, idx: number) => {
+        const epNum = ep.episodeNumber || idx + 1;
+        const watchUrl = ep.watchUrl || ep.embedUrl || dramaData.directVideoUrl || dramaData.watchBaseUrl || dramaData.seriesUrl || '';
+        return {
+          id: `ep-${dramaId}-${epNum}`,
+          episodeNumber: epNum,
+          title: ep.title || `Épisode ${epNum}`,
+          duration: ep.duration || '2:00',
+          thumbnail: ep.thumbnail || dramaData.poster || 'https://images.unsplash.com/photo-1546776310-eef45dd6d63c?w=800',
+          synopsis: ep.title || `Épisode ${epNum} de ${dramaData.title}.`,
+          isFree: i < 5,
+          directVideoUrl: watchUrl,
+          embedUrl: watchUrl,
+          servers: watchUrl ? [{
+            id: `srv-${dramaId}-ep${epNum}`,
+            name: `${dramaData.sourceName || DRAMA_SCRAPING_SOURCES[platformKey]?.name || 'Drama'} HD`,
+            host: platformKey || 'dramafren',
+            quality: '1080p FHD',
+            language: dramaData.language || 'VF',
+            embedUrl: watchUrl,
+            status: 'online',
+            pingMs: 15
+          }] : []
+        };
+      });
+      epCount = episodes.length;
+    }
+
     if (episodes.length === 0) {
       episodes = Array.from({ length: epCount }, (_, i) => {
         const epNum = i + 1;
@@ -8143,9 +8544,24 @@ app.post('/api/dramas/scrape-url', async (req, res) => {
     }
 
     const input = url.trim();
+    const lowerInput = input.toLowerCase();
+
+    // Direct Dailymotion or YouTube URL/ID support
+    if (lowerInput.includes('dailymotion.com') || lowerInput.includes('dai.ly') || source === 'dailymotion') {
+      const dmDrama = await scrapeDailymotionByUrl(input).catch(() => null);
+      if (dmDrama) {
+        return res.json({ success: true, drama: dmDrama, blockedByCloudflare: false });
+      }
+    }
+    if (lowerInput.includes('youtube.com') || lowerInput.includes('youtu.be') || source === 'youtube') {
+      const ytDrama = await scrapeYouTubeByUrl(input).catch(() => null);
+      if (ytDrama) {
+        return res.json({ success: true, drama: ytDrama, blockedByCloudflare: false });
+      }
+    }
+
     let detectedPlatform = source || 'dramawave';
     let detectedName = DRAMA_SCRAPING_SOURCES[detectedPlatform]?.name || 'DramaWave';
-    const lowerInput = input.toLowerCase();
 
     // Auto-detect source platform from URL domain if full URL is given
     for (const [key, sourceMeta] of Object.entries(DRAMA_SCRAPING_SOURCES)) {
@@ -9883,6 +10299,41 @@ async function resolveStreamFromEmbed(embedUrl: string): Promise<{ streamUrl: st
     return res;
   }
 
+  // ✅ DAILYMOTION → extract direct HLS (.m3u8) stream via player metadata API
+  if (host.includes('dailymotion.com') || host.includes('dai.ly') || embedUrl.includes('dailymotion.com') || embedUrl.includes('dai.ly')) {
+    try {
+      const dmMatch = embedUrl.match(/(?:dailymotion\.com\/(?:video|embed\/video)\/|dai\.ly\/)([a-zA-Z0-9]+)/i);
+      const dmId = dmMatch?.[1];
+      if (dmId) {
+        const metaResp = await axios.get(`https://www.dailymotion.com/player/metadata/video/${dmId}?embedder=https%3A%2F%2Fwww.dailymotion.com%2F`, {
+          timeout: 10000,
+          headers: {
+            'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
+            'Referer': 'https://www.dailymotion.com/'
+          }
+        });
+        const m3u8Url = metaResp.data?.qualities?.auto?.[0]?.url;
+        if (m3u8Url && typeof m3u8Url === 'string') {
+          const dmRes = { streamUrl: m3u8Url, proxyUrl: m3u8Url, type: 'hls' as const, host: 'dailymotion' };
+          streamResolutionCache.set(embedUrl, { ...dmRes, expiresAt: now + 3600000 * 2 });
+          return dmRes;
+        }
+      }
+    } catch {}
+  }
+
+  // ✅ YOUTUBE → return nocookie embed URL for iframe playback
+  if (host.includes('youtube.com') || host.includes('youtu.be') || embedUrl.includes('youtube.com') || embedUrl.includes('youtu.be')) {
+    const ytMatch = embedUrl.match(/(?:youtube\.com\/(?:watch\?.*?v=|shorts\/|embed\/)|youtu\.be\/)([a-zA-Z0-9_-]{11})/i);
+    const ytId = ytMatch?.[1];
+    if (ytId) {
+      const ytEmbed = `https://www.youtube-nocookie.com/embed/${ytId}?autoplay=1&playsinline=1&rel=0`;
+      const ytRes = { streamUrl: ytEmbed, proxyUrl: ytEmbed, type: 'hls' as const, host: 'youtube', isEmbedOnly: true, embedUrl: ytEmbed };
+      streamResolutionCache.set(embedUrl, { ...ytRes, expiresAt: now + 3600000 * 24 });
+      return ytRes;
+    }
+  }
+
   // ✅ DRAMAPOPS watch & detail pages → extract real signed MP4 stream from <source src="...">
   if (host.includes('dramapops.dramafren.org') || embedUrl.includes('dramapops.dramafren.org')) {
     try {
@@ -10221,7 +10672,7 @@ app.get(['/api/stream-url', '/api/resolve-stream'], async (req, res) => {
       proxyUrl: result.proxyUrl || `/api/proxy-stream?url=${encodeURIComponent(result.streamUrl)}`,
       type: result.type,
       host: result.host,
-      isEmbedOnly: false
+      isEmbedOnly: Boolean(result.isEmbedOnly)
     });
   } catch (err: any) {
     const fallback = getResilientFallbackStream(embedUrl);

@@ -158,6 +158,7 @@ export const DramaShortsScreen: React.FC<DramaShortsScreenProps> = ({
   // Sheets / Drawers
   const [showEpisodeSheet, setShowEpisodeSheet] = useState<boolean>(false);
   const [showCommentSheet, setShowCommentSheet] = useState<boolean>(false);
+  const [youtubeEmbedUrl, setYoutubeEmbedUrl] = useState<string | null>(null);
   const [comments, setComments] = useState<RealComment[]>([]);
   const [newComment, setNewComment] = useState<string>('');
   const [replyingTo, setReplyingTo] = useState<{ id: string; author: string } | null>(null);
@@ -359,6 +360,21 @@ export const DramaShortsScreen: React.FC<DramaShortsScreenProps> = ({
       setStreamUnavailable(false);
       setIsBuffering(false);
       const video = videoRef.current;
+
+      if (url.includes('youtube-nocookie.com/embed') || url.includes('youtube.com/embed')) {
+        if (hlsRef.current) {
+          hlsRef.current.destroy();
+          hlsRef.current = null;
+        }
+        try {
+          video.pause();
+          video.removeAttribute('src');
+        } catch {}
+        setYoutubeEmbedUrl(url);
+        setIsPlaying(true);
+        return;
+      }
+      setYoutubeEmbedUrl(null);
 
       // Activate native Android HttpURLConnection interceptor for direct Drama streams
       if (!url.includes('/api/proxy-stream') && url.startsWith('http')) {
@@ -763,6 +779,15 @@ export const DramaShortsScreen: React.FC<DramaShortsScreenProps> = ({
         }}
         onMouseMove={resetControlsTimeout}
       >
+        {youtubeEmbedUrl && (
+          <iframe
+            src={youtubeEmbedUrl}
+            className="absolute inset-0 w-full h-full border-0 z-10"
+            allow="autoplay; encrypted-media; picture-in-picture"
+            allowFullScreen
+            title={currentDrama?.title || 'YouTube Drama'}
+          />
+        )}
         <video
           ref={videoRef}
           poster={currentEpisode?.thumbnail || currentDrama?.poster}

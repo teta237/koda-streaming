@@ -1971,11 +1971,11 @@ var require_channel_options = __commonJS({
       if (keys1.length !== keys2.length) {
         return false;
       }
-      for (let i = 0; i < keys1.length; i += 1) {
-        if (keys1[i] !== keys2[i]) {
+      for (let i2 = 0; i2 < keys1.length; i2 += 1) {
+        if (keys1[i2] !== keys2[i2]) {
           return false;
         }
-        if (options1[keys1[i]] !== options2[keys2[i]]) {
+        if (options1[keys1[i2]] !== options2[keys2[i2]]) {
           return false;
         }
       }
@@ -3482,55 +3482,55 @@ var require_base64 = __commonJS({
     };
     var b64 = new Array(64);
     var s64 = new Array(123);
-    for (i = 0; i < 64; )
-      s64[b64[i] = i < 26 ? i + 65 : i < 52 ? i + 71 : i < 62 ? i - 4 : i - 59 | 43] = i++;
-    var i;
+    for (i2 = 0; i2 < 64; )
+      s64[b64[i2] = i2 < 26 ? i2 + 65 : i2 < 52 ? i2 + 71 : i2 < 62 ? i2 - 4 : i2 - 59 | 43] = i2++;
+    var i2;
     base642.encode = function encode(buffer, start, end) {
       var parts = null, chunk = [];
-      var i2 = 0, j = 0, t;
+      var i3 = 0, j = 0, t;
       while (start < end) {
         var b = buffer[start++];
         switch (j) {
           case 0:
-            chunk[i2++] = b64[b >> 2];
+            chunk[i3++] = b64[b >> 2];
             t = (b & 3) << 4;
             j = 1;
             break;
           case 1:
-            chunk[i2++] = b64[t | b >> 4];
+            chunk[i3++] = b64[t | b >> 4];
             t = (b & 15) << 2;
             j = 2;
             break;
           case 2:
-            chunk[i2++] = b64[t | b >> 6];
-            chunk[i2++] = b64[b & 63];
+            chunk[i3++] = b64[t | b >> 6];
+            chunk[i3++] = b64[b & 63];
             j = 0;
             break;
         }
-        if (i2 > 8191) {
+        if (i3 > 8191) {
           (parts || (parts = [])).push(String.fromCharCode.apply(String, chunk));
-          i2 = 0;
+          i3 = 0;
         }
       }
       if (j) {
-        chunk[i2++] = b64[t];
-        chunk[i2++] = 61;
+        chunk[i3++] = b64[t];
+        chunk[i3++] = 61;
         if (j === 1)
-          chunk[i2++] = 61;
+          chunk[i3++] = 61;
       }
       if (parts) {
-        if (i2)
-          parts.push(String.fromCharCode.apply(String, chunk.slice(0, i2)));
+        if (i3)
+          parts.push(String.fromCharCode.apply(String, chunk.slice(0, i3)));
         return parts.join("");
       }
-      return String.fromCharCode.apply(String, chunk.slice(0, i2));
+      return String.fromCharCode.apply(String, chunk.slice(0, i3));
     };
     var invalidEncoding = "invalid encoding";
     base642.decode = function decode(string, buffer, offset) {
       var start = offset;
       var j = 0, t;
-      for (var i2 = 0; i2 < string.length; ) {
-        var c = string.charCodeAt(i2++);
+      for (var i3 = 0; i3 < string.length; ) {
+        var c = string.charCodeAt(i3++);
         if (c === 61 && j > 1)
           break;
         if ((c = s64[c]) === void 0)
@@ -3591,11 +3591,11 @@ var require_eventemitter = __commonJS({
           var listeners = this._listeners[evt];
           if (!listeners)
             return this;
-          for (var i = 0; i < listeners.length; )
-            if (listeners[i].fn === fn)
-              listeners.splice(i, 1);
+          for (var i2 = 0; i2 < listeners.length; )
+            if (listeners[i2].fn === fn)
+              listeners.splice(i2, 1);
             else
-              ++i;
+              ++i2;
         }
       }
       return this;
@@ -3603,11 +3603,11 @@ var require_eventemitter = __commonJS({
     EventEmitter.prototype.emit = function emit(evt) {
       var listeners = this._listeners[evt];
       if (listeners) {
-        var args = [], i = 1;
-        for (; i < arguments.length; )
-          args.push(arguments[i++]);
-        for (i = 0; i < listeners.length; )
-          listeners[i].fn.apply(listeners[i++].ctx, args);
+        var args = [], i2 = 1;
+        for (; i2 < arguments.length; )
+          args.push(arguments[i2++]);
+        for (i2 = 0; i2 < listeners.length; )
+          listeners[i2].fn.apply(listeners[i2++].ctx, args);
       }
       return this;
     };
@@ -3816,14 +3816,14 @@ var require_utf8 = __commonJS({
     var replacementCharCode = 65533;
     utf8.length = function utf8_length(string) {
       var len = 0, c = 0;
-      for (var i = 0; i < string.length; ++i) {
-        c = string.charCodeAt(i);
+      for (var i2 = 0; i2 < string.length; ++i2) {
+        c = string.charCodeAt(i2);
         if (c < 128)
           len += 1;
         else if (c < 2048)
           len += 2;
-        else if ((c & 64512) === 55296 && (string.charCodeAt(i + 1) & 64512) === 56320) {
-          ++i;
+        else if ((c & 64512) === 55296 && (string.charCodeAt(i2 + 1) & 64512) === 56320) {
+          ++i2;
           len += 4;
         } else
           len += 3;
@@ -3833,51 +3833,51 @@ var require_utf8 = __commonJS({
     utf8.read = function utf8_read(buffer, start, end) {
       if (end - start < 1)
         return "";
-      var parts = null, chunk = [], i = 0, t, t2, c2, c3;
+      var parts = null, chunk = [], i2 = 0, t, t2, c2, c3;
       while (start < end) {
         t = buffer[start++];
         if (t <= 127) {
-          chunk[i++] = t;
+          chunk[i2++] = t;
         } else if (t >= 192 && t < 224) {
           c2 = (t & 31) << 6 | buffer[start++] & 63;
-          chunk[i++] = c2 >= 128 ? c2 : replacementCharCode;
+          chunk[i2++] = c2 >= 128 ? c2 : replacementCharCode;
         } else if (t >= 224 && t < 240) {
           c3 = (t & 15) << 12 | (buffer[start++] & 63) << 6 | buffer[start++] & 63;
-          chunk[i++] = c3 >= 2048 ? c3 : replacementCharCode;
+          chunk[i2++] = c3 >= 2048 ? c3 : replacementCharCode;
         } else if (t >= 240) {
           t2 = (t & 7) << 18 | (buffer[start++] & 63) << 12 | (buffer[start++] & 63) << 6 | buffer[start++] & 63;
           if (t2 < 65536 || t2 > 1114111)
-            chunk[i++] = replacementCharCode;
+            chunk[i2++] = replacementCharCode;
           else {
             t2 -= 65536;
-            chunk[i++] = 55296 + (t2 >> 10);
-            chunk[i++] = 56320 + (t2 & 1023);
+            chunk[i2++] = 55296 + (t2 >> 10);
+            chunk[i2++] = 56320 + (t2 & 1023);
           }
         }
-        if (i > 8191) {
-          (parts || (parts = [])).push(String.fromCharCode.apply(String, chunk.slice(0, i)));
-          i = 0;
+        if (i2 > 8191) {
+          (parts || (parts = [])).push(String.fromCharCode.apply(String, chunk.slice(0, i2)));
+          i2 = 0;
         }
       }
       if (parts) {
-        if (i)
-          parts.push(String.fromCharCode.apply(String, chunk.slice(0, i)));
+        if (i2)
+          parts.push(String.fromCharCode.apply(String, chunk.slice(0, i2)));
         return parts.join("");
       }
-      return String.fromCharCode.apply(String, chunk.slice(0, i));
+      return String.fromCharCode.apply(String, chunk.slice(0, i2));
     };
     utf8.write = function utf8_write(string, buffer, offset) {
       var start = offset, c1, c2;
-      for (var i = 0; i < string.length; ++i) {
-        c1 = string.charCodeAt(i);
+      for (var i2 = 0; i2 < string.length; ++i2) {
+        c1 = string.charCodeAt(i2);
         if (c1 < 128) {
           buffer[offset++] = c1;
         } else if (c1 < 2048) {
           buffer[offset++] = c1 >> 6 | 192;
           buffer[offset++] = c1 & 63 | 128;
-        } else if ((c1 & 64512) === 55296 && ((c2 = string.charCodeAt(i + 1)) & 64512) === 56320) {
+        } else if ((c1 & 64512) === 55296 && ((c2 = string.charCodeAt(i2 + 1)) & 64512) === 56320) {
           c1 = 65536 + ((c1 & 1023) << 10) + (c2 & 1023);
-          ++i;
+          ++i2;
           buffer[offset++] = c1 >> 18 | 240;
           buffer[offset++] = c1 >> 12 & 63 | 128;
           buffer[offset++] = c1 >> 6 & 63 | 128;
@@ -4460,8 +4460,8 @@ var require_umd = __commonJS({
           }
           var radixToPower = fromNumber(pow_dbl(radix, 8));
           var result = ZERO;
-          for (var i = 0; i < str.length; i += 8) {
-            var size = Math.min(8, str.length - i), value = parseInt(str.substring(i, i + size), radix);
+          for (var i2 = 0; i2 < str.length; i2 += 8) {
+            var size = Math.min(8, str.length - i2), value = parseInt(str.substring(i2, i2 + size), radix);
             if (size < 8) {
               var power = fromNumber(pow_dbl(radix, size));
               result = result.mul(power).add(fromNumber(value));
@@ -5094,9 +5094,9 @@ var require_minimal = __commonJS({
         var src = arguments[a];
         if (!src)
           continue;
-        for (var keys = Object.keys(src), i = 0; i < keys.length; ++i)
-          if (!isUnsafeProperty(keys[i]) && (dst[keys[i]] === void 0 || !ifNotSet))
-            dst[keys[i]] = src[keys[i]];
+        for (var keys = Object.keys(src), i2 = 0; i2 < keys.length; ++i2)
+          if (!isUnsafeProperty(keys[i2]) && (dst[keys[i2]] === void 0 || !ifNotSet))
+            dst[keys[i2]] = src[keys[i2]];
       }
       return dst;
     }
@@ -5161,19 +5161,19 @@ var require_minimal = __commonJS({
     util.ProtocolError = newError("ProtocolError");
     util.oneOfGetter = function getOneOf(fieldNames) {
       var fieldMap = {};
-      for (var i = 0; i < fieldNames.length; ++i)
-        fieldMap[fieldNames[i]] = 1;
+      for (var i2 = 0; i2 < fieldNames.length; ++i2)
+        fieldMap[fieldNames[i2]] = 1;
       return function() {
-        for (var keys = Object.keys(this), i2 = keys.length - 1; i2 > -1; --i2)
-          if (fieldMap[keys[i2]] === 1 && this[keys[i2]] !== void 0 && this[keys[i2]] !== null)
-            return keys[i2];
+        for (var keys = Object.keys(this), i3 = keys.length - 1; i3 > -1; --i3)
+          if (fieldMap[keys[i3]] === 1 && this[keys[i3]] !== void 0 && this[keys[i3]] !== null)
+            return keys[i3];
       };
     };
     util.oneOfSetter = function setOneOf(fieldNames) {
       return function(name4) {
-        for (var i = 0; i < fieldNames.length; ++i)
-          if (fieldNames[i] !== name4)
-            delete this[fieldNames[i]];
+        for (var i2 = 0; i2 < fieldNames.length; ++i2)
+          if (fieldNames[i2] !== name4)
+            delete this[fieldNames[i2]];
       };
     };
     util.toJSONOptions = {
@@ -5329,8 +5329,8 @@ var require_writer = __commonJS({
     var writeBytes = util.Array.prototype.set ? function writeBytes_set(val, buf, pos) {
       buf.set(val, pos);
     } : function writeBytes_for(val, buf, pos) {
-      for (var i = 0; i < val.length; ++i)
-        buf[pos + i] = val[i];
+      for (var i2 = 0; i2 < val.length; ++i2)
+        buf[pos + i2] = val[i2];
     };
     Writer.prototype.bytes = function write_bytes(value) {
       var len = value.length >>> 0;
@@ -5410,8 +5410,8 @@ var require_writer_buffer = __commonJS({
       } : function writeBytesBuffer_copy(val, buf, pos) {
         if (val.copy)
           val.copy(buf, pos, 0, val.length);
-        else for (var i = 0; i < val.length; )
-          buf[pos++] = val[i++];
+        else for (var i2 = 0; i2 < val.length; )
+          buf[pos++] = val[i2++];
       };
     };
     BufferWriter.prototype.bytes = function write_bytes_buffer(value) {
@@ -5480,11 +5480,11 @@ var require_reader = __commonJS({
     util.Array.prototype.slice;
     function readVarint32NearEnd(reader) {
       var value = 0;
-      for (var i = 0; i < 4; ++i) {
+      for (var i2 = 0; i2 < 4; ++i2) {
         if (reader.pos >= reader.len)
           throw indexOutOfRange(reader);
         var b = reader.buf[reader.pos++];
-        value = (value | (b & 127) << i * 7) >>> 0;
+        value = (value | (b & 127) << i2 * 7) >>> 0;
         if (b < 128)
           return value;
       }
@@ -5525,10 +5525,10 @@ var require_reader = __commonJS({
     };
     function readLongVarint() {
       var bits = new LongBits(0, 0);
-      var i = 0;
+      var i2 = 0;
       if (this.len - this.pos > 4) {
-        for (; i < 4; ++i) {
-          bits.lo = (bits.lo | (this.buf[this.pos] & 127) << i * 7) >>> 0;
+        for (; i2 < 4; ++i2) {
+          bits.lo = (bits.lo | (this.buf[this.pos] & 127) << i2 * 7) >>> 0;
           if (this.buf[this.pos++] < 128)
             return bits;
         }
@@ -5536,29 +5536,29 @@ var require_reader = __commonJS({
         bits.hi = (bits.hi | (this.buf[this.pos] & 127) >> 4) >>> 0;
         if (this.buf[this.pos++] < 128)
           return bits;
-        i = 0;
+        i2 = 0;
       } else {
-        for (; i < 3; ++i) {
+        for (; i2 < 3; ++i2) {
           if (this.pos >= this.len)
             throw indexOutOfRange(this);
-          bits.lo = (bits.lo | (this.buf[this.pos] & 127) << i * 7) >>> 0;
+          bits.lo = (bits.lo | (this.buf[this.pos] & 127) << i2 * 7) >>> 0;
           if (this.buf[this.pos++] < 128)
             return bits;
         }
-        bits.lo = (bits.lo | (this.buf[this.pos++] & 127) << i * 7) >>> 0;
+        bits.lo = (bits.lo | (this.buf[this.pos++] & 127) << i2 * 7) >>> 0;
         return bits;
       }
       if (this.len - this.pos > 4) {
-        for (; i < 5; ++i) {
-          bits.hi = (bits.hi | (this.buf[this.pos] & 127) << i * 7 + 3) >>> 0;
+        for (; i2 < 5; ++i2) {
+          bits.hi = (bits.hi | (this.buf[this.pos] & 127) << i2 * 7 + 3) >>> 0;
           if (this.buf[this.pos++] < 128)
             return bits;
         }
       } else {
-        for (; i < 5; ++i) {
+        for (; i2 < 5; ++i2) {
           if (this.pos >= this.len)
             throw indexOutOfRange(this);
-          bits.hi = (bits.hi | (this.buf[this.pos] & 127) << i * 7 + 3) >>> 0;
+          bits.hi = (bits.hi | (this.buf[this.pos] & 127) << i2 * 7 + 3) >>> 0;
           if (this.buf[this.pos++] < 128)
             return bits;
         }
@@ -5949,8 +5949,8 @@ var require_fetch = __commonJS({
           var buffer = xhr.response;
           if (!buffer) {
             buffer = [];
-            for (var i = 0; i < xhr.responseText.length; ++i)
-              buffer.push(xhr.responseText.charCodeAt(i) & 255);
+            for (var i2 = 0; i2 < xhr.responseText.length; ++i2)
+              buffer.push(xhr.responseText.charCodeAt(i2) & 255);
           }
           return callback(null, typeof Uint8Array !== "undefined" ? new Uint8Array(buffer) : buffer);
         }
@@ -5993,18 +5993,18 @@ var require_path = __commonJS({
         var parts = path3.split("/"), absolute = isAbsolute(path3), prefix = "";
         if (absolute)
           prefix = parts.shift() + "/";
-        for (var i = 0; i < parts.length; ) {
-          if (parts[i] === "..") {
-            if (i > 0 && parts[i - 1] !== "..")
-              parts.splice(--i, 2);
+        for (var i2 = 0; i2 < parts.length; ) {
+          if (parts[i2] === "..") {
+            if (i2 > 0 && parts[i2 - 1] !== "..")
+              parts.splice(--i2, 2);
             else if (absolute)
-              parts.splice(i, 1);
+              parts.splice(i2, 1);
             else
-              ++i;
-          } else if (parts[i] === ".")
-            parts.splice(i, 1);
+              ++i2;
+          } else if (parts[i2] === ".")
+            parts.splice(i2, 1);
           else
-            ++i;
+            ++i2;
         }
         return prefix + parts.join("/");
       }
@@ -6071,23 +6071,23 @@ var require_namespace = __commonJS({
       if (!(array2 && array2.length))
         return void 0;
       var obj = {};
-      for (var i = 0; i < array2.length; ++i)
-        obj[array2[i].name] = array2[i].toJSON(toJSONOptions);
+      for (var i2 = 0; i2 < array2.length; ++i2)
+        obj[array2[i2].name] = array2[i2].toJSON(toJSONOptions);
       return obj;
     }
     Namespace.arrayToJSON = arrayToJSON;
     Namespace.isReservedId = function isReservedId(reserved, id) {
       if (reserved) {
-        for (var i = 0; i < reserved.length; ++i)
-          if (typeof reserved[i] !== "string" && reserved[i][0] <= id && reserved[i][1] > id)
+        for (var i2 = 0; i2 < reserved.length; ++i2)
+          if (typeof reserved[i2] !== "string" && reserved[i2][0] <= id && reserved[i2][1] > id)
             return true;
       }
       return false;
     };
     Namespace.isReservedName = function isReservedName(reserved, name4) {
       if (reserved) {
-        for (var i = 0; i < reserved.length; ++i)
-          if (reserved[i] === name4)
+        for (var i2 = 0; i2 < reserved.length; ++i2)
+          if (reserved[i2] === name4)
             return true;
       }
       return false;
@@ -6126,11 +6126,11 @@ var require_namespace = __commonJS({
       depth = util.checkDepth(depth);
       var ns = this;
       if (nestedJson) {
-        for (var names = Object.keys(nestedJson), i = 0, nested2; i < names.length; ++i) {
-          nested2 = nestedJson[names[i]];
+        for (var names = Object.keys(nestedJson), i2 = 0, nested2; i2 < names.length; ++i2) {
+          nested2 = nestedJson[names[i2]];
           ns.add(
             // most to least likely
-            (nested2.fields !== void 0 ? Type.fromJSON : nested2.values !== void 0 ? Enum.fromJSON : nested2.methods !== void 0 ? Service.fromJSON : nested2.id !== void 0 ? Field2.fromJSON : Namespace.fromJSON)(names[i], nested2, depth + 1)
+            (nested2.fields !== void 0 ? Type.fromJSON : nested2.values !== void 0 ? Enum.fromJSON : nested2.methods !== void 0 ? Service.fromJSON : nested2.id !== void 0 ? Field2.fromJSON : Namespace.fromJSON)(names[i2], nested2, depth + 1)
           );
         }
       }
@@ -6156,8 +6156,8 @@ var require_namespace = __commonJS({
         if (prev) {
           if (prev instanceof Namespace && object instanceof Namespace && !(prev instanceof Type || prev instanceof Service)) {
             var nested2 = prev.nestedArray;
-            for (var i = 0; i < nested2.length; ++i)
-              object.add(nested2[i]);
+            for (var i2 = 0; i2 < nested2.length; ++i2)
+              object.add(nested2[i2]);
             this.remove(prev);
             if (!this.nested)
               this.nested = {};
@@ -6219,13 +6219,13 @@ var require_namespace = __commonJS({
     Namespace.prototype.resolveAll = function resolveAll() {
       if (!this._needsRecursiveResolve) return this;
       this._resolveFeaturesRecursive(this._edition);
-      var nested2 = this.nestedArray, i = 0;
+      var nested2 = this.nestedArray, i2 = 0;
       this.resolve();
-      while (i < nested2.length)
-        if (nested2[i] instanceof Namespace)
-          nested2[i++].resolveAll();
+      while (i2 < nested2.length)
+        if (nested2[i2] instanceof Namespace)
+          nested2[i2++].resolveAll();
         else
-          nested2[i++].resolve();
+          nested2[i2++].resolve();
       this._needsRecursiveResolve = false;
       return this;
     };
@@ -6288,8 +6288,8 @@ var require_namespace = __commonJS({
           exact = found._lookupImpl(path2, path2.join("."));
         }
       } else {
-        for (var i = 0; i < this.nestedArray.length; ++i)
-          if (this._nestedArray[i] instanceof Namespace && (found = this._nestedArray[i]._lookupImpl(path2, flatPath))) {
+        for (var i2 = 0; i2 < this.nestedArray.length; ++i2)
+          if (this._nestedArray[i2] instanceof Namespace && (found = this._nestedArray[i2]._lookupImpl(path2, flatPath))) {
             exact = found;
             break;
           }
@@ -6472,8 +6472,8 @@ var require_service2 = __commonJS({
       depth = util.checkDepth(depth);
       var service = new Service(name4, json.options);
       if (json.methods)
-        for (var names = Object.keys(json.methods), i = 0; i < names.length; ++i)
-          service.add(Method.fromJSON(names[i], json.methods[names[i]]));
+        for (var names = Object.keys(json.methods), i2 = 0; i2 < names.length; ++i2)
+          service.add(Method.fromJSON(names[i2], json.methods[names[i2]]));
       if (json.nested)
         service.addJSON(json.nested, depth);
       if (json.edition)
@@ -6515,8 +6515,8 @@ var require_service2 = __commonJS({
       if (!this._needsRecursiveResolve) return this;
       Namespace.prototype.resolve.call(this);
       var methods = this.methodsArray;
-      for (var i = 0; i < methods.length; ++i)
-        methods[i].resolve();
+      for (var i2 = 0; i2 < methods.length; ++i2)
+        methods[i2].resolve();
       return this;
     };
     Service.prototype._resolveFeaturesRecursive = function _resolveFeaturesRecursive(edition) {
@@ -6552,9 +6552,9 @@ var require_service2 = __commonJS({
     };
     Service.prototype.create = function create(rpcImpl, requestDelimited, responseDelimited) {
       var rpcService = new rpc.Service(rpcImpl, requestDelimited, responseDelimited);
-      for (var i = 0, method; i < /* initializes */
-      this.methodsArray.length; ++i) {
-        var methodName = util.lcFirst((method = this._methodsArray[i]).resolve().name).replace(/[^$\w_]/g, "");
+      for (var i2 = 0, method; i2 < /* initializes */
+      this.methodsArray.length; ++i2) {
+        var methodName = util.lcFirst((method = this._methodsArray[i2]).resolve().name).replace(/[^$\w_]/g, "");
         rpcService[methodName] = /* @__PURE__ */ (function(method2, requestType, responseType) {
           return function rpcMethod(request, callback) {
             return rpc.Service.prototype.rpcCall.call(this, method2, requestType, responseType, request, callback);
@@ -6574,8 +6574,8 @@ var require_message = __commonJS({
     var util = require_minimal();
     function Message(properties) {
       if (properties)
-        for (var keys = Object.keys(properties), i = 0; i < keys.length; ++i) {
-          var key = keys[i];
+        for (var keys = Object.keys(properties), i2 = 0; i2 < keys.length; ++i2) {
+          var key = keys[i2];
           if (key === "__proto__")
             continue;
           this[key] = properties[key];
@@ -6626,10 +6626,10 @@ var require_decoder = __commonJS({
       var gen = util.codegen(["r", "l", "e", "n"], mtype.name + "$decode")("if(!(r instanceof Reader))")("r=Reader.create(r)")("if(n===undefined)n=0")("if(n>Reader.recursionLimit)")('throw Error("maximum nesting depth exceeded")')("var c,m" + (mtype.fieldsArray.filter(function(field3) {
         return field3.map;
       }).length ? ",k,value" : ""))("if(l===undefined)")("c=r.len")("else{")("c=r.pos+l")("if(c>r.len)")('throw RangeError("index out of range")')("l=r.len")("r.len=c")("}")("m=new this.ctor")("while(r.pos<c){")("var t=r.uint32()")("if(t===e)")("break")("switch(t>>>3){");
-      var i = 0;
-      for (; i < /* initializes */
-      mtype.fieldsArray.length; ++i) {
-        var field2 = mtype._fieldsArray[i].resolve(), type = field2.resolvedType instanceof Enum ? "int32" : field2.type, ref = "m" + util.safeProp(field2.name);
+      var i2 = 0;
+      for (; i2 < /* initializes */
+      mtype.fieldsArray.length; ++i2) {
+        var field2 = mtype._fieldsArray[i2].resolve(), type = field2.resolvedType instanceof Enum ? "int32" : field2.type, ref = "m" + util.safeProp(field2.name);
         gen("case %i: {", field2.id);
         if (field2.map) {
           gen("if(%s===util.emptyObject)", ref)("%s={}", ref)("var c2=r.uint32()+r.pos")("if(c2>r.len)")('throw RangeError("index out of range")')("r.len=c2");
@@ -6638,7 +6638,7 @@ var require_decoder = __commonJS({
           if (types.defaults[type] !== void 0) gen("value=%j", types.defaults[type]);
           else gen("value=null");
           gen("while(r.pos<c2){")("var tag2=r.uint32()")("switch(tag2>>>3){")("case 1: k=r.%s(); break", field2.keyType)("case 2:");
-          if (types.basic[type] === void 0) gen("value=types[%i].decode(r,r.uint32(),undefined,n+1)", i);
+          if (types.basic[type] === void 0) gen("value=types[%i].decode(r,r.uint32(),undefined,n+1)", i2);
           else gen("value=r.%s()", type);
           gen("break")("default:")("r.skipType(tag2&7,n)")("break")("}")("}")("if(r.pos!==c2)")('throw RangeError("index out of range")')("r.len=c");
           if (types.long[field2.keyType] !== void 0) gen('%s[typeof k==="object"?util.longToHash(k):k]=value', ref);
@@ -6649,16 +6649,16 @@ var require_decoder = __commonJS({
         } else if (field2.repeated) {
           gen("if(!(%s&&%s.length))", ref, ref)("%s=[]", ref);
           if (types.packed[type] !== void 0) gen("if((t&7)===2){")("var c2=r.uint32()+r.pos")("if(c2>r.len)")('throw RangeError("index out of range")')("r.len=c2")("while(r.pos<c2)")("%s.push(r.%s())", ref, type)("if(r.pos!==c2)")('throw RangeError("index out of range")')("r.len=c")("}else");
-          if (types.basic[type] === void 0) gen(field2.delimited ? "%s.push(types[%i].decode(r,undefined,((t&~7)|4),n+1))" : "%s.push(types[%i].decode(r,r.uint32(),undefined,n+1))", ref, i);
+          if (types.basic[type] === void 0) gen(field2.delimited ? "%s.push(types[%i].decode(r,undefined,((t&~7)|4),n+1))" : "%s.push(types[%i].decode(r,r.uint32(),undefined,n+1))", ref, i2);
           else gen("%s.push(r.%s())", ref, type);
-        } else if (types.basic[type] === void 0) gen(field2.delimited ? "%s=types[%i].decode(r,undefined,((t&~7)|4),n+1)" : "%s=types[%i].decode(r,r.uint32(),undefined,n+1)", ref, i);
+        } else if (types.basic[type] === void 0) gen(field2.delimited ? "%s=types[%i].decode(r,undefined,((t&~7)|4),n+1)" : "%s=types[%i].decode(r,r.uint32(),undefined,n+1)", ref, i2);
         else gen("%s=r.%s()", ref, type);
         gen("break")("}");
       }
       gen("default:")("r.skipType(t&7,n)")("break")("}")("}");
       gen("if(l!==undefined){")("if(r.pos!==c)")('throw RangeError("index out of range")')("r.len=l")("}");
-      for (i = 0; i < mtype._fieldsArray.length; ++i) {
-        var rfield = mtype._fieldsArray[i];
+      for (i2 = 0; i2 < mtype._fieldsArray.length; ++i2) {
+        var rfield = mtype._fieldsArray[i2];
         if (rfield.required) gen("if(!Object.hasOwnProperty.call(m,%j))", rfield.name)("throw util.ProtocolError(%j,{instance:m})", missing(rfield));
       }
       return gen("return m");
@@ -6744,17 +6744,17 @@ var require_verifier = __commonJS({
       var gen = util.codegen(["m", "n"], mtype.name + "$verify")('if(typeof m!=="object"||m===null)')("return%j", "object expected")("if(n===undefined)n=0")("if(n>util.recursionLimit)")("return%j", "maximum nesting depth exceeded");
       var oneofs = mtype.oneofsArray, seenFirstField = {};
       if (oneofs.length) gen("var p={}");
-      for (var i = 0; i < /* initializes */
-      mtype.fieldsArray.length; ++i) {
-        var field2 = mtype._fieldsArray[i].resolve(), ref = "m" + util.safeProp(field2.name);
+      for (var i2 = 0; i2 < /* initializes */
+      mtype.fieldsArray.length; ++i2) {
+        var field2 = mtype._fieldsArray[i2].resolve(), ref = "m" + util.safeProp(field2.name);
         if (field2.optional) gen("if(%s!=null&&Object.hasOwnProperty.call(m,%j)){", ref, field2.name);
         if (field2.map) {
           gen("if(!util.isObject(%s))", ref)("return%j", invalid(field2, "object"))("var k=Object.keys(%s)", ref)("for(var i=0;i<k.length;++i){");
           genVerifyKey(gen, field2, "k[i]");
-          genVerifyValue(gen, field2, i, ref + "[k[i]]")("}");
+          genVerifyValue(gen, field2, i2, ref + "[k[i]]")("}");
         } else if (field2.repeated) {
           gen("if(!Array.isArray(%s))", ref)("return%j", invalid(field2, "array"))("for(var i=0;i<%s.length;++i){", ref);
-          genVerifyValue(gen, field2, i, ref + "[i]")("}");
+          genVerifyValue(gen, field2, i2, ref + "[i]")("}");
         } else {
           if (field2.partOf) {
             var oneofProp = util.safeProp(field2.partOf.name);
@@ -6762,7 +6762,7 @@ var require_verifier = __commonJS({
             seenFirstField[field2.partOf.name] = 1;
             gen("p%s=1", oneofProp);
           }
-          genVerifyValue(gen, field2, i, ref);
+          genVerifyValue(gen, field2, i2, ref);
         }
         if (field2.optional) gen("}");
       }
@@ -6783,13 +6783,13 @@ var require_converter = __commonJS({
       if (field2.resolvedType) {
         if (field2.resolvedType instanceof Enum) {
           gen("switch(d%s){", prop);
-          for (var values = field2.resolvedType.values, keys = Object.keys(values), i = 0; i < keys.length; ++i) {
-            if (values[keys[i]] === field2.typeDefault && !defaultAlreadyEmitted) {
+          for (var values = field2.resolvedType.values, keys = Object.keys(values), i2 = 0; i2 < keys.length; ++i2) {
+            if (values[keys[i2]] === field2.typeDefault && !defaultAlreadyEmitted) {
               gen("default:")('if(typeof(d%s)==="number"){m%s=d%s;break}', prop, prop, prop);
               if (!field2.repeated) gen("break");
               defaultAlreadyEmitted = true;
             }
-            gen("case%j:", keys[i])("case %i:", values[keys[i]])("m%s=%j", prop, values[keys[i]])("break");
+            gen("case%j:", keys[i2])("case %i:", values[keys[i2]])("m%s=%j", prop, values[keys[i2]])("break");
           }
           gen("}");
         } else gen("if(!util.isObject(d%s))", prop)("throw TypeError(%j)", field2.fullName + ": object expected")("m%s=types[%i].fromObject(d%s,n+1)", prop, fieldIndex, prop);
@@ -6837,8 +6837,8 @@ var require_converter = __commonJS({
       if (!fields.length) return gen("return new this.ctor");
       gen("if(!util.isObject(d))")("throw TypeError(%j)", mtype.fullName + ": object expected")("if(n===undefined)n=0")("if(n>util.recursionLimit)")('throw Error("maximum nesting depth exceeded")');
       gen("var m=new this.ctor");
-      for (var i = 0; i < fields.length; ++i) {
-        var field2 = fields[i].resolve(), prop = util.safeProp(field2.name);
+      for (var i2 = 0; i2 < fields.length; ++i2) {
+        var field2 = fields[i2].resolve(), prop = util.safeProp(field2.name);
         if (field2.map) {
           gen("if(d%s){", prop)("if(!util.isObject(d%s))", prop)("throw TypeError(%j)", field2.fullName + ": object expected")("m%s={}", prop)("for(var ks=Object.keys(d%s),i=0;i<ks.length;++i){", prop);
           gen('if(ks[i]==="__proto__")')("util.makeProp(m%s,ks[i])", prop);
@@ -6846,7 +6846,7 @@ var require_converter = __commonJS({
             gen,
             field2,
             /* not sorted */
-            i,
+            i2,
             prop + "[ks[i]]"
           )("}")("}");
         } else if (field2.repeated) {
@@ -6855,7 +6855,7 @@ var require_converter = __commonJS({
             gen,
             field2,
             /* not sorted */
-            i,
+            i2,
             prop + "[i]"
           )("}")("}");
         } else {
@@ -6864,7 +6864,7 @@ var require_converter = __commonJS({
             gen,
             field2,
             /* not sorted */
-            i,
+            i2,
             prop
           );
           if (!(field2.resolvedType instanceof Enum)) gen("}");
@@ -6907,24 +6907,24 @@ var require_converter = __commonJS({
       if (!fields.length)
         return util.codegen()("return {}");
       var gen = util.codegen(["m", "o", "q"], mtype.name + "$toObject")("if(!o)")("o={}")("if(q===undefined)q=0")("if(q>util.recursionLimit)")('throw Error("max depth exceeded")')("var d={}");
-      var repeatedFields = [], mapFields = [], normalFields = [], i = 0;
-      for (; i < fields.length; ++i)
-        if (!fields[i].partOf)
-          (fields[i].resolve().repeated ? repeatedFields : fields[i].map ? mapFields : normalFields).push(fields[i]);
+      var repeatedFields = [], mapFields = [], normalFields = [], i2 = 0;
+      for (; i2 < fields.length; ++i2)
+        if (!fields[i2].partOf)
+          (fields[i2].resolve().repeated ? repeatedFields : fields[i2].map ? mapFields : normalFields).push(fields[i2]);
       if (repeatedFields.length) {
         gen("if(o.arrays||o.defaults){");
-        for (i = 0; i < repeatedFields.length; ++i) gen("d%s=[]", util.safeProp(repeatedFields[i].name));
+        for (i2 = 0; i2 < repeatedFields.length; ++i2) gen("d%s=[]", util.safeProp(repeatedFields[i2].name));
         gen("}");
       }
       if (mapFields.length) {
         gen("if(o.objects||o.defaults){");
-        for (i = 0; i < mapFields.length; ++i) gen("d%s={}", util.safeProp(mapFields[i].name));
+        for (i2 = 0; i2 < mapFields.length; ++i2) gen("d%s={}", util.safeProp(mapFields[i2].name));
         gen("}");
       }
       if (normalFields.length) {
         gen("if(o.defaults){");
-        for (i = 0; i < normalFields.length; ++i) {
-          var field2 = normalFields[i], prop = util.safeProp(field2.name);
+        for (i2 = 0; i2 < normalFields.length; ++i2) {
+          var field2 = normalFields[i2], prop = util.safeProp(field2.name);
           if (field2.resolvedType instanceof Enum) gen("d%s=o.enums===String?%j:%j", prop, field2.resolvedType.valuesById[field2.typeDefault], field2.typeDefault);
           else if (field2.long) gen("if(util.Long){")("var n=new util.Long(%i,%i,%j)", field2.typeDefault.low, field2.typeDefault.high, field2.typeDefault.unsigned)('d%s=o.longs===String?n.toString():o.longs===Number?n.toNumber():typeof BigInt!=="undefined"&&o.longs===BigInt?n.toBigInt():n', prop)("}else")('d%s=o.longs===String?%j:typeof BigInt!=="undefined"&&o.longs===BigInt?BigInt(%j):%i', prop, field2.typeDefault.toString(), field2.typeDefault.toString(), field2.typeDefault.toNumber());
           else if (field2.bytes) {
@@ -6935,8 +6935,8 @@ var require_converter = __commonJS({
         gen("}");
       }
       var hasKs2 = false;
-      for (i = 0; i < fields.length; ++i) {
-        var field2 = fields[i], index = mtype._fieldsArray.indexOf(field2), prop = util.safeProp(field2.name);
+      for (i2 = 0; i2 < fields.length; ++i2) {
+        var field2 = fields[i2], index = mtype._fieldsArray.indexOf(field2), prop = util.safeProp(field2.name);
         if (field2.map) {
           if (!hasKs2) {
             hasKs2 = true;
@@ -7084,8 +7084,8 @@ var require_type = __commonJS({
           if (this._fieldsById)
             return this._fieldsById;
           this._fieldsById = {};
-          for (var names = Object.keys(this.fields), i = 0; i < names.length; ++i) {
-            var field2 = this.fields[names[i]], id = field2.id;
+          for (var names = Object.keys(this.fields), i2 = 0; i2 < names.length; ++i2) {
+            var field2 = this.fields[names[i2]], id = field2.id;
             if (this._fieldsById[id])
               throw Error("duplicate id " + id + " in " + this);
             this._fieldsById[id] = field2;
@@ -7134,26 +7134,26 @@ var require_type = __commonJS({
           ctor.$type = ctor.prototype.$type = this;
           util.merge(ctor, Message, true);
           this._ctor = ctor;
-          var i = 0;
-          for (; i < /* initializes */
-          this.fieldsArray.length; ++i)
-            this._fieldsArray[i].resolve();
+          var i2 = 0;
+          for (; i2 < /* initializes */
+          this.fieldsArray.length; ++i2)
+            this._fieldsArray[i2].resolve();
           var ctorProperties = {};
-          for (i = 0; i < /* initializes */
-          this.oneofsArray.length; ++i)
-            ctorProperties[this._oneofsArray[i].resolve().name] = {
-              get: util.oneOfGetter(this._oneofsArray[i].oneof),
-              set: util.oneOfSetter(this._oneofsArray[i].oneof)
+          for (i2 = 0; i2 < /* initializes */
+          this.oneofsArray.length; ++i2)
+            ctorProperties[this._oneofsArray[i2].resolve().name] = {
+              get: util.oneOfGetter(this._oneofsArray[i2].oneof),
+              set: util.oneOfSetter(this._oneofsArray[i2].oneof)
             };
-          if (i)
+          if (i2)
             Object.defineProperties(ctor.prototype, ctorProperties);
         }
       }
     });
     Type.generateConstructor = function generateConstructor(mtype) {
       var gen = util.codegen(["p"], mtype.name);
-      for (var i = 0, field2; i < mtype.fieldsArray.length; ++i)
-        if ((field2 = mtype._fieldsArray[i]).map) gen("this%s={}", util.safeProp(field2.name));
+      for (var i2 = 0, field2; i2 < mtype.fieldsArray.length; ++i2)
+        if ((field2 = mtype._fieldsArray[i2]).map) gen("this%s={}", util.safeProp(field2.name));
         else if (field2.repeated) gen("this%s=[]", util.safeProp(field2.name));
       return gen('if(p)for(var ks=Object.keys(p),i=0;i<ks.length;++i)if(p[ks[i]]!=null&&ks[i]!=="__proto__")')("this[ks[i]]=p[ks[i]]");
     };
@@ -7172,20 +7172,20 @@ var require_type = __commonJS({
       var type = new Type(name4, json.options);
       type.extensions = json.extensions;
       type.reserved = json.reserved;
-      var names = Object.keys(json.fields), i = 0;
-      for (; i < names.length; ++i)
+      var names = Object.keys(json.fields), i2 = 0;
+      for (; i2 < names.length; ++i2)
         type.add(
-          (typeof json.fields[names[i]].keyType !== "undefined" ? MapField.fromJSON : Field2.fromJSON)(names[i], json.fields[names[i]])
+          (typeof json.fields[names[i2]].keyType !== "undefined" ? MapField.fromJSON : Field2.fromJSON)(names[i2], json.fields[names[i2]])
         );
       if (json.oneofs)
-        for (names = Object.keys(json.oneofs), i = 0; i < names.length; ++i)
-          type.add(OneOf.fromJSON(names[i], json.oneofs[names[i]]));
+        for (names = Object.keys(json.oneofs), i2 = 0; i2 < names.length; ++i2)
+          type.add(OneOf.fromJSON(names[i2], json.oneofs[names[i2]]));
       if (json.nested)
-        for (names = Object.keys(json.nested), i = 0; i < names.length; ++i) {
-          var nested2 = json.nested[names[i]];
+        for (names = Object.keys(json.nested), i2 = 0; i2 < names.length; ++i2) {
+          var nested2 = json.nested[names[i2]];
           type.add(
             // most to least likely
-            (nested2.id !== void 0 ? Field2.fromJSON : nested2.fields !== void 0 ? Type.fromJSON : nested2.values !== void 0 ? Enum.fromJSON : nested2.methods !== void 0 ? Service.fromJSON : Namespace.fromJSON)(names[i], nested2, depth + 1)
+            (nested2.id !== void 0 ? Field2.fromJSON : nested2.fields !== void 0 ? Type.fromJSON : nested2.values !== void 0 ? Enum.fromJSON : nested2.methods !== void 0 ? Service.fromJSON : Namespace.fromJSON)(names[i2], nested2, depth + 1)
           );
         }
       if (json.extensions && json.extensions.length)
@@ -7231,12 +7231,12 @@ var require_type = __commonJS({
       if (!this._needsRecursiveResolve) return this;
       Namespace.prototype.resolveAll.call(this);
       var oneofs = this.oneofsArray;
-      i = 0;
-      while (i < oneofs.length)
-        oneofs[i++].resolve();
-      var fields = this.fieldsArray, i = 0;
-      while (i < fields.length)
-        fields[i++].resolve();
+      i2 = 0;
+      while (i2 < oneofs.length)
+        oneofs[i2++].resolve();
+      var fields = this.fieldsArray, i2 = 0;
+      while (i2 < fields.length)
+        fields[i2++].resolve();
       return this;
     };
     Type.prototype._resolveFeaturesRecursive = function _resolveFeaturesRecursive(edition) {
@@ -7325,9 +7325,9 @@ var require_type = __commonJS({
     };
     Type.prototype.setup = function setup() {
       var fullName = this.fullName, types = [];
-      for (var i = 0; i < /* initializes */
-      this.fieldsArray.length; ++i)
-        types.push(this._fieldsArray[i].resolve().resolvedType);
+      for (var i2 = 0; i2 < /* initializes */
+      this.fieldsArray.length; ++i2)
+        types.push(this._fieldsArray[i2].resolve().resolvedType);
       this.encode = encoder2(this)({
         Writer,
         types,
@@ -7468,15 +7468,15 @@ var require_root = __commonJS({
             self2.setOptions(source.options).addJSON(source.nested);
           else {
             parse.filename = filename2;
-            var parsed = parse(source, self2, options2), resolved2, i2 = 0;
+            var parsed = parse(source, self2, options2), resolved2, i3 = 0;
             if (parsed.imports) {
-              for (; i2 < parsed.imports.length; ++i2)
-                if (resolved2 = getBundledFileName(parsed.imports[i2]) || self2.resolvePath(filename2, parsed.imports[i2]))
+              for (; i3 < parsed.imports.length; ++i3)
+                if (resolved2 = getBundledFileName(parsed.imports[i3]) || self2.resolvePath(filename2, parsed.imports[i3]))
                   fetch2(resolved2, false, depth + 1);
             }
             if (parsed.weakImports) {
-              for (i2 = 0; i2 < parsed.weakImports.length; ++i2)
-                if (resolved2 = getBundledFileName(parsed.weakImports[i2]) || self2.resolvePath(filename2, parsed.weakImports[i2]))
+              for (i3 = 0; i3 < parsed.weakImports.length; ++i3)
+                if (resolved2 = getBundledFileName(parsed.weakImports[i3]) || self2.resolvePath(filename2, parsed.weakImports[i3]))
                   fetch2(resolved2, true, depth + 1);
             }
           }
@@ -7539,8 +7539,8 @@ var require_root = __commonJS({
       if (util.isString(filename)) {
         filename = [filename];
       }
-      for (var i = 0, resolved; i < filename.length; ++i)
-        if (resolved = self2.resolvePath("", filename[i]))
+      for (var i2 = 0, resolved; i2 < filename.length; ++i2)
+        if (resolved = self2.resolvePath("", filename[i2]))
           fetch2(resolved);
       if (sync) {
         self2.resolveAll();
@@ -7594,11 +7594,11 @@ var require_root = __commonJS({
           object.parent[object.name] = object.values;
       } else if (!(object instanceof OneOf)) {
         if (object instanceof Type)
-          for (var i = 0; i < this.deferred.length; )
-            if (tryHandleExtension(this, this.deferred[i]))
-              this.deferred.splice(i, 1);
+          for (var i2 = 0; i2 < this.deferred.length; )
+            if (tryHandleExtension(this, this.deferred[i2]))
+              this.deferred.splice(i2, 1);
             else
-              ++i;
+              ++i2;
         for (var j = 0; j < /* initializes */
         object.nestedArray.length; ++j)
           this._handleAdd(object._nestedArray[j]);
@@ -7631,9 +7631,9 @@ var require_root = __commonJS({
         if (exposeRe.test(object.name))
           delete object.parent[object.name];
       } else if (object instanceof Namespace) {
-        for (var i = 0; i < /* initializes */
-        object.nestedArray.length; ++i)
-          this._handleRemove(object._nestedArray[i]);
+        for (var i2 = 0; i2 < /* initializes */
+        object.nestedArray.length; ++i2)
+          this._handleRemove(object._nestedArray[i2]);
         if (exposeRe.test(object.name))
           delete object.parent[object.name];
       }
@@ -7808,9 +7808,9 @@ var require_types = __commonJS({
       // 14
     ];
     function bake(values, offset) {
-      var i = 0, o = /* @__PURE__ */ Object.create(null);
+      var i2 = 0, o = /* @__PURE__ */ Object.create(null);
       offset |= 0;
-      while (i < values.length) o[s[i + offset]] = values[i++];
+      while (i2 < values.length) o[s[i2 + offset]] = values[i2++];
       return o;
     }
     types.basic = bake([
@@ -8182,9 +8182,9 @@ var require_oneof = __commonJS({
     };
     function addFieldsToParent(oneof) {
       if (oneof.parent) {
-        for (var i = 0; i < oneof.fieldsArray.length; ++i)
-          if (!oneof.fieldsArray[i].parent)
-            oneof.parent.add(oneof.fieldsArray[i]);
+        for (var i2 = 0; i2 < oneof.fieldsArray.length; ++i2)
+          if (!oneof.fieldsArray[i2].parent)
+            oneof.parent.add(oneof.fieldsArray[i2]);
       }
     }
     OneOf.prototype.add = function add(field2) {
@@ -8214,8 +8214,8 @@ var require_oneof = __commonJS({
     OneOf.prototype.onAdd = function onAdd(parent) {
       ReflectionObject.prototype.onAdd.call(this, parent);
       var self2 = this;
-      for (var i = 0; i < this.oneof.length; ++i) {
-        var field2 = parent.get(this.oneof[i]);
+      for (var i2 = 0; i2 < this.oneof.length; ++i2) {
+        var field2 = parent.get(this.oneof[i2]);
         if (field2 && !field2.partOf) {
           field2.partOf = self2;
           self2.fieldsArray.push(field2);
@@ -8224,8 +8224,8 @@ var require_oneof = __commonJS({
       addFieldsToParent(this);
     };
     OneOf.prototype.onRemove = function onRemove(parent) {
-      for (var i = 0, field2; i < this.fieldsArray.length; ++i)
-        if ((field2 = this.fieldsArray[i]).parent)
+      for (var i2 = 0, field2; i2 < this.fieldsArray.length; ++i2)
+        if ((field2 = this.fieldsArray[i2]).parent)
           field2.parent.remove(field2);
       ReflectionObject.prototype.onRemove.call(this, parent);
     };
@@ -8435,8 +8435,8 @@ var require_object = __commonJS({
     };
     ReflectionObject.prototype.setOptions = function setOptions(options2, ifNotSet) {
       if (options2)
-        for (var keys = Object.keys(options2), i = 0; i < keys.length; ++i)
-          this.setOption(keys[i], options2[keys[i]], ifNotSet);
+        for (var keys = Object.keys(options2), i2 = 0; i2 < keys.length; ++i2)
+          this.setOption(keys[i2], options2[keys[i2]], ifNotSet);
       return this;
     };
     ReflectionObject.prototype.toString = function toString() {
@@ -8478,9 +8478,9 @@ var require_enum = __commonJS({
       this._valuesFeatures = {};
       this.reserved = void 0;
       if (values) {
-        for (var keys = Object.keys(values), i = 0; i < keys.length; ++i)
-          if (keys[i] !== "__proto__" && typeof values[keys[i]] === "number")
-            this.valuesById[this.values[keys[i]] = values[keys[i]]] = keys[i];
+        for (var keys = Object.keys(values), i2 = 0; i2 < keys.length; ++i2)
+          if (keys[i2] !== "__proto__" && typeof values[keys[i2]] === "number")
+            this.valuesById[this.values[keys[i2]] = values[keys[i2]]] = keys[i2];
       }
     }
     Enum.prototype._resolveFeatures = function _resolveFeatures(edition) {
@@ -8581,13 +8581,13 @@ var require_encoder = __commonJS({
     }
     function encoder2(mtype) {
       var gen = util.codegen(["m", "w", "q"], mtype.name + "$encode")("if(!w)")("w=Writer.create()")("if(q===undefined)q=0")("if(q>util.recursionLimit)")('throw Error("max depth exceeded")');
-      var i, ref;
+      var i2, ref;
       var fields = (
         /* initializes */
         mtype.fieldsArray.slice().sort(util.compareFieldsById)
       );
-      for (var i = 0; i < fields.length; ++i) {
-        var field2 = fields[i].resolve(), index = mtype._fieldsArray.indexOf(field2), type = field2.resolvedType instanceof Enum ? "int32" : field2.type, wireType = types.basic[type];
+      for (var i2 = 0; i2 < fields.length; ++i2) {
+        var field2 = fields[i2].resolve(), index = mtype._fieldsArray.indexOf(field2), type = field2.resolvedType instanceof Enum ? "int32" : field2.type, wireType = types.basic[type];
         ref = "m" + util.safeProp(field2.name);
         if (field2.map) {
           gen("if(%s!=null&&Object.hasOwnProperty.call(m,%j)){", ref, field2.name)("for(var ks=Object.keys(%s),i=0;i<ks.length;++i){", ref)("w.uint32(%i).fork().uint32(%i).%s(ks[i])", (field2.id << 3 | 2) >>> 0, 8 | types.mapKey[field2.keyType], field2.keyType);
@@ -8736,8 +8736,8 @@ var require_tokenize = __commonJS({
           }
         } while (c === " " || c === "	");
         var lines = source.substring(start, end).split(setCommentSplitRe);
-        for (var i = 0; i < lines.length; ++i)
-          lines[i] = lines[i].replace(alternateCommentMode ? setCommentAltRe : setCommentRe, "").trim();
+        for (var i2 = 0; i2 < lines.length; ++i2)
+          lines[i2] = lines[i2].replace(alternateCommentMode ? setCommentAltRe : setCommentRe, "").trim();
         comment.text = lines.join("\n").trim();
         comments[line] = comment;
         lastCommentLine = line;
@@ -11416,7 +11416,7 @@ var require_descriptor2 = __commonJS({
       var root = new Root();
       if (descriptor.file) {
         var fileDescriptor, filePackage;
-        for (var j = 0, i; j < descriptor.file.length; ++j) {
+        for (var j = 0, i2; j < descriptor.file.length; ++j) {
           filePackage = root;
           if ((fileDescriptor = descriptor.file[j])["package"] && fileDescriptor["package"].length)
             filePackage = root.define(fileDescriptor["package"]);
@@ -11424,22 +11424,22 @@ var require_descriptor2 = __commonJS({
           if (fileDescriptor.name && fileDescriptor.name.length)
             root.files.push(filePackage.filename = fileDescriptor.name);
           if (fileDescriptor.messageType)
-            for (i = 0; i < fileDescriptor.messageType.length; ++i)
-              filePackage.add(Type.fromDescriptor(fileDescriptor.messageType[i], edition));
+            for (i2 = 0; i2 < fileDescriptor.messageType.length; ++i2)
+              filePackage.add(Type.fromDescriptor(fileDescriptor.messageType[i2], edition));
           if (fileDescriptor.enumType)
-            for (i = 0; i < fileDescriptor.enumType.length; ++i)
-              filePackage.add(Enum.fromDescriptor(fileDescriptor.enumType[i], edition));
+            for (i2 = 0; i2 < fileDescriptor.enumType.length; ++i2)
+              filePackage.add(Enum.fromDescriptor(fileDescriptor.enumType[i2], edition));
           if (fileDescriptor.extension)
-            for (i = 0; i < fileDescriptor.extension.length; ++i)
-              filePackage.add(Field2.fromDescriptor(fileDescriptor.extension[i], edition));
+            for (i2 = 0; i2 < fileDescriptor.extension.length; ++i2)
+              filePackage.add(Field2.fromDescriptor(fileDescriptor.extension[i2], edition));
           if (fileDescriptor.service)
-            for (i = 0; i < fileDescriptor.service.length; ++i)
-              filePackage.add(Service.fromDescriptor(fileDescriptor.service[i], edition));
+            for (i2 = 0; i2 < fileDescriptor.service.length; ++i2)
+              filePackage.add(Service.fromDescriptor(fileDescriptor.service[i2], edition));
           var opts = fromDescriptorOptions(fileDescriptor.options, exports2.FileOptions);
           if (opts) {
             var ks = Object.keys(opts);
-            for (i = 0; i < ks.length; ++i)
-              filePackage.setOption(ks[i], opts[ks[i]]);
+            for (i2 = 0; i2 < ks.length; ++i2)
+              filePackage.setOption(ks[i2], opts[ks[i2]]);
           }
         }
       }
@@ -11455,8 +11455,8 @@ var require_descriptor2 = __commonJS({
       editionToDescriptor(edition, file);
       if (!(ns instanceof Root))
         file["package"] = ns.fullName.substring(1);
-      for (var i = 0, nested2; i < ns.nestedArray.length; ++i)
-        if ((nested2 = ns._nestedArray[i]) instanceof Type)
+      for (var i2 = 0, nested2; i2 < ns.nestedArray.length; ++i2)
+        if ((nested2 = ns._nestedArray[i2]) instanceof Type)
           file.messageType.push(nested2.toDescriptor(edition));
         else if (nested2 instanceof Enum)
           file.enumType.push(nested2.toDescriptor());
@@ -11479,56 +11479,56 @@ var require_descriptor2 = __commonJS({
         throw Error("max depth exceeded");
       if (typeof descriptor.length === "number")
         descriptor = exports2.DescriptorProto.decode(descriptor);
-      var type = new Type(descriptor.name.length ? descriptor.name : "Type" + unnamedMessageIndex++, fromDescriptorOptions(descriptor.options, exports2.MessageOptions)), i;
+      var type = new Type(descriptor.name.length ? descriptor.name : "Type" + unnamedMessageIndex++, fromDescriptorOptions(descriptor.options, exports2.MessageOptions)), i2;
       if (!nested2)
         type._edition = edition;
       if (descriptor.oneofDecl)
-        for (i = 0; i < descriptor.oneofDecl.length; ++i)
-          type.add(OneOf.fromDescriptor(descriptor.oneofDecl[i]));
+        for (i2 = 0; i2 < descriptor.oneofDecl.length; ++i2)
+          type.add(OneOf.fromDescriptor(descriptor.oneofDecl[i2]));
       if (descriptor.field)
-        for (i = 0; i < descriptor.field.length; ++i) {
-          var field2 = Field2.fromDescriptor(descriptor.field[i], edition, true);
+        for (i2 = 0; i2 < descriptor.field.length; ++i2) {
+          var field2 = Field2.fromDescriptor(descriptor.field[i2], edition, true);
           type.add(field2);
-          if (descriptor.field[i].hasOwnProperty("oneofIndex"))
-            type.oneofsArray[descriptor.field[i].oneofIndex].add(field2);
+          if (descriptor.field[i2].hasOwnProperty("oneofIndex"))
+            type.oneofsArray[descriptor.field[i2].oneofIndex].add(field2);
         }
       if (descriptor.extension)
-        for (i = 0; i < descriptor.extension.length; ++i)
-          type.add(Field2.fromDescriptor(descriptor.extension[i], edition, true));
+        for (i2 = 0; i2 < descriptor.extension.length; ++i2)
+          type.add(Field2.fromDescriptor(descriptor.extension[i2], edition, true));
       if (descriptor.nestedType)
-        for (i = 0; i < descriptor.nestedType.length; ++i) {
-          type.add(Type.fromDescriptor(descriptor.nestedType[i], edition, true, depth + 1));
-          if (descriptor.nestedType[i].options && descriptor.nestedType[i].options.mapEntry)
+        for (i2 = 0; i2 < descriptor.nestedType.length; ++i2) {
+          type.add(Type.fromDescriptor(descriptor.nestedType[i2], edition, true, depth + 1));
+          if (descriptor.nestedType[i2].options && descriptor.nestedType[i2].options.mapEntry)
             type.setOption("map_entry", true);
         }
       if (descriptor.enumType)
-        for (i = 0; i < descriptor.enumType.length; ++i)
-          type.add(Enum.fromDescriptor(descriptor.enumType[i], edition, true));
+        for (i2 = 0; i2 < descriptor.enumType.length; ++i2)
+          type.add(Enum.fromDescriptor(descriptor.enumType[i2], edition, true));
       if (descriptor.extensionRange && descriptor.extensionRange.length) {
         type.extensions = [];
-        for (i = 0; i < descriptor.extensionRange.length; ++i)
-          type.extensions.push([descriptor.extensionRange[i].start, descriptor.extensionRange[i].end]);
+        for (i2 = 0; i2 < descriptor.extensionRange.length; ++i2)
+          type.extensions.push([descriptor.extensionRange[i2].start, descriptor.extensionRange[i2].end]);
       }
       if (descriptor.reservedRange && descriptor.reservedRange.length || descriptor.reservedName && descriptor.reservedName.length) {
         type.reserved = [];
         if (descriptor.reservedRange)
-          for (i = 0; i < descriptor.reservedRange.length; ++i)
-            type.reserved.push([descriptor.reservedRange[i].start, descriptor.reservedRange[i].end]);
+          for (i2 = 0; i2 < descriptor.reservedRange.length; ++i2)
+            type.reserved.push([descriptor.reservedRange[i2].start, descriptor.reservedRange[i2].end]);
         if (descriptor.reservedName)
-          for (i = 0; i < descriptor.reservedName.length; ++i)
-            type.reserved.push(descriptor.reservedName[i]);
+          for (i2 = 0; i2 < descriptor.reservedName.length; ++i2)
+            type.reserved.push(descriptor.reservedName[i2]);
       }
       return type;
     };
     Type.prototype.toDescriptor = function toDescriptor(edition) {
-      var descriptor = exports2.DescriptorProto.create({ name: this.name }), i;
-      for (i = 0; i < this.fieldsArray.length; ++i) {
+      var descriptor = exports2.DescriptorProto.create({ name: this.name }), i2;
+      for (i2 = 0; i2 < this.fieldsArray.length; ++i2) {
         var fieldDescriptor;
-        descriptor.field.push(fieldDescriptor = this._fieldsArray[i].toDescriptor(edition));
-        if (this._fieldsArray[i] instanceof MapField) {
-          var keyType = toDescriptorType(this._fieldsArray[i].keyType, this._fieldsArray[i].resolvedKeyType, false), valueType = toDescriptorType(this._fieldsArray[i].type, this._fieldsArray[i].resolvedType, false), valueTypeName = valueType === /* type */
+        descriptor.field.push(fieldDescriptor = this._fieldsArray[i2].toDescriptor(edition));
+        if (this._fieldsArray[i2] instanceof MapField) {
+          var keyType = toDescriptorType(this._fieldsArray[i2].keyType, this._fieldsArray[i2].resolvedKeyType, false), valueType = toDescriptorType(this._fieldsArray[i2].type, this._fieldsArray[i2].resolvedType, false), valueTypeName = valueType === /* type */
           11 || valueType === /* enum */
-          14 ? this._fieldsArray[i].resolvedType && shortname(this.parent, this._fieldsArray[i].resolvedType) || this._fieldsArray[i].type : void 0;
+          14 ? this._fieldsArray[i2].resolvedType && shortname(this.parent, this._fieldsArray[i2].resolvedType) || this._fieldsArray[i2].type : void 0;
           descriptor.nestedType.push(exports2.DescriptorProto.create({
             name: fieldDescriptor.typeName,
             field: [
@@ -11540,25 +11540,25 @@ var require_descriptor2 = __commonJS({
           }));
         }
       }
-      for (i = 0; i < this.oneofsArray.length; ++i)
-        descriptor.oneofDecl.push(this._oneofsArray[i].toDescriptor());
-      for (i = 0; i < this.nestedArray.length; ++i) {
-        if (this._nestedArray[i] instanceof Field2)
-          descriptor.field.push(this._nestedArray[i].toDescriptor(edition));
-        else if (this._nestedArray[i] instanceof Type)
-          descriptor.nestedType.push(this._nestedArray[i].toDescriptor(edition));
-        else if (this._nestedArray[i] instanceof Enum)
-          descriptor.enumType.push(this._nestedArray[i].toDescriptor());
+      for (i2 = 0; i2 < this.oneofsArray.length; ++i2)
+        descriptor.oneofDecl.push(this._oneofsArray[i2].toDescriptor());
+      for (i2 = 0; i2 < this.nestedArray.length; ++i2) {
+        if (this._nestedArray[i2] instanceof Field2)
+          descriptor.field.push(this._nestedArray[i2].toDescriptor(edition));
+        else if (this._nestedArray[i2] instanceof Type)
+          descriptor.nestedType.push(this._nestedArray[i2].toDescriptor(edition));
+        else if (this._nestedArray[i2] instanceof Enum)
+          descriptor.enumType.push(this._nestedArray[i2].toDescriptor());
       }
       if (this.extensions)
-        for (i = 0; i < this.extensions.length; ++i)
-          descriptor.extensionRange.push(exports2.DescriptorProto.ExtensionRange.create({ start: this.extensions[i][0], end: this.extensions[i][1] }));
+        for (i2 = 0; i2 < this.extensions.length; ++i2)
+          descriptor.extensionRange.push(exports2.DescriptorProto.ExtensionRange.create({ start: this.extensions[i2][0], end: this.extensions[i2][1] }));
       if (this.reserved)
-        for (i = 0; i < this.reserved.length; ++i)
-          if (typeof this.reserved[i] === "string")
-            descriptor.reservedName.push(this.reserved[i]);
+        for (i2 = 0; i2 < this.reserved.length; ++i2)
+          if (typeof this.reserved[i2] === "string")
+            descriptor.reservedName.push(this.reserved[i2]);
           else
-            descriptor.reservedRange.push(exports2.DescriptorProto.ReservedRange.create({ start: this.reserved[i][0], end: this.reserved[i][1] }));
+            descriptor.reservedRange.push(exports2.DescriptorProto.ReservedRange.create({ start: this.reserved[i2][0], end: this.reserved[i2][1] }));
       descriptor.options = toDescriptorOptions(this.options, exports2.MessageOptions);
       return descriptor;
     };
@@ -11684,8 +11684,8 @@ var require_descriptor2 = __commonJS({
         descriptor = exports2.EnumDescriptorProto.decode(descriptor);
       var values = {};
       if (descriptor.value)
-        for (var i = 0; i < descriptor.value.length; ++i) {
-          var name4 = descriptor.value[i].name, value = descriptor.value[i].number || 0;
+        for (var i2 = 0; i2 < descriptor.value.length; ++i2) {
+          var name4 = descriptor.value[i2].name, value = descriptor.value[i2].number || 0;
           values[name4 && name4.length ? name4 : "NAME" + value] = value;
         }
       var enm = new Enum(
@@ -11699,8 +11699,8 @@ var require_descriptor2 = __commonJS({
     };
     Enum.prototype.toDescriptor = function toDescriptor() {
       var values = [];
-      for (var i = 0, ks = Object.keys(this.values); i < ks.length; ++i)
-        values.push(exports2.EnumValueDescriptorProto.create({ name: ks[i], number: this.values[ks[i]] }));
+      for (var i2 = 0, ks = Object.keys(this.values); i2 < ks.length; ++i2)
+        values.push(exports2.EnumValueDescriptorProto.create({ name: ks[i2], number: this.values[ks[i2]] }));
       return exports2.EnumDescriptorProto.create({
         name: this.name,
         value: values,
@@ -11731,14 +11731,14 @@ var require_descriptor2 = __commonJS({
       if (!nested2)
         service._edition = edition;
       if (descriptor.method)
-        for (var i = 0; i < descriptor.method.length; ++i)
-          service.add(Method.fromDescriptor(descriptor.method[i]));
+        for (var i2 = 0; i2 < descriptor.method.length; ++i2)
+          service.add(Method.fromDescriptor(descriptor.method[i2]));
       return service;
     };
     Service.prototype.toDescriptor = function toDescriptor() {
       var methods = [];
-      for (var i = 0; i < this.methodsArray.length; ++i)
-        methods.push(this._methodsArray[i].toDescriptor());
+      for (var i2 = 0; i2 < this.methodsArray.length; ++i2)
+        methods.push(this._methodsArray[i2].toDescriptor());
       return exports2.ServiceDescriptorProto.create({
         name: this.name,
         method: methods,
@@ -11890,8 +11890,8 @@ var require_descriptor2 = __commonJS({
     }
     function fromDescriptorOptionsRecursive(obj, type) {
       var val = {};
-      for (var i = 0, field2, key; i < type.fieldsArray.length; ++i) {
-        if ((key = (field2 = type._fieldsArray[i]).name) === "uninterpretedOption") continue;
+      for (var i2 = 0, field2, key; i2 < type.fieldsArray.length; ++i2) {
+        if ((key = (field2 = type._fieldsArray[i2]).name) === "uninterpretedOption") continue;
         if (!Object.prototype.hasOwnProperty.call(obj, key)) continue;
         var newKey = underScore(key);
         if (field2.resolvedType instanceof Type) {
@@ -11912,8 +11912,8 @@ var require_descriptor2 = __commonJS({
     function toDescriptorOptionsRecursive(obj, type) {
       var val = {};
       var keys = Object.keys(obj);
-      for (var i = 0; i < keys.length; ++i) {
-        var key = keys[i];
+      for (var i2 = 0; i2 < keys.length; ++i2) {
+        var key = keys[i2];
         var newKey = $protobuf.util.camelCase(key);
         if (!Object.prototype.hasOwnProperty.call(type.fields, newKey)) continue;
         var field2 = type.fields[newKey];
@@ -11934,16 +11934,16 @@ var require_descriptor2 = __commonJS({
       return type.fromObject(toDescriptorOptionsRecursive(options2, type));
     }
     function shortname(from, to) {
-      var fromPath = from.fullName.split("."), toPath = to.fullName.split("."), i = 0, j = 0, k = toPath.length - 1;
+      var fromPath = from.fullName.split("."), toPath = to.fullName.split("."), i2 = 0, j = 0, k = toPath.length - 1;
       if (!(from instanceof Root) && to instanceof Namespace)
-        while (i < fromPath.length && j < k && fromPath[i] === toPath[j]) {
-          var other = to.lookup(fromPath[i++], true);
+        while (i2 < fromPath.length && j < k && fromPath[i2] === toPath[j]) {
+          var other = to.lookup(fromPath[i2++], true);
           if (other !== null && other !== to)
             break;
           ++j;
         }
       else
-        for (; i < fromPath.length && j < k && fromPath[i] === toPath[j]; ++i, ++j) ;
+        for (; i2 < fromPath.length && j < k && fromPath[i2] === toPath[j]; ++i2, ++j) ;
       return toPath.slice(j).join(".");
     }
     function underScore(str) {
@@ -12954,9 +12954,9 @@ var require_channelz = __commonJS({
     function GetTopChannels(call, callback) {
       const maxResults = Number.parseInt(call.request.max_results);
       const resultList = [];
-      let i = Number.parseInt(call.request.start_channel_id);
-      for (; i < channels.length; i++) {
-        const channelEntry = channels[i];
+      let i2 = Number.parseInt(call.request.start_channel_id);
+      for (; i2 < channels.length; i2++) {
+        const channelEntry = channels[i2];
         if (channelEntry === void 0) {
           continue;
         }
@@ -12967,7 +12967,7 @@ var require_channelz = __commonJS({
       }
       callback(null, {
         channel: resultList,
-        end: i >= servers.length
+        end: i2 >= servers.length
       });
     }
     function getServerMessage(serverEntry) {
@@ -12999,9 +12999,9 @@ var require_channelz = __commonJS({
     function GetServers(call, callback) {
       const maxResults = Number.parseInt(call.request.max_results);
       const resultList = [];
-      let i = Number.parseInt(call.request.start_server_id);
-      for (; i < servers.length; i++) {
-        const serverEntry = servers[i];
+      let i2 = Number.parseInt(call.request.start_server_id);
+      for (; i2 < servers.length; i2++) {
+        const serverEntry = servers[i2];
         if (serverEntry === void 0) {
           continue;
         }
@@ -13012,7 +13012,7 @@ var require_channelz = __commonJS({
       }
       callback(null, {
         server: resultList,
-        end: i >= servers.length
+        end: i2 >= servers.length
       });
     }
     function GetSubchannel(call, callback) {
@@ -13120,10 +13120,10 @@ var require_channelz = __commonJS({
       const resolvedInfo = serverEntry.getInfo();
       const allSockets = resolvedInfo.sessionChildren.sockets.sort((ref1, ref2) => ref1.id - ref2.id);
       const resultList = [];
-      let i = 0;
-      for (; i < allSockets.length; i++) {
-        if (allSockets[i].id >= startId) {
-          resultList.push(socketRefToMessage(allSockets[i]));
+      let i2 = 0;
+      for (; i2 < allSockets.length; i2++) {
+        if (allSockets[i2].id >= startId) {
+          resultList.push(socketRefToMessage(allSockets[i2]));
           if (resultList.length >= maxResults) {
             break;
           }
@@ -13131,7 +13131,7 @@ var require_channelz = __commonJS({
       }
       callback(null, {
         socket_ref: resultList,
-        end: i >= allSockets.length
+        end: i2 >= allSockets.length
       });
     }
     function getChannelzHandlers() {
@@ -13487,10 +13487,10 @@ var require_resolver_dns = __commonJS({
     var dnsLookupPromise = util.promisify(dns.lookup);
     function mergeArrays(...arrays) {
       const result = [];
-      for (let i = 0; i < Math.max.apply(null, arrays.map((array2) => array2.length)); i++) {
+      for (let i2 = 0; i2 < Math.max.apply(null, arrays.map((array2) => array2.length)); i2++) {
         for (const array2 of arrays) {
-          if (i < array2.length) {
-            result.push(array2[i]);
+          if (i2 < array2.length) {
+            result.push(array2[i2]);
           }
         }
       }
@@ -14951,36 +14951,36 @@ var require_filter_stack = __commonJS({
       }
       sendMetadata(metadata) {
         let result = metadata;
-        for (let i = 0; i < this.filters.length; i++) {
-          result = this.filters[i].sendMetadata(result);
+        for (let i2 = 0; i2 < this.filters.length; i2++) {
+          result = this.filters[i2].sendMetadata(result);
         }
         return result;
       }
       receiveMetadata(metadata) {
         let result = metadata;
-        for (let i = this.filters.length - 1; i >= 0; i--) {
-          result = this.filters[i].receiveMetadata(result);
+        for (let i2 = this.filters.length - 1; i2 >= 0; i2--) {
+          result = this.filters[i2].receiveMetadata(result);
         }
         return result;
       }
       sendMessage(message) {
         let result = message;
-        for (let i = 0; i < this.filters.length; i++) {
-          result = this.filters[i].sendMessage(result);
+        for (let i2 = 0; i2 < this.filters.length; i2++) {
+          result = this.filters[i2].sendMessage(result);
         }
         return result;
       }
       receiveMessage(message) {
         let result = message;
-        for (let i = this.filters.length - 1; i >= 0; i--) {
-          result = this.filters[i].receiveMessage(result);
+        for (let i2 = this.filters.length - 1; i2 >= 0; i2--) {
+          result = this.filters[i2].receiveMessage(result);
         }
         return result;
       }
       receiveTrailers(status) {
         let result = status;
-        for (let i = this.filters.length - 1; i >= 0; i--) {
-          result = this.filters[i].receiveTrailers(result);
+        for (let i2 = this.filters.length - 1; i2 >= 0; i2--) {
+          result = this.filters[i2].receiveTrailers(result);
         }
         return result;
       }
@@ -16044,15 +16044,15 @@ var require_retrying_call = __commonJS({
         this.trace("Committing call [" + this.underlyingCalls[index].call.getCallNumber() + "] at index " + index);
         this.state = "COMMITTED";
         this.committedCallIndex = index;
-        for (let i = 0; i < this.underlyingCalls.length; i++) {
-          if (i === index) {
+        for (let i2 = 0; i2 < this.underlyingCalls.length; i2++) {
+          if (i2 === index) {
             continue;
           }
-          if (this.underlyingCalls[i].state === "COMPLETED") {
+          if (this.underlyingCalls[i2].state === "COMPLETED") {
             continue;
           }
-          this.underlyingCalls[i].state = "COMPLETED";
-          this.underlyingCalls[i].call.cancelWithStatus(constants_1.Status.CANCELLED, "Discarded in favor of other hedged attempt");
+          this.underlyingCalls[i2].state = "COMPLETED";
+          this.underlyingCalls[i2].call.cancelWithStatus(constants_1.Status.CANCELLED, "Discarded in favor of other hedged attempt");
         }
         this.clearSentMessages();
       }
@@ -17649,16 +17649,16 @@ var require_server_credentials = __commonJS({
         }
         const cert = [];
         const key = [];
-        for (let i = 0; i < keyCertPairs.length; i++) {
-          const pair = keyCertPairs[i];
+        for (let i2 = 0; i2 < keyCertPairs.length; i2++) {
+          const pair = keyCertPairs[i2];
           if (pair === null || typeof pair !== "object") {
-            throw new TypeError(`keyCertPair[${i}] must be an object`);
+            throw new TypeError(`keyCertPair[${i2}] must be an object`);
           }
           if (!Buffer.isBuffer(pair.private_key)) {
-            throw new TypeError(`keyCertPair[${i}].private_key must be a Buffer`);
+            throw new TypeError(`keyCertPair[${i2}].private_key must be a Buffer`);
           }
           if (!Buffer.isBuffer(pair.cert_chain)) {
-            throw new TypeError(`keyCertPair[${i}].cert_chain must be a Buffer`);
+            throw new TypeError(`keyCertPair[${i2}].cert_chain must be a Buffer`);
           }
           cert.push(pair.cert_chain);
           key.push(pair.private_key);
@@ -19390,10 +19390,10 @@ var require_load_balancer_pick_first = __commonJS({
     };
     function shuffled(list) {
       const result = list.slice();
-      for (let i = result.length - 1; i > 1; i--) {
-        const j = Math.floor(Math.random() * (i + 1));
-        const temp = result[i];
-        result[i] = result[j];
+      for (let i2 = result.length - 1; i2 > 1; i2--) {
+        const j = Math.floor(Math.random() * (i2 + 1));
+        const temp = result[i2];
+        result[i2] = result[j];
         result[j] = temp;
       }
       return result;
@@ -19982,15 +19982,15 @@ var CONSTANTS = {
 var stringToByteArray$1 = function(str) {
   const out = [];
   let p = 0;
-  for (let i = 0; i < str.length; i++) {
-    let c = str.charCodeAt(i);
+  for (let i2 = 0; i2 < str.length; i2++) {
+    let c = str.charCodeAt(i2);
     if (c < 128) {
       out[p++] = c;
     } else if (c < 2048) {
       out[p++] = c >> 6 | 192;
       out[p++] = c & 63 | 128;
-    } else if ((c & 64512) === 55296 && i + 1 < str.length && (str.charCodeAt(i + 1) & 64512) === 56320) {
-      c = 65536 + ((c & 1023) << 10) + (str.charCodeAt(++i) & 1023);
+    } else if ((c & 64512) === 55296 && i2 + 1 < str.length && (str.charCodeAt(i2 + 1) & 64512) === 56320) {
+      c = 65536 + ((c & 1023) << 10) + (str.charCodeAt(++i2) & 1023);
       out[p++] = c >> 18 | 240;
       out[p++] = c >> 12 & 63 | 128;
       out[p++] = c >> 6 & 63 | 128;
@@ -20088,12 +20088,12 @@ var base64 = {
     this.init_();
     const byteToCharMap = webSafe ? this.byteToCharMapWebSafe_ : this.byteToCharMap_;
     const output = [];
-    for (let i = 0; i < input.length; i += 3) {
-      const byte1 = input[i];
-      const haveByte2 = i + 1 < input.length;
-      const byte2 = haveByte2 ? input[i + 1] : 0;
-      const haveByte3 = i + 2 < input.length;
-      const byte3 = haveByte3 ? input[i + 2] : 0;
+    for (let i2 = 0; i2 < input.length; i2 += 3) {
+      const byte1 = input[i2];
+      const haveByte2 = i2 + 1 < input.length;
+      const byte2 = haveByte2 ? input[i2 + 1] : 0;
+      const haveByte3 = i2 + 2 < input.length;
+      const byte3 = haveByte3 ? input[i2 + 2] : 0;
       const outByte1 = byte1 >> 2;
       const outByte2 = (byte1 & 3) << 4 | byte2 >> 4;
       let outByte3 = (byte2 & 15) << 2 | byte3 >> 6;
@@ -20155,17 +20155,17 @@ var base64 = {
     this.init_();
     const charToByteMap = webSafe ? this.charToByteMapWebSafe_ : this.charToByteMap_;
     const output = [];
-    for (let i = 0; i < input.length; ) {
-      const byte1 = charToByteMap[input.charAt(i++)];
-      const haveByte2 = i < input.length;
-      const byte2 = haveByte2 ? charToByteMap[input.charAt(i)] : 0;
-      ++i;
-      const haveByte3 = i < input.length;
-      const byte3 = haveByte3 ? charToByteMap[input.charAt(i)] : 64;
-      ++i;
-      const haveByte4 = i < input.length;
-      const byte4 = haveByte4 ? charToByteMap[input.charAt(i)] : 64;
-      ++i;
+    for (let i2 = 0; i2 < input.length; ) {
+      const byte1 = charToByteMap[input.charAt(i2++)];
+      const haveByte2 = i2 < input.length;
+      const byte2 = haveByte2 ? charToByteMap[input.charAt(i2)] : 0;
+      ++i2;
+      const haveByte3 = i2 < input.length;
+      const byte3 = haveByte3 ? charToByteMap[input.charAt(i2)] : 64;
+      ++i2;
+      const haveByte4 = i2 < input.length;
+      const byte4 = haveByte4 ? charToByteMap[input.charAt(i2)] : 64;
+      ++i2;
       if (byte1 == null || byte2 == null || byte3 == null || byte4 == null) {
         throw new DecodeBase64StringError();
       }
@@ -20193,14 +20193,14 @@ var base64 = {
       this.charToByteMap_ = {};
       this.byteToCharMapWebSafe_ = {};
       this.charToByteMapWebSafe_ = {};
-      for (let i = 0; i < this.ENCODED_VALS.length; i++) {
-        this.byteToCharMap_[i] = this.ENCODED_VALS.charAt(i);
-        this.charToByteMap_[this.byteToCharMap_[i]] = i;
-        this.byteToCharMapWebSafe_[i] = this.ENCODED_VALS_WEBSAFE.charAt(i);
-        this.charToByteMapWebSafe_[this.byteToCharMapWebSafe_[i]] = i;
-        if (i >= this.ENCODED_VALS_BASE.length) {
-          this.charToByteMap_[this.ENCODED_VALS_WEBSAFE.charAt(i)] = i;
-          this.charToByteMapWebSafe_[this.ENCODED_VALS.charAt(i)] = i;
+      for (let i2 = 0; i2 < this.ENCODED_VALS.length; i2++) {
+        this.byteToCharMap_[i2] = this.ENCODED_VALS.charAt(i2);
+        this.charToByteMap_[this.byteToCharMap_[i2]] = i2;
+        this.byteToCharMapWebSafe_[i2] = this.ENCODED_VALS_WEBSAFE.charAt(i2);
+        this.charToByteMapWebSafe_[this.byteToCharMapWebSafe_[i2]] = i2;
+        if (i2 >= this.ENCODED_VALS_BASE.length) {
+          this.charToByteMap_[this.ENCODED_VALS_WEBSAFE.charAt(i2)] = i2;
+          this.charToByteMapWebSafe_[this.ENCODED_VALS.charAt(i2)] = i2;
         }
       }
     }
@@ -21698,10 +21698,10 @@ function getEarliestHeartbeatIdx(heartbeats) {
   }
   let earliestHeartbeatIdx = 0;
   let earliestHeartbeatDate = heartbeats[0].date;
-  for (let i = 1; i < heartbeats.length; i++) {
-    if (heartbeats[i].date < earliestHeartbeatDate) {
-      earliestHeartbeatDate = heartbeats[i].date;
-      earliestHeartbeatIdx = i;
+  for (let i2 = 1; i2 < heartbeats.length; i2++) {
+    if (heartbeats[i2].date < earliestHeartbeatDate) {
+      earliestHeartbeatDate = heartbeats[i2].date;
+      earliestHeartbeatIdx = i2;
     }
   }
   return earliestHeartbeatIdx;
@@ -22197,11 +22197,11 @@ var ASCII_SIZE = 128;
 var ASCII_TO_UPPER = new Int32Array(ASCII_SIZE);
 var ASCII_TO_LOWER = new Int32Array(ASCII_SIZE);
 var MAX_BMP = 65535;
-for (let i = 0; i < ASCII_SIZE; i++) {
-  if (i >= 97 && i <= 122) ASCII_TO_UPPER[i] = i - 32;
-  else ASCII_TO_UPPER[i] = i;
-  if (i >= 65 && i <= 90) ASCII_TO_LOWER[i] = i + 32;
-  else ASCII_TO_LOWER[i] = i;
+for (let i2 = 0; i2 < ASCII_SIZE; i2++) {
+  if (i2 >= 97 && i2 <= 122) ASCII_TO_UPPER[i2] = i2 - 32;
+  else ASCII_TO_UPPER[i2] = i2;
+  if (i2 >= 65 && i2 <= 90) ASCII_TO_LOWER[i2] = i2 + 32;
+  else ASCII_TO_LOWER[i2] = i2;
 }
 var Codepoint = class {
   static CODES = Object.freeze({
@@ -22313,13 +22313,13 @@ var UnicodeRangeTable = class {
 };
 var B64 = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+-";
 var B64_MAP = /* @__PURE__ */ new Uint8Array(256);
-for (let i = 0; i < 64; i++) B64_MAP[B64.charCodeAt(i)] = i;
+for (let i2 = 0; i2 < 64; i2++) B64_MAP[B64.charCodeAt(i2)] = i2;
 var decodeVLQ = (str) => {
   const res = [];
   let value = 0;
   let shift = 0;
-  for (let i = 0; i < str.length; i++) {
-    const digit = B64_MAP[str.charCodeAt(i)];
+  for (let i2 = 0; i2 < str.length; i2++) {
+    const digit = B64_MAP[str.charCodeAt(i2)];
     value |= (digit & 31) << shift;
     if ((digit & 32) === 0) {
       res.push(value);
@@ -22335,12 +22335,12 @@ var decodeRanges = (str, isStride1) => {
   const out = new Uint32Array(numRanges * 3);
   let current = 0;
   let resIdx = 0;
-  for (let i = 0; i < numRanges; i++) {
+  for (let i2 = 0; i2 < numRanges; i2++) {
     current += res[resIdx++];
-    out[i * 3] = current;
+    out[i2 * 3] = current;
     current += res[resIdx++];
-    out[i * 3 + 1] = current;
-    out[i * 3 + 2] = isStride1 ? 1 : res[resIdx++];
+    out[i2 * 3 + 1] = current;
+    out[i2 * 3 + 2] = isStride1 ? 1 : res[resIdx++];
   }
   return out;
 };
@@ -22348,9 +22348,9 @@ var decodeOrbit = (str) => {
   const res = decodeVLQ(str);
   const map = /* @__PURE__ */ new Map();
   let currentKey = 0;
-  for (let i = 0; i < res.length; i += 2) {
-    currentKey += res[i];
-    const zz = res[i + 1];
+  for (let i2 = 0; i2 < res.length; i2 += 2) {
+    currentKey += res[i2];
+    const zz = res[i2 + 1];
     const delta = zz >>> 1 ^ -(zz & 1);
     map.set(currentKey, currentKey + delta);
   }
@@ -22669,11 +22669,11 @@ var Unicode = class Unicode2 {
   }
   static is(ranges, r) {
     if (r <= Unicode2.MAX_LATIN1) {
-      for (let i = 0; i < ranges.length; i++) {
-        if (r > ranges.getHi(i)) continue;
-        const rlo = ranges.getLo(i);
+      for (let i2 = 0; i2 < ranges.length; i2++) {
+        if (r > ranges.getHi(i2)) continue;
+        const rlo = ranges.getLo(i2);
         if (r < rlo) return false;
-        const stride = ranges.getStride(i);
+        const stride = ranges.getStride(i2);
         return (r - rlo) % stride === 0;
       }
       return false;
@@ -22770,7 +22770,7 @@ var RE2JSInternalException = class extends RE2JSException {
 };
 var FAST_PATH_TABLE_SIZE = 256;
 var WORD_RUNE_TABLE = new Uint8Array(FAST_PATH_TABLE_SIZE);
-for (let i = 0; i < FAST_PATH_TABLE_SIZE; i++) WORD_RUNE_TABLE[i] = 97 <= i && i <= 122 || 65 <= i && i <= 90 || 48 <= i && i <= 57 || i === 95 ? 1 : 0;
+for (let i2 = 0; i2 < FAST_PATH_TABLE_SIZE; i2++) WORD_RUNE_TABLE[i2] = 97 <= i2 && i2 <= 122 || 65 <= i2 && i2 <= 90 || 48 <= i2 && i2 <= 57 || i2 === 95 ? 1 : 0;
 var cachedNativeEncoder = null;
 var cachedNativeDecoder = null;
 var Utils = class Utils2 {
@@ -22856,11 +22856,11 @@ var Utils = class Utils2 {
   static stringToRunes(str) {
     const string = String(str);
     const runes = [];
-    let i = 0;
-    while (i < string.length) {
-      const cp = string.codePointAt(i);
+    let i2 = 0;
+    while (i2 < string.length) {
+      const cp = string.codePointAt(i2);
       runes.push(cp);
-      i += cp > Unicode.MAX_BMP ? 2 : 1;
+      i2 += cp > Unicode.MAX_BMP ? 2 : 1;
     }
     return new Int32Array(runes);
   }
@@ -22903,7 +22903,7 @@ var Utils = class Utils2 {
   static toArray(typedArray) {
     const len = typedArray.length;
     const res = new Array(len);
-    for (let i = 0; i < len; i++) res[i] = typedArray[i];
+    for (let i2 = 0; i2 < len; i2++) res[i2] = typedArray[i2];
     return res;
   }
   static stringToUtf8ByteArray(str) {
@@ -22912,14 +22912,14 @@ var Utils = class Utils2 {
       return cachedNativeEncoder.encode(str);
     } else {
       let out = [], p = 0;
-      for (let i = 0; i < str.length; i++) {
-        let c = str.charCodeAt(i);
+      for (let i2 = 0; i2 < str.length; i2++) {
+        let c = str.charCodeAt(i2);
         if (c < 128) out[p++] = c;
         else if (c < 2048) {
           out[p++] = c >> 6 | 192;
           out[p++] = c & 63 | 128;
-        } else if ((c & 64512) === Unicode.MIN_HIGH_SURROGATE && i + 1 < str.length && (str.charCodeAt(i + 1) & 64512) === Unicode.MIN_LOW_SURROGATE) {
-          c = Unicode.MIN_SUPPLEMENTARY_CODE_POINT + ((c & 1023) << 10) + (str.charCodeAt(++i) & 1023);
+        } else if ((c & 64512) === Unicode.MIN_HIGH_SURROGATE && i2 + 1 < str.length && (str.charCodeAt(i2 + 1) & 64512) === Unicode.MIN_LOW_SURROGATE) {
+          c = Unicode.MIN_SUPPLEMENTARY_CODE_POINT + ((c & 1023) << 10) + (str.charCodeAt(++i2) & 1023);
           out[p++] = c >> 18 | 240;
           out[p++] = c >> 12 & 63 | 128;
           out[p++] = c >> 6 & 63 | 128;
@@ -22965,9 +22965,9 @@ var Utils = class Utils2 {
 };
 var createEnum = (values = [], initNum = 0) => {
   const enumObject = /* @__PURE__ */ Object.create(null);
-  for (let i = 0; i < values.length; i++) {
-    const val = values[i];
-    const keyVal = initNum + i;
+  for (let i2 = 0; i2 < values.length; i2++) {
+    const val = values[i2];
+    const keyVal = initNum + i2;
     enumObject[val] = keyVal;
     enumObject[keyVal] = val;
   }
@@ -23167,8 +23167,8 @@ var MachineUTF8Input = class MachineUTF8Input2 extends MachineInputBase {
   }
   index(re2, pos) {
     pos += this.start;
-    const i = this.indexOf(this.bytes, re2.prefixUTF8, pos);
-    return i < 0 ? i : i - pos;
+    const i2 = this.indexOf(this.bytes, re2.prefixUTF8, pos);
+    return i2 < 0 ? i2 : i2 - pos;
   }
   context(pos) {
     pos += this.start;
@@ -23194,22 +23194,22 @@ var MachineUTF8Input = class MachineUTF8Input2 extends MachineInputBase {
     const firstByte = target[0];
     let limit = this.end - targetLength;
     const hasNativeIndexOf = typeof source.indexOf === "function";
-    let i = fromIndex;
-    while (i <= limit) {
+    let i2 = fromIndex;
+    while (i2 <= limit) {
       if (hasNativeIndexOf) {
-        i = source.indexOf(firstByte, i);
-        if (i === -1 || i > limit) return -1;
+        i2 = source.indexOf(firstByte, i2);
+        if (i2 === -1 || i2 > limit) return -1;
       } else {
-        while (i <= limit && source[i] !== firstByte) i++;
-        if (i > limit) return -1;
+        while (i2 <= limit && source[i2] !== firstByte) i2++;
+        if (i2 > limit) return -1;
       }
       let match = true;
-      for (let j = 1; j < targetLength; j++) if (source[i + j] !== target[j]) {
+      for (let j = 1; j < targetLength; j++) if (source[i2 + j] !== target[j]) {
         match = false;
         break;
       }
-      if (match) return i;
-      i++;
+      if (match) return i2;
+      i2++;
     }
     return -1;
   }
@@ -23242,9 +23242,9 @@ var MachineUTF16Input = class extends MachineInputBase {
   }
   index(re2, pos) {
     pos += this.start;
-    const i = this.charSequence.indexOf(re2.prefix, pos);
-    if (i < 0 || i > this.end - re2.prefix.length) return -1;
-    return i - pos;
+    const i2 = this.charSequence.indexOf(re2.prefix, pos);
+    if (i2 < 0 || i2 > this.end - re2.prefix.length) return -1;
+    return i2 - pos;
   }
   context(pos) {
     pos += this.start;
@@ -23558,24 +23558,24 @@ var Matcher = class Matcher2 {
     let res = "";
     let last = 0;
     const m = replacement.length;
-    let i = 0;
-    while (i < m) {
-      const cCode = replacement.codePointAt(i);
+    let i2 = 0;
+    while (i2 < m) {
+      const cCode = replacement.codePointAt(i2);
       if (cCode === Codepoint.CODES["\\"]) {
-        if (last < i) res += replacement.substring(last, i);
-        i++;
-        if (i >= m) throw new RE2JSGroupException("character to be escaped is missing");
-        last = i;
-        i++;
+        if (last < i2) res += replacement.substring(last, i2);
+        i2++;
+        if (i2 >= m) throw new RE2JSGroupException("character to be escaped is missing");
+        last = i2;
+        i2++;
         continue;
       }
       if (cCode === Codepoint.CODES["$"]) {
-        if (last < i) res += replacement.substring(last, i);
-        if (i + 1 >= m) throw new RE2JSGroupException("Illegal group reference: group index is missing");
-        const nextCode = replacement.codePointAt(i + 1);
+        if (last < i2) res += replacement.substring(last, i2);
+        if (i2 + 1 >= m) throw new RE2JSGroupException("Illegal group reference: group index is missing");
+        const nextCode = replacement.codePointAt(i2 + 1);
         if (Codepoint.CODES["0"] <= nextCode && nextCode <= Codepoint.CODES["9"]) {
           let n = nextCode - Codepoint.CODES["0"];
-          let j = i + 2;
+          let j = i2 + 2;
           for (; j < m; j++) {
             const digit = replacement.codePointAt(j);
             if (digit < Codepoint.CODES["0"] || digit > Codepoint.CODES["9"] || n * 10 + digit - Codepoint.CODES["0"] > this.patternGroupCount) break;
@@ -23584,21 +23584,21 @@ var Matcher = class Matcher2 {
           if (n > this.patternGroupCount) throw new RE2JSGroupException(`n > number of groups: ${n}`);
           const group = this.group(n);
           if (group !== null) res += group;
-          i = j;
-          last = i;
+          i2 = j;
+          last = i2;
         } else if (nextCode === Codepoint.CODES["{"]) {
-          let j = i + 2;
+          let j = i2 + 2;
           while (j < m && replacement.codePointAt(j) !== Codepoint.CODES["}"]) j++;
           if (j >= m) throw new RE2JSGroupException("named capture group is missing trailing '}'");
-          const groupName = replacement.substring(i + 2, j);
+          const groupName = replacement.substring(i2 + 2, j);
           const groupVal = this.group(groupName);
           if (groupVal !== null) res += groupVal;
-          i = j + 1;
-          last = i;
+          i2 = j + 1;
+          last = i2;
         } else throw new RE2JSGroupException("Illegal group reference");
         continue;
       }
-      i++;
+      i2++;
     }
     if (last < m) res += replacement.substring(last, m);
     return res;
@@ -23618,29 +23618,29 @@ var Matcher = class Matcher2 {
     const isDigit = (c) => c >= 48 && c <= 57;
     const groupCount = this.patternGroupCount;
     let res = "";
-    let i = 0;
-    while (i < replacement.length) {
-      const dollar = replacement.indexOf("$", i);
+    let i2 = 0;
+    while (i2 < replacement.length) {
+      const dollar = replacement.indexOf("$", i2);
       if (dollar < 0) break;
-      res += replacement.substring(i, dollar);
-      i = dollar;
-      const c = replacement.charCodeAt(i + 1);
+      res += replacement.substring(i2, dollar);
+      i2 = dollar;
+      const c = replacement.charCodeAt(i2 + 1);
       if (c === Codepoint.CODES["$"]) {
         res += "$";
-        i += 2;
+        i2 += 2;
       } else if (c === Codepoint.CODES["&"]) {
         res += this.group(0);
-        i += 2;
+        i2 += 2;
       } else if (c === Codepoint.CODES["`"]) {
         res += this.substring(0, this.start(0));
-        i += 2;
+        i2 += 2;
       } else if (c === Codepoint.CODES["'"]) {
         res += this.substring(this.end(0), this.matcherInputLength);
-        i += 2;
+        i2 += 2;
       } else if (isDigit(c)) {
         let digits = 1;
         let index = c - 48;
-        const c2 = replacement.charCodeAt(i + 2);
+        const c2 = replacement.charCodeAt(i2 + 2);
         if (isDigit(c2) && index * 10 + c2 - 48 <= groupCount) {
           digits = 2;
           index = index * 10 + c2 - 48;
@@ -23648,27 +23648,27 @@ var Matcher = class Matcher2 {
         if (index >= 1 && index <= groupCount) {
           const group = this.group(index);
           if (group !== null) res += group;
-        } else res += replacement.substring(i, i + 1 + digits);
-        i += 1 + digits;
+        } else res += replacement.substring(i2, i2 + 1 + digits);
+        i2 += 1 + digits;
       } else if (c === Codepoint.CODES["<"] && this.hasNamedGroups) {
-        const gt = replacement.indexOf(">", i + 2);
+        const gt = replacement.indexOf(">", i2 + 2);
         if (gt < 0) {
           res += "$<";
-          i += 2;
+          i2 += 2;
         } else {
-          const name4 = replacement.substring(i + 2, gt);
+          const name4 = replacement.substring(i2 + 2, gt);
           if (Object.hasOwn(this.namedGroups, name4)) {
             const group = this.group(name4);
             if (group !== null) res += group;
           }
-          i = gt + 1;
+          i2 = gt + 1;
         }
       } else {
         res += "$";
-        i += 1;
+        i2 += 1;
       }
     }
-    return res + replacement.substring(i);
+    return res + replacement.substring(i2);
   }
   /**
   * Return the substring of the input from the append position to the end of the
@@ -23754,8 +23754,8 @@ var Matcher = class Matcher2 {
   */
   matchArray() {
     const result = [this.group(0)];
-    for (let i = 1; i <= this.patternGroupCount; i++) {
-      const group = this.group(i);
+    for (let i2 = 1; i2 <= this.patternGroupCount; i2++) {
+      const group = this.group(i2);
       result.push(group === null ? void 0 : group);
     }
     return result;
@@ -23940,9 +23940,9 @@ var Queue = class Queue2 {
   }
   toString() {
     let out = "{";
-    for (let i = 0; i < this.size; i++) {
-      if (i !== 0) out += ", ";
-      out += this.densePcs[i];
+    for (let i2 = 0; i2 < this.size; i2++) {
+      if (i2 !== 0) out += ", ";
+      out += this.densePcs[i2];
     }
     out += "}";
     return out;
@@ -24117,19 +24117,19 @@ var Machine = class Machine2 {
       flag = input.context(nextPos);
       for (let j = 0; j < runq.size; j++) {
         const pc = runq.densePcs[j];
-        const i = this.prog.inst[pc];
+        const i2 = this.prog.inst[pc];
         const capOffset = j * this.ncap;
         let add = false;
-        switch (i.op) {
+        switch (i2.op) {
           case Inst.MATCH:
             if (anchor === RE2Flags.ANCHOR_BOTH && currentPos !== input.endPos()) break;
-            matches.add(i.arg);
+            matches.add(i2.arg);
             break;
           case Inst.RUNE:
-            add = i.matchRune(rune);
+            add = i2.matchRune(rune);
             break;
           case Inst.RUNE1:
-            add = rune === i.runes[0];
+            add = rune === i2.runes[0];
             break;
           case Inst.RUNE_ANY:
             add = true;
@@ -24140,7 +24140,7 @@ var Machine = class Machine2 {
           default:
             continue;
         }
-        if (add) this.add(nextq, i.out, nextPos, runq.denseCaps, capOffset, flag);
+        if (add) this.add(nextq, i2.out, nextPos, runq.denseCaps, capOffset, flag);
       }
       runq.clear();
       if (width === 0) break;
@@ -24165,9 +24165,9 @@ var Machine = class Machine2 {
       const pc = runq.densePcs[j];
       const capOffset = j * this.ncap;
       if (longest && this.matched && this.ncap > 0 && this.matchcap[0] < runq.denseCaps[capOffset]) continue;
-      const i = this.prog.inst[pc];
+      const i2 = this.prog.inst[pc];
       let add = false;
-      switch (i.op) {
+      switch (i2.op) {
         case Inst.MATCH:
           if (anchor === RE2Flags.ANCHOR_BOTH && !atEnd) break;
           if (this.ncap > 0 && (!longest || !this.matched || this.matchcap[1] < pos)) {
@@ -24178,10 +24178,10 @@ var Machine = class Machine2 {
           this.matched = true;
           break;
         case Inst.RUNE:
-          add = i.matchRune(c);
+          add = i2.matchRune(c);
           break;
         case Inst.RUNE1:
-          add = c === i.runes[0];
+          add = c === i2.runes[0];
           break;
         case Inst.RUNE_ANY:
           add = true;
@@ -24192,12 +24192,12 @@ var Machine = class Machine2 {
         default:
           continue;
       }
-      if (add) this.add(nextq, i.out, nextPos, runq.denseCaps, capOffset, nextCond);
+      if (add) this.add(nextq, i2.out, nextPos, runq.denseCaps, capOffset, nextCond);
     }
     runq.clear();
   }
   spawnLookbehinds(q, pos, flag) {
-    for (let i = 0; i < this.prog.lbStarts.length; i++) this.add(q, this.prog.lbStarts[i], pos, this.matchcap, 0, flag);
+    for (let i2 = 0; i2 < this.prog.lbStarts.length; i2++) this.add(q, this.prog.lbStarts[i2], pos, this.matchcap, 0, flag);
   }
   restoreLookbehinds(lbState, q, flag) {
     this.lbTable.set(lbState.lbTable);
@@ -24281,21 +24281,21 @@ var Machine = class Machine2 {
 };
 var hashState = (pcs, flag, ids) => {
   let h = -2128831035;
-  for (let i = 0; i < pcs.length; i++) {
-    h ^= pcs[i];
+  for (let i2 = 0; i2 < pcs.length; i2++) {
+    h ^= pcs[i2];
     h = Math.imul(h, 16777619);
   }
   h ^= flag;
   h = Math.imul(h, 16777619);
-  for (let i = 0; i < ids.length; i++) {
-    h ^= ids[i];
+  for (let i2 = 0; i2 < ids.length; i2++) {
+    h ^= ids[i2];
     h = Math.imul(h, 16777619);
   }
   return h;
 };
 var arraysEqual = (a, b) => {
   if (a.length !== b.length) return false;
-  for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false;
+  for (let i2 = 0; i2 < a.length; i2++) if (a[i2] !== b[i2]) return false;
   return true;
 };
 var isState = (state, pcs, flag, ids) => state.flag === flag && arraysEqual(state.nfaStates, pcs) && arraysEqual(state.matchIDs, ids);
@@ -24425,7 +24425,7 @@ var DFA = class DFA2 {
     if (cached instanceof DFAState) {
       if (isState(cached, pcs, flag, ids)) return cached;
     } else if (cached !== void 0) {
-      for (let i = 0; i < cached.length; i++) if (isState(cached[i], pcs, flag, ids)) return cached[i];
+      for (let i2 = 0; i2 < cached.length; i2++) if (isState(cached[i2], pcs, flag, ids)) return cached[i2];
     }
     const cost = DFA2.stateCost(pcs, ids);
     if (this.memBudget < cost) return null;
@@ -24498,8 +24498,8 @@ var DFA = class DFA2 {
     const nextPCs = [];
     let ismatch = false;
     let ids = NO_IDS;
-    for (let i = 0; i < pcs.length; i++) {
-      const inst = this.prog.getInst(pcs[i]);
+    for (let i2 = 0; i2 < pcs.length; i2++) {
+      const inst = this.prog.getInst(pcs[i2]);
       if (inst.op === Inst.MATCH) {
         if (!ismatch) {
           ismatch = true;
@@ -24555,24 +24555,24 @@ var DFA = class DFA2 {
     const latin1Class = this.latin1Class;
     const unanchored = anchor === RE2Flags.UNANCHORED;
     const search = { resetPos: -1 };
-    let i = pos;
-    while (i < endPos) {
-      const r = input.step(i);
+    let i2 = pos;
+    while (i2 < endPos) {
+      const r = input.step(i2);
       const rune = r >> 3;
       const width = r & 7;
       if (width === 0) break;
       const cls = rune <= Unicode.MAX_LATIN1 ? latin1Class[rune] : this.runeClass(rune);
       let next = unanchored && state.next !== null ? state.next[cls] : null;
       if (next === null) {
-        next = this.stepOrReset(state, cls, rune, anchor, i, search);
+        next = this.stepOrReset(state, cls, rune, anchor, i2, search);
         if (next === null) return null;
       }
       state = next;
       if (state.isMatch && onMatch(state, false)) return true;
       if (!unanchored && state.nfaStates.length === 0) return false;
-      i += width;
+      i2 += width;
     }
-    state = this.stepOrReset(state, this.numClasses, END_TEXT, anchor, i, search);
+    state = this.stepOrReset(state, this.numClasses, END_TEXT, anchor, i2, search);
     if (state === null) return null;
     return state.isMatch && onMatch(state, true);
   }
@@ -24881,14 +24881,14 @@ var OnePassProg = class {
     this.start = prog.start;
     this.numCap = prog.numCap;
     this.inst = new Array(prog.inst.length);
-    for (let i = 0; i < prog.inst.length; i++) {
-      const orig = prog.inst[i];
+    for (let i2 = 0; i2 < prog.inst.length; i2++) {
+      const orig = prog.inst[i2];
       const inst = new Inst(orig.op);
       inst.out = orig.out;
       inst.arg = orig.arg;
       inst.runes = orig.runes ? new Int32Array(orig.runes) : /* @__PURE__ */ new Int32Array(0);
       inst.next = null;
-      this.inst[i] = inst;
+      this.inst[i2] = inst;
     }
   }
 };
@@ -25036,7 +25036,7 @@ var makeOnePass = (p) => {
     visitQueue.clear();
     if (!check(instQueue.next())) return null;
   }
-  for (let i = 0; i < p.inst.length; i++) if (onePassRunes[i]) p.inst[i].runes = onePassRunes[i];
+  for (let i2 = 0; i2 < p.inst.length; i2++) if (onePassRunes[i2]) p.inst[i2].runes = onePassRunes[i2];
   return p;
 };
 var cleanupOnePass = (p, original) => {
@@ -25070,12 +25070,12 @@ var OnePass = class OnePass2 {
     const startInst = prog.inst[prog.start];
     if (startInst.op !== Inst.EMPTY_WIDTH || (startInst.arg & Utils.EMPTY_BEGIN_TEXT) === 0) return null;
     let hasAlt = false;
-    for (let i = 0; i < prog.inst.length; i++) if (prog.inst[i].op === Inst.ALT || prog.inst[i].op === Inst.ALT_MATCH) {
+    for (let i2 = 0; i2 < prog.inst.length; i2++) if (prog.inst[i2].op === Inst.ALT || prog.inst[i2].op === Inst.ALT_MATCH) {
       hasAlt = true;
       break;
     }
-    for (let i = 0; i < prog.inst.length; i++) {
-      const inst = prog.inst[i];
+    for (let i2 = 0; i2 < prog.inst.length; i2++) {
+      const inst = prog.inst[i2];
       const opOut = prog.inst[inst.out].op;
       switch (inst.op) {
         case Inst.ALT:
@@ -25360,9 +25360,9 @@ var Regexp = class Regexp2 {
         if (this.runes.length === 0) out += "^\\x00-\\x{10FFFF}";
         else if (this.runes[0] === 0 && this.runes[this.runes.length - 1] === Unicode.MAX_RUNE) {
           out += "^";
-          for (let i = 1; i < this.runes.length - 1; i += 2) {
-            const lo = this.runes[i] + 1;
-            const hi = this.runes[i + 1] - 1;
+          for (let i2 = 1; i2 < this.runes.length - 1; i2 += 2) {
+            const lo = this.runes[i2] + 1;
+            const hi = this.runes[i2 + 1] - 1;
             out += Regexp2.quoteIfHyphen(lo);
             out += Utils.escapeRune(lo);
             if (lo !== hi) {
@@ -25371,9 +25371,9 @@ var Regexp = class Regexp2 {
               out += Utils.escapeRune(hi);
             }
           }
-        } else for (let i = 0; i < this.runes.length; i += 2) {
-          const lo = this.runes[i];
-          const hi = this.runes[i + 1];
+        } else for (let i2 = 0; i2 < this.runes.length; i2 += 2) {
+          const lo = this.runes[i2];
+          const hi = this.runes[i2 + 1];
           out += Regexp2.quoteIfHyphen(lo);
           out += Utils.escapeRune(lo);
           if (lo !== hi) {
@@ -25411,12 +25411,12 @@ var Regexp = class Regexp2 {
         if (this.runes === null && that.runes === null) break;
         if (this.runes === null || that.runes === null) return false;
         if (this.runes.length !== that.runes.length) return false;
-        for (let i = 0; i < this.runes.length; i++) if (this.runes[i] !== that.runes[i]) return false;
+        for (let i2 = 0; i2 < this.runes.length; i2++) if (this.runes[i2] !== that.runes[i2]) return false;
         break;
       case Regexp2.Op.ALTERNATE:
       case Regexp2.Op.CONCAT:
         if (this.subs.length !== that.subs.length) return false;
-        for (let i = 0; i < this.subs.length; ++i) if (!this.subs[i].equals(that.subs[i])) return false;
+        for (let i2 = 0; i2 < this.subs.length; ++i2) if (!this.subs[i2].equals(that.subs[i2])) return false;
         break;
       case Regexp2.Op.STAR:
       case Regexp2.Op.PLUS:
@@ -25480,14 +25480,14 @@ var AhoCorasick = class {
     const terminal = [0];
     for (const word of words) {
       let node = 0;
-      for (let i = 0; i < word.length; i++) {
-        const key = node * alphabetSize + word[i];
+      for (let i2 = 0; i2 < word.length; i2++) {
+        const key = node * alphabetSize + word[i2];
         let child = edges.get(key);
         if (child === void 0) {
           child = parent.length;
           edges.set(key, child);
           parent.push(node);
-          unit.push(word[i]);
+          unit.push(word[i2]);
           depth.push(depth[node] + 1);
           terminal.push(0);
         }
@@ -25552,16 +25552,16 @@ var AhoCorasick = class {
   }
   searchUTF16(charSeq, start, end) {
     let node = 0;
-    for (let i = start; i < end; i++) {
-      node = this.advance(node, charSeq.charCodeAt(i));
+    for (let i2 = start; i2 < end; i2++) {
+      node = this.advance(node, charSeq.charCodeAt(i2));
       if (this.match[node] === 1) return true;
     }
     return false;
   }
   searchUTF8(bytes, start, end) {
     let node = 0;
-    for (let i = start; i < end; i++) {
-      node = this.advance(node, bytes[i]);
+    for (let i2 = start; i2 < end; i2++) {
+      node = this.advance(node, bytes[i2]);
       if (this.match[node] === 1) return true;
     }
     return false;
@@ -25590,7 +25590,7 @@ var Prefilter = class Prefilter2 {
     if (this.ac16 === null) {
       const words = this.subs.map((s) => {
         const arr = new Array(s.str.length);
-        for (let i = 0; i < s.str.length; i++) arr[i] = s.str.charCodeAt(i);
+        for (let i2 = 0; i2 < s.str.length; i2++) arr[i2] = s.str.charCodeAt(i2);
         return arr;
       });
       this.ac16 = new AhoCorasick(words, 65536);
@@ -25608,11 +25608,11 @@ var Prefilter = class Prefilter2 {
       case Prefilter2.Type.EXACT:
         return input.hasString(this, pos);
       case Prefilter2.Type.AND:
-        for (let i = 0; i < this.subs.length; i++) if (!this.subs[i].eval(input, pos)) return false;
+        for (let i2 = 0; i2 < this.subs.length; i2++) if (!this.subs[i2].eval(input, pos)) return false;
         return true;
       case Prefilter2.Type.OR:
         if (this.allExact) return input.hasAnyString(this, pos);
-        for (let i = 0; i < this.subs.length; i++) if (this.subs[i].eval(input, pos)) return true;
+        for (let i2 = 0; i2 < this.subs.length; i2++) if (this.subs[i2].eval(input, pos)) return true;
         return false;
       default:
         return true;
@@ -25634,9 +25634,9 @@ var PrefilterTree = class PrefilterTree2 {
     if (re.op !== Regexp.Op.LITERAL) return new Prefilter(Prefilter.Type.NONE);
     if (re.runes.length === 0 || (re.flags & RE2Flags.FOLD_CASE) !== 0) return new Prefilter(Prefilter.Type.NONE);
     let str = "";
-    for (let i = 0; i < re.runes.length; i++) {
-      if (Unicode.isUnsearchable(re.runes[i])) return new Prefilter(Prefilter.Type.NONE);
-      str += String.fromCodePoint(re.runes[i]);
+    for (let i2 = 0; i2 < re.runes.length; i2++) {
+      if (Unicode.isUnsearchable(re.runes[i2])) return new Prefilter(Prefilter.Type.NONE);
+      str += String.fromCodePoint(re.runes[i2]);
     }
     const pf = new Prefilter(Prefilter.Type.EXACT);
     pf.str = str;
@@ -25772,48 +25772,48 @@ var Prog = class {
       const pc = pending.pop();
       if (pc === 0 || lbInst[pc] === 1) continue;
       lbInst[pc] = 1;
-      const i = this.inst[pc];
-      switch (i.op) {
+      const i2 = this.inst[pc];
+      switch (i2.op) {
         case Inst.ALT:
         case Inst.ALT_MATCH:
-          pending.push(i.out, i.arg);
+          pending.push(i2.out, i2.arg);
           break;
         case Inst.MATCH:
         case Inst.FAIL:
           break;
         default:
-          pending.push(i.out);
+          pending.push(i2.out);
       }
     }
     this.lbInst = lbInst;
   }
   skipNop(pc) {
-    let i = this.inst[pc];
-    while (i.op === Inst.NOP || i.op === Inst.CAPTURE) {
-      i = this.inst[pc];
-      pc = i.out;
+    let i2 = this.inst[pc];
+    while (i2.op === Inst.NOP || i2.op === Inst.CAPTURE) {
+      i2 = this.inst[pc];
+      pc = i2.out;
     }
-    return i;
+    return i2;
   }
   /** @returns {[boolean, string]} */
   prefix() {
     let prefix = "";
-    let i = this.skipNop(this.start);
-    if (!Inst.isRuneOp(i.op) || i.runes.length !== 1) return [i.op === Inst.MATCH, prefix];
-    while (Inst.isRuneOp(i.op) && i.runes.length === 1 && (i.arg & RE2Flags.FOLD_CASE) === 0 && !Unicode.isUnsearchable(i.runes[0])) {
-      prefix += String.fromCodePoint(i.runes[0]);
-      i = this.skipNop(i.out);
+    let i2 = this.skipNop(this.start);
+    if (!Inst.isRuneOp(i2.op) || i2.runes.length !== 1) return [i2.op === Inst.MATCH, prefix];
+    while (Inst.isRuneOp(i2.op) && i2.runes.length === 1 && (i2.arg & RE2Flags.FOLD_CASE) === 0 && !Unicode.isUnsearchable(i2.runes[0])) {
+      prefix += String.fromCodePoint(i2.runes[0]);
+      i2 = this.skipNop(i2.out);
     }
-    return [i.op === Inst.MATCH, prefix];
+    return [i2.op === Inst.MATCH, prefix];
   }
   startCond() {
     let flag = 0;
     let pc = this.start;
     loop: for (; ; ) {
-      const i = this.inst[pc];
-      switch (i.op) {
+      const i2 = this.inst[pc];
+      switch (i2.op) {
         case Inst.EMPTY_WIDTH:
-          flag |= i.arg;
+          flag |= i2.arg;
           break;
         case Inst.FAIL:
           return -1;
@@ -25823,29 +25823,29 @@ var Prog = class {
         default:
           break loop;
       }
-      pc = i.out;
+      pc = i2.out;
     }
     return flag;
   }
   patch(l, val) {
     let head = l.head;
     while (head !== 0) {
-      const i = this.inst[head >> 1];
+      const i2 = this.inst[head >> 1];
       if ((head & 1) === 0) {
-        head = i.out;
-        i.out = val;
+        head = i2.out;
+        i2.out = val;
       } else {
-        head = i.arg;
-        i.arg = val;
+        head = i2.arg;
+        i2.arg = val;
       }
     }
   }
   append(l1, l2) {
     if (l1.head === 0) return l2;
     if (l2.head === 0) return l1;
-    const i = this.inst[l1.tail >> 1];
-    if ((l1.tail & 1) === 0) i.out = l2.head;
-    else i.arg = l2.head;
+    const i2 = this.inst[l1.tail >> 1];
+    if ((l1.tail & 1) === 0) i2.out = l2.head;
+    else i2.arg = l2.head;
     return new PatchList(l1.head, l2.tail);
   }
   /**
@@ -25873,8 +25873,8 @@ var ANY_RUNE_NOT_NL = new Int32Array([
 ]);
 var ANY_RUNE = new Int32Array([0, Unicode.MAX_RUNE]);
 var Frag = class {
-  constructor(i = 0, out = new PatchList(), nullable = false) {
-    this.i = i;
+  constructor(i2 = 0, out = new PatchList(), nullable = false) {
+    this.i = i2;
     this.out = out;
     this.nullable = nullable;
   }
@@ -25896,20 +25896,20 @@ var Compiler = class Compiler2 {
       return c.prog;
     }
     let starts = [];
-    for (let i = 0; i < regexps.length; i++) {
+    for (let i2 = 0; i2 < regexps.length; i2++) {
       c.lbOffset = c.prog.numLb;
-      const f = c.compile(regexps[i]);
+      const f = c.compile(regexps[i2]);
       const m = c.newInst(Inst.MATCH);
-      c.prog.getInst(m.i).arg = i;
+      c.prog.getInst(m.i).arg = i2;
       c.prog.patch(f.out, m.i);
       starts.push(f.i);
     }
     let start = starts[0];
-    for (let i = 1; i < starts.length; i++) {
+    for (let i2 = 1; i2 < starts.length; i2++) {
       const f = c.newInst(Inst.ALT);
       const inst = c.prog.getInst(f.i);
       inst.out = start;
-      inst.arg = starts[i];
+      inst.arg = starts[i2];
       start = f.i;
     }
     c.prog.start = start;
@@ -25960,21 +25960,21 @@ var Compiler = class Compiler2 {
     if (f1.i === 0) return f2;
     if (f2.i === 0) return f1;
     const f = this.newInst(Inst.ALT);
-    const i = this.prog.getInst(f.i);
-    i.out = f1.i;
-    i.arg = f2.i;
+    const i2 = this.prog.getInst(f.i);
+    i2.out = f1.i;
+    i2.arg = f2.i;
     f.out = this.prog.append(f1.out, f2.out);
     f.nullable = f1.nullable || f2.nullable;
     return f;
   }
   loop(f1, nongreedy) {
     const f = this.newInst(Inst.ALT);
-    const i = this.prog.getInst(f.i);
+    const i2 = this.prog.getInst(f.i);
     if (nongreedy) {
-      i.arg = f1.i;
+      i2.arg = f1.i;
       f.out = new PatchList(f.i << 1, f.i << 1);
     } else {
-      i.out = f1.i;
+      i2.out = f1.i;
       f.out = new PatchList(f.i << 1 | 1, f.i << 1 | 1);
     }
     this.prog.patch(f1.out, f.i);
@@ -25983,12 +25983,12 @@ var Compiler = class Compiler2 {
   quest(f1, nongreedy) {
     if (f1.i === 0) return this.nop();
     const f = this.newInst(Inst.ALT);
-    const i = this.prog.getInst(f.i);
+    const i2 = this.prog.getInst(f.i);
     if (nongreedy) {
-      i.arg = f1.i;
+      i2.arg = f1.i;
       f.out = new PatchList(f.i << 1, f.i << 1);
     } else {
-      i.out = f1.i;
+      i2.out = f1.i;
       f.out = new PatchList(f.i << 1 | 1, f.i << 1 | 1);
     }
     f.out = this.prog.append(f.out, f1.out);
@@ -26012,15 +26012,15 @@ var Compiler = class Compiler2 {
   rune(runes, flags) {
     const f = this.newInst(Inst.RUNE);
     f.nullable = false;
-    const i = this.prog.getInst(f.i);
-    i.runes = runes;
+    const i2 = this.prog.getInst(f.i);
+    i2.runes = runes;
     flags &= RE2Flags.FOLD_CASE;
     if (runes.length !== 1 || Unicode.simpleFold(runes[0]) === runes[0]) flags &= ~RE2Flags.FOLD_CASE;
-    i.arg = flags;
+    i2.arg = flags;
     f.out = new PatchList(f.i << 1, f.i << 1);
-    if ((flags & RE2Flags.FOLD_CASE) === 0 && runes.length === 1 || runes.length === 2 && runes[0] === runes[1]) i.op = Inst.RUNE1;
-    else if (runes.length === 2 && runes[0] === 0 && runes[1] === Unicode.MAX_RUNE) i.op = Inst.RUNE_ANY;
-    else if (runes.length === 4 && runes[0] === 0 && runes[1] === Codepoint.CODES["\n"] - 1 && runes[2] === Codepoint.CODES["\n"] + 1 && runes[3] === Unicode.MAX_RUNE) i.op = Inst.RUNE_ANY_NOT_NL;
+    if ((flags & RE2Flags.FOLD_CASE) === 0 && runes.length === 1 || runes.length === 2 && runes[0] === runes[1]) i2.op = Inst.RUNE1;
+    else if (runes.length === 2 && runes[0] === 0 && runes[1] === Unicode.MAX_RUNE) i2.op = Inst.RUNE_ANY;
+    else if (runes.length === 4 && runes[0] === 0 && runes[1] === Codepoint.CODES["\n"] - 1 && runes[2] === Codepoint.CODES["\n"] + 1 && runes[3] === Unicode.MAX_RUNE) i2.op = Inst.RUNE_ANY_NOT_NL;
     return f;
   }
   lookBehind(a, parsedLb) {
@@ -26142,7 +26142,7 @@ var Simplify = class Simplify2 {
   static WALKER = {
     leaf: (re) => Simplify2.leaf(re),
     enter: (re) => Simplify2.enter(re),
-    child: (re, state, result, i) => Simplify2.child(re, state, result, i),
+    child: (re, state, result, i2) => Simplify2.child(re, state, result, i2),
     leave: (re, state) => Simplify2.leave(re, state)
   };
   static leaf(re) {
@@ -26176,12 +26176,12 @@ var Simplify = class Simplify2 {
         return { result: re };
     }
   }
-  static child(re, state, nsub, i) {
+  static child(re, state, nsub, i2) {
     if (state.subs === void 0) {
       state.sub = nsub;
       return;
     }
-    if (nsub !== re.subs[i]) state.changed = true;
+    if (nsub !== re.subs[i2]) state.changed = true;
     if (re.op === Regexp.Op.CONCAT) {
       if (nsub.op === Regexp.Op.NO_MATCH) {
         state.result = new Regexp(Regexp.Op.NO_MATCH);
@@ -26250,7 +26250,7 @@ var Simplify = class Simplify2 {
       if (re.min === 0) return Simplify2.simplify1(Regexp.Op.STAR, re.flags, sub, null);
       if (re.min === 1) return Simplify2.simplify1(Regexp.Op.PLUS, re.flags, sub, null);
       const subs = [];
-      for (let i = 0; i < re.min - 1; i++) subs.push(sub);
+      for (let i2 = 0; i2 < re.min - 1; i2++) subs.push(sub);
       subs.push(Simplify2.simplify1(Regexp.Op.PLUS, re.flags, sub, null));
       return Simplify2.concat(subs);
     }
@@ -26258,11 +26258,11 @@ var Simplify = class Simplify2 {
     let prefixSubs = null;
     if (re.min > 0) {
       prefixSubs = [];
-      for (let i = 0; i < re.min; i++) prefixSubs.push(sub);
+      for (let i2 = 0; i2 < re.min; i2++) prefixSubs.push(sub);
     }
     if (re.max > re.min) {
       let suffix = Simplify2.simplify1(Regexp.Op.QUEST, re.flags, sub, null);
-      for (let i = re.min + 1; i < re.max; i++) suffix = Simplify2.simplify1(Regexp.Op.QUEST, re.flags, Simplify2.concat([sub, suffix]), null);
+      for (let i2 = re.min + 1; i2 < re.max; i2++) suffix = Simplify2.simplify1(Regexp.Op.QUEST, re.flags, Simplify2.concat([sub, suffix]), null);
       if (prefixSubs === null) return suffix;
       prefixSubs.push(suffix);
     }
@@ -26271,8 +26271,8 @@ var Simplify = class Simplify2 {
   }
   static concat(subs) {
     const newSubs = [];
-    for (let i = 0; i < subs.length; i++) {
-      const sub = subs[i];
+    for (let i2 = 0; i2 < subs.length; i2++) {
+      const sub = subs[i2];
       if (sub.op === Regexp.Op.NO_MATCH) return new Regexp(Regexp.Op.NO_MATCH);
       if (sub.op === Regexp.Op.EMPTY_MATCH) continue;
       if (sub.op === Regexp.Op.CONCAT) {
@@ -26433,10 +26433,10 @@ var POSIX_GROUPS = /* @__PURE__ */ new Map([
 var CharClass = class CharClass2 {
   static charClassToString(r, len) {
     let result = "[";
-    for (let i = 0; i < len; i += 2) {
-      if (i > 0) result += " ";
-      const lo = r[i];
-      const hi = r[i + 1];
+    for (let i2 = 0; i2 < len; i2 += 2) {
+      if (i2 > 0) result += " ";
+      const lo = r[i2];
+      const hi = r[i2 + 1];
       if (lo === hi) result += `0x${lo.toString(16)}`;
       else result += `0x${lo.toString(16)}-0x${hi.toString(16)}`;
     }
@@ -26446,12 +26446,12 @@ var CharClass = class CharClass2 {
   static sortRanges(array2, len) {
     const n = len >> 1;
     const order = new Array(n);
-    for (let i = 0; i < n; i++) order[i] = i;
+    for (let i2 = 0; i2 < n; i2++) order[i2] = i2;
     order.sort((a, b) => array2[2 * a] - array2[2 * b] || array2[2 * b + 1] - array2[2 * a + 1]);
     const sorted = array2.slice(0, len);
-    for (let i = 0; i < n; i++) {
-      array2[2 * i] = sorted[2 * order[i]];
-      array2[2 * i + 1] = sorted[2 * order[i] + 1];
+    for (let i2 = 0; i2 < n; i2++) {
+      array2[2 * i2] = sorted[2 * order[i2]];
+      array2[2 * i2 + 1] = sorted[2 * order[i2] + 1];
     }
   }
   /**
@@ -26476,9 +26476,9 @@ var CharClass = class CharClass2 {
     if (this.len < 4) return this;
     CharClass2.sortRanges(this.r, this.len);
     let w = 2;
-    for (let i = 2; i < this.len; i += 2) {
-      const lo = this.r[i];
-      const hi = this.r[i + 1];
+    for (let i2 = 2; i2 < this.len; i2 += 2) {
+      const lo = this.r[i2];
+      const hi = this.r[i2 + 1];
       if (lo <= this.r[w - 1] + 1) {
         if (hi > this.r[w - 1]) this.r[w - 1] = hi;
         continue;
@@ -26495,12 +26495,12 @@ var CharClass = class CharClass2 {
   }
   appendRange(lo, hi) {
     if (this.len > 0) {
-      for (let i = 2; i <= 4; i += 2) if (this.len >= i) {
-        const rlo = this.r[this.len - i];
-        const rhi = this.r[this.len - i + 1];
+      for (let i2 = 2; i2 <= 4; i2 += 2) if (this.len >= i2) {
+        const rlo = this.r[this.len - i2];
+        const rhi = this.r[this.len - i2 + 1];
         if (lo <= rhi + 1 && rlo <= hi + 1) {
-          if (lo < rlo) this.r[this.len - i] = lo;
-          if (hi > rhi) this.r[this.len - i + 1] = hi;
+          if (lo < rlo) this.r[this.len - i2] = lo;
+          if (hi > rhi) this.r[this.len - i2 + 1] = hi;
           return this;
         }
       }
@@ -26527,18 +26527,18 @@ var CharClass = class CharClass2 {
     return this;
   }
   appendClass(x) {
-    for (let i = 0; i < x.length; i += 2) this.appendRange(x[i], x[i + 1]);
+    for (let i2 = 0; i2 < x.length; i2 += 2) this.appendRange(x[i2], x[i2 + 1]);
     return this;
   }
   appendFoldedClass(x) {
-    for (let i = 0; i < x.length; i += 2) this.appendFoldedRange(x[i], x[i + 1]);
+    for (let i2 = 0; i2 < x.length; i2 += 2) this.appendFoldedRange(x[i2], x[i2 + 1]);
     return this;
   }
   appendNegatedClass(x) {
     let nextLo = 0;
-    for (let i = 0; i < x.length; i += 2) {
-      const lo = x[i];
-      const hi = x[i + 1];
+    for (let i2 = 0; i2 < x.length; i2 += 2) {
+      const lo = x[i2];
+      const hi = x[i2 + 1];
       if (nextLo <= lo - 1) this.appendRange(nextLo, lo - 1);
       nextLo = hi + 1;
     }
@@ -26546,10 +26546,10 @@ var CharClass = class CharClass2 {
     return this;
   }
   appendTable(table) {
-    for (let i = 0; i < table.length; ++i) {
-      const lo = table.getLo(i);
-      const hi = table.getHi(i);
-      const stride = table.getStride(i);
+    for (let i2 = 0; i2 < table.length; ++i2) {
+      const lo = table.getLo(i2);
+      const hi = table.getHi(i2);
+      const stride = table.getStride(i2);
       if (stride === 1) {
         this.appendRange(lo, hi);
         continue;
@@ -26560,10 +26560,10 @@ var CharClass = class CharClass2 {
   }
   appendNegatedTable(table) {
     let nextLo = 0;
-    for (let i = 0; i < table.length; ++i) {
-      const lo = table.getLo(i);
-      const hi = table.getHi(i);
-      const stride = table.getStride(i);
+    for (let i2 = 0; i2 < table.length; ++i2) {
+      const lo = table.getLo(i2);
+      const hi = table.getHi(i2);
+      const stride = table.getStride(i2);
       if (stride === 1) {
         if (nextLo <= lo - 1) this.appendRange(nextLo, lo - 1);
         nextLo = hi + 1;
@@ -26583,9 +26583,9 @@ var CharClass = class CharClass2 {
   negateClass() {
     let nextLo = 0;
     let w = 0;
-    for (let i = 0; i < this.len; i += 2) {
-      const lo = this.r[i];
-      const hi = this.r[i + 1];
+    for (let i2 = 0; i2 < this.len; i2 += 2) {
+      const lo = this.r[i2];
+      const hi = this.r[i2 + 1];
       if (nextLo <= lo - 1) {
         this.r[w] = nextLo;
         this.r[w + 1] = lo - 1;
@@ -26779,8 +26779,8 @@ var Parser = class Parser2 {
   }
   static isValidCaptureName(name4) {
     if (name4.length === 0) return false;
-    for (let i = 0; i < name4.length; i++) {
-      const c = name4.codePointAt(i);
+    for (let i2 = 0; i2 < name4.length; i2++) {
+      const c = name4.codePointAt(i2);
       if (c !== Codepoint.CODES["_"] && !Utils.isalnum(c)) return false;
     }
     return true;
@@ -26801,7 +26801,7 @@ var Parser = class Parser2 {
       case Regexp.Op.LITERAL:
         return re.runes.length === 1 && re.runes[0] === r;
       case Regexp.Op.CHAR_CLASS:
-        for (let i = 0; i < re.runes.length; i += 2) if (re.runes[i] <= r && r <= re.runes[i + 1]) return true;
+        for (let i2 = 0; i2 < re.runes.length; i2 += 2) if (re.runes[i2] <= r && r <= re.runes[i2 + 1]) return true;
         return false;
       case Regexp.Op.ANY_CHAR_NOT_NL:
         return r !== Codepoint.CODES["\n"];
@@ -26846,7 +26846,7 @@ var Parser = class Parser2 {
         if (!t.more() || t.peek() < Codepoint.CODES["0"] || t.peek() > Codepoint.CODES["7"]) break;
       case Codepoint.CODES["0"]: {
         let r = c - Codepoint.CODES["0"];
-        for (let i = 1; i < 3; i++) {
+        for (let i2 = 1; i2 < 3; i2++) {
           if (!t.more() || t.peek() < Codepoint.CODES["0"] || t.peek() > Codepoint.CODES["7"]) break;
           r = r * 8 + t.peek() - Codepoint.CODES["0"];
           t.skip(1);
@@ -27029,9 +27029,9 @@ var Parser = class Parser2 {
   }
   popToPseudo() {
     const n = this.stack.length;
-    let i = n;
-    while (i > 0 && !Regexp.isPseudoOp(this.stack[i - 1].op)) i--;
-    return this.stack.splice(i, n - i);
+    let i2 = n;
+    while (i2 > 0 && !Regexp.isPseudoOp(this.stack[i2 - 1].op)) i2--;
+    return this.stack.splice(i2, n - i2);
   }
   push(re) {
     this.numRunes += re.runes.length;
@@ -27057,7 +27057,7 @@ var Parser = class Parser2 {
     const re2 = this.stack[n - 2];
     if (re1.op !== Regexp.Op.LITERAL || re2.op !== Regexp.Op.LITERAL || (re1.flags & RE2Flags.FOLD_CASE) !== (re2.flags & RE2Flags.FOLD_CASE)) return false;
     if (!Array.isArray(re2.runes)) re2.runes = Array.from(re2.runes);
-    for (let i = 0; i < re1.runes.length; i++) re2.runes.push(re1.runes[i]);
+    for (let i2 = 0; i2 < re1.runes.length; i2++) re2.runes.push(re1.runes[i2]);
     if (r >= 0) {
       re1.runes = [r];
       re1.flags = flags;
@@ -27144,11 +27144,11 @@ var Parser = class Parser2 {
     let len = 0;
     for (let sub of subs) len += sub.op === op ? sub.subs.length : 1;
     let newsubs = new Array(len).fill(null);
-    let i = 0;
+    let i2 = 0;
     for (let sub of subs) if (sub.op === op) {
-      for (let j = 0; j < sub.subs.length; j++) newsubs[i++] = sub.subs[j];
+      for (let j = 0; j < sub.subs.length; j++) newsubs[i2++] = sub.subs[j];
       this.reuse(sub);
-    } else newsubs[i++] = sub;
+    } else newsubs[i2++] = sub;
     let re = this.newRegexp(op);
     re.subs = newsubs;
     if (op === Regexp.Op.ALTERNATE) {
@@ -27170,12 +27170,12 @@ var Parser = class Parser2 {
     let strlen = 0;
     let strflags = 0;
     let start = 0;
-    for (let i = 0; i <= lensub; i++) {
+    for (let i2 = 0; i2 <= lensub; i2++) {
       let istr = null;
       let istrlen = 0;
       let iflags = 0;
-      if (i < lensub) {
-        let re = array2[s + i];
+      if (i2 < lensub) {
+        let re = array2[s + i2];
         if (re.op === Regexp.Op.CONCAT && re.subs.length > 0) re = re.subs[0];
         if (re.op === Regexp.Op.LITERAL) {
           istr = re.runes;
@@ -27191,22 +27191,22 @@ var Parser = class Parser2 {
           }
         }
       }
-      if (i === start) {
-      } else if (i === start + 1) array2[lenout++] = array2[s + start];
+      if (i2 === start) {
+      } else if (i2 === start + 1) array2[lenout++] = array2[s + start];
       else {
         const prefix = this.newRegexp(Regexp.Op.LITERAL);
         prefix.flags = strflags;
         prefix.runes = str.slice(0, strlen);
-        for (let j = start; j < i; j++) {
+        for (let j = start; j < i2; j++) {
           array2[s + j] = this.removeLeadingString(array2[s + j], strlen);
           this.checkLimits(array2[s + j]);
         }
-        const suffix = this.collapse(array2.slice(s + start, s + i), Regexp.Op.ALTERNATE);
+        const suffix = this.collapse(array2.slice(s + start, s + i2), Regexp.Op.ALTERNATE);
         const re = this.newRegexp(Regexp.Op.CONCAT);
         re.subs = [prefix, suffix];
         array2[lenout++] = re;
       }
-      start = i;
+      start = i2;
       str = istr;
       strlen = istrlen;
       strflags = iflags;
@@ -27216,40 +27216,40 @@ var Parser = class Parser2 {
     start = 0;
     lenout = 0;
     let first = null;
-    for (let i = 0; i <= lensub; i++) {
+    for (let i2 = 0; i2 <= lensub; i2++) {
       let ifirst = null;
-      if (i < lensub) {
-        ifirst = Parser2.leadingRegexp(array2[s + i]);
+      if (i2 < lensub) {
+        ifirst = Parser2.leadingRegexp(array2[s + i2]);
         if (first !== null && first.equals(ifirst) && (Parser2.isCharClass(first) || first.op === Regexp.Op.REPEAT && first.min === first.max && Parser2.isCharClass(first.subs[0]))) continue;
       }
-      if (i === start) {
-      } else if (i === start + 1) array2[lenout++] = array2[s + start];
+      if (i2 === start) {
+      } else if (i2 === start + 1) array2[lenout++] = array2[s + start];
       else {
         const prefix = first;
-        for (let j = start; j < i; j++) {
+        for (let j = start; j < i2; j++) {
           const reuse = j !== start;
           array2[s + j] = this.removeLeadingRegexp(array2[s + j], reuse);
           this.checkLimits(array2[s + j]);
         }
-        const suffix = this.collapse(array2.slice(s + start, s + i), Regexp.Op.ALTERNATE);
+        const suffix = this.collapse(array2.slice(s + start, s + i2), Regexp.Op.ALTERNATE);
         const re = this.newRegexp(Regexp.Op.CONCAT);
         re.subs = [prefix, suffix];
         array2[lenout++] = re;
       }
-      start = i;
+      start = i2;
       first = ifirst;
     }
     lensub = lenout;
     s = 0;
     start = 0;
     lenout = 0;
-    for (let i = 0; i <= lensub; i++) {
-      if (i < lensub && Parser2.isCharClass(array2[s + i])) continue;
-      if (i === start) {
-      } else if (i === start + 1) array2[lenout++] = array2[s + start];
+    for (let i2 = 0; i2 <= lensub; i2++) {
+      if (i2 < lensub && Parser2.isCharClass(array2[s + i2])) continue;
+      if (i2 === start) {
+      } else if (i2 === start + 1) array2[lenout++] = array2[s + start];
       else {
         let max = start;
-        for (let j = start + 1; j < i; j++) {
+        for (let j = start + 1; j < i2; j++) {
           const subMax = array2[s + max];
           const subJ = array2[s + j];
           if (subMax.op < subJ.op || subMax.op === subJ.op && (subMax.runes !== null ? subMax.runes.length : 0) < (subJ.runes !== null ? subJ.runes.length : 0)) max = j;
@@ -27257,23 +27257,23 @@ var Parser = class Parser2 {
         const tmp = array2[s + start];
         array2[s + start] = array2[s + max];
         array2[s + max] = tmp;
-        for (let j = start + 1; j < i; j++) {
+        for (let j = start + 1; j < i2; j++) {
           Parser2.mergeCharClass(array2[s + start], array2[s + j]);
           this.reuse(array2[s + j]);
         }
         this.cleanAlt(array2[s + start]);
         array2[lenout++] = array2[s + start];
       }
-      if (i < lensub) array2[lenout++] = array2[s + i];
-      start = i + 1;
+      if (i2 < lensub) array2[lenout++] = array2[s + i2];
+      start = i2 + 1;
     }
     lensub = lenout;
     s = 0;
     start = 0;
     lenout = 0;
-    for (let i = 0; i < lensub; ++i) {
-      if (i + 1 < lensub && array2[s + i].op === Regexp.Op.EMPTY_MATCH && array2[s + i + 1].op === Regexp.Op.EMPTY_MATCH) continue;
-      array2[lenout++] = array2[s + i];
+    for (let i2 = 0; i2 < lensub; ++i2) {
+      if (i2 + 1 < lensub && array2[s + i2].op === Regexp.Op.EMPTY_MATCH && array2[s + i2 + 1].op === Regexp.Op.EMPTY_MATCH) continue;
+      array2[lenout++] = array2[s + i2];
     }
     lensub = lenout;
     s = 0;
@@ -27434,9 +27434,9 @@ var Parser = class Parser2 {
               throw new RE2JSSyntaxException(Parser2.ERR_INVALID_ESCAPE, "\\C");
             case Codepoint.CODES["Q"]: {
               let lit = t.rest();
-              const i = lit.indexOf("\\E");
-              if (i >= 0) {
-                lit = lit.substring(0, i);
+              const i2 = lit.indexOf("\\E");
+              if (i2 >= 0) {
+                lit = lit.substring(0, i2);
                 t.skipString(lit);
                 t.skipString("\\E");
               } else t.skipString(lit);
@@ -27630,9 +27630,9 @@ var Parser = class Parser2 {
   }
   parseNamedClass(t, cc) {
     const cls = t.rest();
-    const i = cls.indexOf(":]");
-    if (i < 0) return false;
-    const name4 = cls.substring(0, i + 2);
+    const i2 = cls.indexOf(":]");
+    if (i2 < 0) return false;
+    const name4 = cls.substring(0, i2 + 2);
     t.skipString(name4);
     const g = POSIX_GROUPS.has(name4) ? POSIX_GROUPS.get(name4) : null;
     if (g === null) throw new RE2JSSyntaxException(Parser2.ERR_INVALID_CHAR_RANGE, name4);
@@ -27992,7 +27992,7 @@ var RE2 = class RE22 {
     let n = (1 + this.numSubexp) * 2;
     if (a.length < n) {
       let a2 = new Array(n).fill(-1);
-      for (let i = 0; i < a.length; i++) a2[i] = a[i];
+      for (let i2 = 0; i2 < a.length; i2++) a2[i2] = a[i2];
       a = a2;
     }
     return a;
@@ -28002,10 +28002,10 @@ var RE2 = class RE22 {
     const end = input.endPos();
     if (n < 0) n = end + 1;
     let pos = 0;
-    let i = 0;
+    let i2 = 0;
     let prevMatchEnd = -1;
     const lbState = this.createLookbehindState();
-    while (i < n && pos <= end) {
+    while (i2 < n && pos <= end) {
       const matches = this.executeEngine(input, pos, RE2Flags.UNANCHORED, this.prog.numCap, lbState);
       if (matches === null || matches.length === 0) break;
       let accept = true;
@@ -28018,7 +28018,7 @@ var RE2 = class RE22 {
       prevMatchEnd = matches[1];
       if (accept) {
         result.push(deliverFun(this.pad(matches)));
-        i++;
+        i2++;
       }
     }
     return result;
@@ -28079,7 +28079,7 @@ var RE2 = class RE22 {
     const a = this.executeEngine(MachineInput.fromUTF8(b), 0, RE2Flags.UNANCHORED, this.prog.numCap);
     if (a === null) return null;
     const ret = new Array(1 + this.numSubexp).fill(null);
-    for (let i = 0; i < ret.length; i++) if (2 * i < a.length && a[2 * i] >= 0) ret[i] = b.slice(a[2 * i], a[2 * i + 1]);
+    for (let i2 = 0; i2 < ret.length; i2++) if (2 * i2 < a.length && a[2 * i2] >= 0) ret[i2] = b.slice(a[2 * i2], a[2 * i2 + 1]);
     return ret;
   }
   /**
@@ -28103,7 +28103,7 @@ var RE2 = class RE22 {
     const a = this.executeEngine(MachineInput.fromUTF16(s), 0, RE2Flags.UNANCHORED, this.prog.numCap);
     if (a === null) return null;
     const ret = new Array(1 + this.numSubexp).fill(null);
-    for (let i = 0; i < ret.length; i++) if (2 * i < a.length && a[2 * i] >= 0) ret[i] = s.substring(a[2 * i], a[2 * i + 1]);
+    for (let i2 = 0; i2 < ret.length; i2++) if (2 * i2 < a.length && a[2 * i2] >= 0) ret[i2] = s.substring(a[2 * i2], a[2 * i2 + 1]);
     return ret;
   }
   /**
@@ -28332,38 +28332,38 @@ var TranslateRegExpString = class TranslateRegExpString2 {
       changed = true;
     }
     let inCharClass = false;
-    let i = 0;
-    while (i < size) {
-      let ch = data[i];
+    let i2 = 0;
+    while (i2 < size) {
+      let ch = data[i2];
       if (ch === "\\") {
-        if (i + 1 < size) {
-          ch = data[i + 1];
+        if (i2 + 1 < size) {
+          ch = data[i2 + 1];
           switch (ch) {
             case "\\":
               result += "\\\\";
-              i += 2;
+              i2 += 2;
               continue;
             case "c":
-              if (i + 2 < size) {
-                let code = data[i + 2].charCodeAt(0);
+              if (i2 + 2 < size) {
+                let code = data[i2 + 2].charCodeAt(0);
                 if (code >= 65 && code <= 90 || code >= 97 && code <= 122) {
                   let val = code % 32;
                   result += "\\x";
                   result += (val >> 4).toString(16).toUpperCase();
                   result += (val & 15).toString(16).toUpperCase();
-                  i += 3;
+                  i2 += 3;
                   changed = true;
                   continue;
                 }
               }
               result += "c";
-              i += 2;
+              i2 += 2;
               changed = true;
               continue;
             case "u":
-              if (i + 2 < size) {
-                if (data[i + 2] === "{") {
-                  let j = i + 3;
+              if (i2 + 2 < size) {
+                if (data[i2 + 2] === "{") {
+                  let j = i2 + 3;
                   let hasHex = false;
                   let closed = false;
                   while (j < size) {
@@ -28378,32 +28378,32 @@ var TranslateRegExpString = class TranslateRegExpString2 {
                   }
                   if (closed && hasHex) {
                     result += "\\x";
-                    i += 2;
+                    i2 += 2;
                     changed = true;
                     continue;
                   }
-                } else if (i + 5 < size) {
+                } else if (i2 + 5 < size) {
                   let isHex4 = true;
-                  for (let j = 0; j < 4; j++) if (!TranslateRegExpString2.isHexadecimal(data[i + 2 + j])) {
+                  for (let j = 0; j < 4; j++) if (!TranslateRegExpString2.isHexadecimal(data[i2 + 2 + j])) {
                     isHex4 = false;
                     break;
                   }
                   if (isHex4) {
-                    result += "\\x{" + data.substring(i + 2, i + 6) + "}";
-                    i += 6;
+                    result += "\\x{" + data.substring(i2 + 2, i2 + 6) + "}";
+                    i2 += 6;
                     changed = true;
                     continue;
                   }
                 }
               }
               result += "u";
-              i += 2;
+              i2 += 2;
               changed = true;
               continue;
             case "x": {
               let isValidHex = false;
-              if (i + 2 < size && data[i + 2] === "{") {
-                let j = i + 3;
+              if (i2 + 2 < size && data[i2 + 2] === "{") {
+                let j = i2 + 3;
                 let hasHex = false;
                 let closed = false;
                 while (j < size) {
@@ -28417,13 +28417,13 @@ var TranslateRegExpString = class TranslateRegExpString2 {
                   j++;
                 }
                 if (closed && hasHex) isValidHex = true;
-              } else if (i + 3 < size && TranslateRegExpString2.isHexadecimal(data[i + 2]) && TranslateRegExpString2.isHexadecimal(data[i + 3])) isValidHex = true;
+              } else if (i2 + 3 < size && TranslateRegExpString2.isHexadecimal(data[i2 + 2]) && TranslateRegExpString2.isHexadecimal(data[i2 + 3])) isValidHex = true;
               if (isValidHex) {
                 result += "\\x";
-                i += 2;
+                i2 += 2;
               } else {
                 result += "x";
-                i += 2;
+                i2 += 2;
                 changed = true;
               }
               continue;
@@ -28457,20 +28457,20 @@ var TranslateRegExpString = class TranslateRegExpString2 {
             case "6":
             case "7":
               result += "\\" + ch;
-              i += 2;
+              i2 += 2;
               continue;
             default: {
-              let cp2 = data.codePointAt(i + 1);
+              let cp2 = data.codePointAt(i2 + 1);
               if (cp2 >= 48 && cp2 <= 57 || cp2 >= 65 && cp2 <= 90 || cp2 >= 97 && cp2 <= 122) {
                 let symSize2 = Utils.charCount(cp2);
-                result += data.substring(i + 1, i + 1 + symSize2);
-                i += symSize2 + 1;
+                result += data.substring(i2 + 1, i2 + 1 + symSize2);
+                i2 += symSize2 + 1;
                 changed = true;
               } else {
                 result += "\\";
                 let symSize2 = Utils.charCount(cp2);
-                result += data.substring(i + 1, i + 1 + symSize2);
-                i += symSize2 + 1;
+                result += data.substring(i2 + 1, i2 + 1 + symSize2);
+                i2 += symSize2 + 1;
               }
               continue;
             }
@@ -28478,36 +28478,36 @@ var TranslateRegExpString = class TranslateRegExpString2 {
         }
       } else if (ch === "/") {
         result += "\\/";
-        i += 1;
+        i2 += 1;
         changed = true;
         continue;
       } else if (ch === "[") {
-        if (!inCharClass && data[i + 1] === "]") {
+        if (!inCharClass && data[i2 + 1] === "]") {
           result += "[^\\x00-\\x{10FFFF}]";
-          i += 2;
+          i2 += 2;
           changed = true;
           continue;
         }
-        if (!inCharClass && data[i + 1] === "^" && data[i + 2] === "]") {
+        if (!inCharClass && data[i2 + 1] === "^" && data[i2 + 2] === "]") {
           result += "[\\x00-\\x{10FFFF}]";
-          i += 3;
+          i2 += 3;
           changed = true;
           continue;
         }
         inCharClass = true;
       } else if (ch === "]") inCharClass = false;
-      else if (!inCharClass && ch === "(" && i + 2 < size && data[i + 1] === "?" && data[i + 2] === "<") {
-        if (i + 3 < size && !"=!>)".includes(data[i + 3])) {
+      else if (!inCharClass && ch === "(" && i2 + 2 < size && data[i2 + 1] === "?" && data[i2 + 2] === "<") {
+        if (i2 + 3 < size && !"=!>)".includes(data[i2 + 3])) {
           result += "(?P<";
-          i += 3;
+          i2 += 3;
           changed = true;
           continue;
         }
       }
-      let cp = data.codePointAt(i);
+      let cp = data.codePointAt(i2);
       let symSize = Utils.charCount(cp);
-      result += data.substring(i, i + symSize);
-      i += symSize;
+      result += data.substring(i2, i2 + symSize);
+      i2 += symSize;
     }
     const finalResult = changed ? result : data;
     if (prefixFlags.length > 0) return `(?${prefixFlags})${finalResult}`;
@@ -28918,9 +28918,9 @@ var AutoId = class {
     const targetLength = 20;
     while (autoId.length < targetLength) {
       const bytes = randomBytes(40);
-      for (let i = 0; i < bytes.length; ++i) {
-        if (autoId.length < targetLength && bytes[i] < maxMultiple) {
-          autoId += chars.charAt(bytes[i] % chars.length);
+      for (let i2 = 0; i2 < bytes.length; ++i2) {
+        if (autoId.length < targetLength && bytes[i2] < maxMultiple) {
+          autoId += chars.charAt(bytes[i2] % chars.length);
         }
       }
     }
@@ -28938,9 +28938,9 @@ function primitiveComparator(left, right) {
 }
 function compareUtf8Strings(left, right) {
   const length = Math.min(left.length, right.length);
-  for (let i = 0; i < length; i++) {
-    const leftChar = left.charAt(i);
-    const rightChar = right.charAt(i);
+  for (let i2 = 0; i2 < length; i2++) {
+    const leftChar = left.charAt(i2);
+    const rightChar = right.charAt(i2);
     if (leftChar !== rightChar) {
       return isSurrogate(leftChar) === isSurrogate(rightChar) ? primitiveComparator(leftChar, rightChar) : isSurrogate(leftChar) ? 1 : -1;
     }
@@ -29692,8 +29692,8 @@ var BasePath = class _BasePath {
     if (other.length < this.length) {
       return false;
     }
-    for (let i = 0; i < this.length; i++) {
-      if (this.get(i) !== other.get(i)) {
+    for (let i2 = 0; i2 < this.length; i2++) {
+      if (this.get(i2) !== other.get(i2)) {
         return false;
       }
     }
@@ -29703,16 +29703,16 @@ var BasePath = class _BasePath {
     if (this.length + 1 !== potentialChild.length) {
       return false;
     }
-    for (let i = 0; i < this.length; i++) {
-      if (this.get(i) !== potentialChild.get(i)) {
+    for (let i2 = 0; i2 < this.length; i2++) {
+      if (this.get(i2) !== potentialChild.get(i2)) {
         return false;
       }
     }
     return true;
   }
   forEach(fn) {
-    for (let i = this.offset, end = this.limit(); i < end; i++) {
-      fn(this.segments[i]);
+    for (let i2 = this.offset, end = this.limit(); i2 < end; i2++) {
+      fn(this.segments[i2]);
     }
   }
   toArray() {
@@ -29725,8 +29725,8 @@ var BasePath = class _BasePath {
    */
   static comparator(p1, p2) {
     const len = Math.min(p1.length, p2.length);
-    for (let i = 0; i < len; i++) {
-      const comparison = _BasePath.compareSegments(p1.get(i), p2.get(i));
+    for (let i2 = 0; i2 < len; i2++) {
+      const comparison = _BasePath.compareSegments(p1.get(i2), p2.get(i2));
       if (comparison !== 0) {
         return comparison;
       }
@@ -29843,7 +29843,7 @@ var FieldPath$1 = class FieldPath extends BasePath {
   static fromServerFormat(path2) {
     const segments = [];
     let current = "";
-    let i = 0;
+    let i2 = 0;
     const addCurrentSegment = () => {
       if (current.length === 0) {
         throw new FirestoreError(Code.INVALID_ARGUMENT, `Invalid field path (${path2}). Paths must not be empty, begin with '.', end with '.', or contain '..'`);
@@ -29852,27 +29852,27 @@ var FieldPath$1 = class FieldPath extends BasePath {
       current = "";
     };
     let inBackticks = false;
-    while (i < path2.length) {
-      const c = path2[i];
+    while (i2 < path2.length) {
+      const c = path2[i2];
       if (c === "\\") {
-        if (i + 1 === path2.length) {
+        if (i2 + 1 === path2.length) {
           throw new FirestoreError(Code.INVALID_ARGUMENT, "Path has trailing escape character: " + path2);
         }
-        const next = path2[i + 1];
+        const next = path2[i2 + 1];
         if (!(next === "\\" || next === "." || next === "`")) {
           throw new FirestoreError(Code.INVALID_ARGUMENT, "Path has invalid escape sequence: " + path2);
         }
         current += next;
-        i += 2;
+        i2 += 2;
       } else if (c === "`") {
         inBackticks = !inBackticks;
-        i++;
+        i2++;
       } else if (c === "." && !inBackticks) {
         addCurrentSegment();
-        i++;
+        i2++;
       } else {
         current += c;
-        i++;
+        i2++;
       }
     }
     addCurrentSegment();
@@ -30316,11 +30316,11 @@ var ByteString = class _ByteString {
     return new _ByteString(binaryString);
   }
   [Symbol.iterator]() {
-    let i = 0;
+    let i2 = 0;
     return {
       next: () => {
-        if (i < this.binaryString.length) {
-          return { value: this.binaryString.charCodeAt(i++), done: false };
+        if (i2 < this.binaryString.length) {
+          return { value: this.binaryString.charCodeAt(i2++), done: false };
         } else {
           return { value: void 0, done: true };
         }
@@ -30346,15 +30346,15 @@ var ByteString = class _ByteString {
 ByteString.EMPTY_BYTE_STRING = new ByteString("");
 function binaryStringFromUint8Array(array2) {
   let binaryString = "";
-  for (let i = 0; i < array2.length; ++i) {
-    binaryString += String.fromCharCode(array2[i]);
+  for (let i2 = 0; i2 < array2.length; ++i2) {
+    binaryString += String.fromCharCode(array2[i2]);
   }
   return binaryString;
 }
 function uint8ArrayFromBinaryString(binaryString) {
   const buffer = new Uint8Array(binaryString.length);
-  for (let i = 0; i < binaryString.length; i++) {
-    buffer[i] = binaryString.charCodeAt(i);
+  for (let i2 = 0; i2 < binaryString.length; i2++) {
+    buffer[i2] = binaryString.charCodeAt(i2);
   }
   return buffer;
 }
@@ -30723,8 +30723,8 @@ function compareTimestamps(left, right) {
 function compareReferences(leftPath, rightPath) {
   const leftSegments = leftPath.split("/");
   const rightSegments = rightPath.split("/");
-  for (let i = 0; i < leftSegments.length && i < rightSegments.length; i++) {
-    const comparison = primitiveComparator(leftSegments[i], rightSegments[i]);
+  for (let i2 = 0; i2 < leftSegments.length && i2 < rightSegments.length; i2++) {
+    const comparison = primitiveComparator(leftSegments[i2], rightSegments[i2]);
     if (comparison !== 0) {
       return comparison;
     }
@@ -30746,8 +30746,8 @@ function compareBlobs(left, right) {
 function compareArrays(left, right) {
   const leftArray = left.values || [];
   const rightArray = right.values || [];
-  for (let i = 0; i < leftArray.length && i < rightArray.length; ++i) {
-    const compare = valueCompare(leftArray[i], rightArray[i]);
+  for (let i2 = 0; i2 < leftArray.length && i2 < rightArray.length; ++i2) {
+    const compare = valueCompare(leftArray[i2], rightArray[i2]);
     if (compare !== void 0 && compare !== 0) {
       return compare;
     }
@@ -30779,12 +30779,12 @@ function compareMaps(left, right) {
   const rightKeys = Object.keys(rightMap);
   leftKeys.sort();
   rightKeys.sort();
-  for (let i = 0; i < leftKeys.length && i < rightKeys.length; ++i) {
-    const keyCompare = compareUtf8Strings(leftKeys[i], rightKeys[i]);
+  for (let i2 = 0; i2 < leftKeys.length && i2 < rightKeys.length; ++i2) {
+    const keyCompare = compareUtf8Strings(leftKeys[i2], rightKeys[i2]);
     if (keyCompare !== 0) {
       return keyCompare;
     }
-    const compare = valueCompare(leftMap[leftKeys[i]], rightMap[rightKeys[i]]);
+    const compare = valueCompare(leftMap[leftKeys[i2]], rightMap[rightKeys[i2]]);
     if (compare !== 0) {
       return compare;
     }
@@ -30952,8 +30952,8 @@ function deepClone(source) {
     return target;
   } else if (source.arrayValue) {
     const target = { arrayValue: { values: [] } };
-    for (let i = 0; i < (source.arrayValue.values || []).length; ++i) {
-      target.arrayValue.values[i] = deepClone(source.arrayValue.values[i]);
+    for (let i2 = 0; i2 < (source.arrayValue.values || []).length; ++i2) {
+      target.arrayValue.values[i2] = deepClone(source.arrayValue.values[i2]);
     }
     return target;
   } else {
@@ -30991,8 +30991,8 @@ var ObjectValue = class _ObjectValue {
       return this.value;
     } else {
       let currentLevel = this.value;
-      for (let i = 0; i < path2.length - 1; ++i) {
-        currentLevel = (currentLevel.mapValue.fields || {})[path2.get(i)];
+      for (let i2 = 0; i2 < path2.length - 1; ++i2) {
+        currentLevel = (currentLevel.mapValue.fields || {})[path2.get(i2)];
         if (!isMapValue(currentLevel)) {
           return null;
         }
@@ -31061,11 +31061,11 @@ var ObjectValue = class _ObjectValue {
     if (!current.mapValue.fields) {
       current.mapValue = { fields: {} };
     }
-    for (let i = 0; i < path2.length; ++i) {
-      let next = current.mapValue.fields[path2.get(i)];
+    for (let i2 = 0; i2 < path2.length; ++i2) {
+      let next = current.mapValue.fields[path2.get(i2)];
       if (!isMapValue(next) || !next.mapValue.fields) {
         next = { mapValue: { fields: {} } };
-        current.mapValue.fields[path2.get(i)] = next;
+        current.mapValue.fields[path2.get(i2)] = next;
       }
       current = next;
     }
@@ -31471,11 +31471,11 @@ function serverTransformResults(fieldTransforms, mutableDocument, serverTransfor
     serverTransformResultCount: serverTransformResults2.length,
     fieldTransformCount: fieldTransforms.length
   });
-  for (let i = 0; i < serverTransformResults2.length; i++) {
-    const fieldTransform = fieldTransforms[i];
+  for (let i2 = 0; i2 < serverTransformResults2.length; i2++) {
+    const fieldTransform = fieldTransforms[i2];
     const transform = fieldTransform.transform;
     const previousValue = mutableDocument.data.field(fieldTransform.field);
-    transformResults.set(fieldTransform.field, applyTransformOperationToRemoteDocument(transform, previousValue, serverTransformResults2[i]));
+    transformResults.set(fieldTransform.field, applyTransformOperationToRemoteDocument(transform, previousValue, serverTransformResults2[i2]));
   }
   return transformResults;
 }
@@ -31530,9 +31530,9 @@ var Bound = class {
 };
 function boundCompareToDocument(bound, orderBy, doc3) {
   let comparison = 0;
-  for (let i = 0; i < bound.position.length; i++) {
-    const orderByComponent = orderBy[i];
-    const component = bound.position[i];
+  for (let i2 = 0; i2 < bound.position.length; i2++) {
+    const orderByComponent = orderBy[i2];
+    const component = bound.position[i2];
     if (orderByComponent.field.isKeyField()) {
       comparison = DocumentKey.comparator(DocumentKey.fromName(component.referenceValue), doc3.key);
     } else {
@@ -31565,9 +31565,9 @@ function boundEquals(left, right) {
   if (left.inclusive !== right.inclusive || left.position.length !== right.position.length) {
     return false;
   }
-  for (let i = 0; i < left.position.length; i++) {
-    const leftPosition = left.position[i];
-    const rightPosition = right.position[i];
+  for (let i2 = 0; i2 < left.position.length; i2++) {
+    const leftPosition = left.position[i2];
+    const rightPosition = right.position[i2];
     if (!valueEquals$1(leftPosition, rightPosition)) {
       return false;
     }
@@ -32161,16 +32161,16 @@ function targetEquals(left, right) {
   if (left.orderBy.length !== right.orderBy.length) {
     return false;
   }
-  for (let i = 0; i < left.orderBy.length; i++) {
-    if (!orderByEquals(left.orderBy[i], right.orderBy[i])) {
+  for (let i2 = 0; i2 < left.orderBy.length; i2++) {
+    if (!orderByEquals(left.orderBy[i2], right.orderBy[i2])) {
       return false;
     }
   }
   if (left.filters.length !== right.filters.length) {
     return false;
   }
-  for (let i = 0; i < left.filters.length; i++) {
-    if (!filterEquals(left.filters[i], right.filters[i])) {
+  for (let i2 = 0; i2 < left.filters.length; i2++) {
+    if (!filterEquals(left.filters[i2], right.filters[i2])) {
       return false;
     }
   }
@@ -32505,9 +32505,9 @@ var ObjectMap = class {
       this.innerSize++;
       return;
     }
-    for (let i = 0; i < matches.length; i++) {
-      if (this.equalsFn(matches[i][0], key)) {
-        matches[i] = [key, value];
+    for (let i2 = 0; i2 < matches.length; i2++) {
+      if (this.equalsFn(matches[i2][0], key)) {
+        matches[i2] = [key, value];
         return;
       }
     }
@@ -32523,12 +32523,12 @@ var ObjectMap = class {
     if (matches === void 0) {
       return false;
     }
-    for (let i = 0; i < matches.length; i++) {
-      if (this.equalsFn(matches[i][0], key)) {
+    for (let i2 = 0; i2 < matches.length; i2++) {
+      if (this.equalsFn(matches[i2][0], key)) {
         if (matches.length === 1) {
           delete this.inner[id];
         } else {
-          matches.splice(i, 1);
+          matches.splice(i2, 1);
         }
         this.innerSize--;
         return true;
@@ -32679,8 +32679,8 @@ var BloomFilter = class _BloomFilter {
     }
     const md5HashedValue = getMd5HashValue(value);
     const [hash1, hash2] = get64BitUints(md5HashedValue);
-    for (let i = 0; i < this.hashCount; i++) {
-      const index = this.getBitIndex(hash1, hash2, i);
+    for (let i2 = 0; i2 < this.hashCount; i2++) {
+      const index = this.getBitIndex(hash1, hash2, i2);
       if (!this.isBitSet(index)) {
         return false;
       }
@@ -32701,8 +32701,8 @@ var BloomFilter = class _BloomFilter {
     }
     const md5HashedValue = getMd5HashValue(value);
     const [hash1, hash2] = get64BitUints(md5HashedValue);
-    for (let i = 0; i < this.hashCount; i++) {
-      const index = this.getBitIndex(hash1, hash2, i);
+    for (let i2 = 0; i2 < this.hashCount; i2++) {
+      const index = this.getBitIndex(hash1, hash2, i2);
       this.setBit(index);
     }
   }
@@ -34170,8 +34170,8 @@ var FieldPath2 = class {
    * @param fieldNames - A list of field names.
    */
   constructor(...fieldNames) {
-    for (let i = 0; i < fieldNames.length; ++i) {
-      if (fieldNames[i].length === 0) {
+    for (let i2 = 0; i2 < fieldNames.length; ++i2) {
+      if (fieldNames[i2].length === 0) {
         throw new FirestoreError(Code.INVALID_ARGUMENT, `Invalid field name at argument $(i + 1). Field names must not be empty.`);
       }
     }
@@ -40138,8 +40138,8 @@ var PersistencePromise = class _PersistencePromise {
       const expectedCount = array2.length;
       const results = new Array(expectedCount);
       let resolvedCount = 0;
-      for (let i = 0; i < expectedCount; i++) {
-        const current = i;
+      for (let i2 = 0; i2 < expectedCount; i2++) {
+        const current = i2;
         f(array2[current]).next((result) => {
           results[current] = result;
           ++resolvedCount;
@@ -40714,8 +40714,8 @@ function isPrimitiveArrayEqual(left, right) {
   if (left.length !== right.length) {
     return false;
   }
-  for (let i = 0; i < left.length; ++i) {
-    if (left[i] !== right[i]) {
+  for (let i2 = 0; i2 < left.length; ++i2) {
+    if (left[i2] !== right[i2]) {
       return false;
     }
   }
@@ -40881,8 +40881,8 @@ var ParseContextImpl = class _ParseContextImpl {
     if (!this.path) {
       return;
     }
-    for (let i = 0; i < this.path.length; i++) {
-      this.validatePathSegment(this.path.get(i));
+    for (let i2 = 0; i2 < this.path.length; i2++) {
+      this.validatePathSegment(this.path.get(i2));
     }
   }
   validatePathSegment(segment) {
@@ -40989,16 +40989,16 @@ function parseUpdateVarargs(userDataReader, methodName, targetDoc, field2, value
   if (moreFieldsAndValues.length % 2 !== 0) {
     throw new FirestoreError(Code.INVALID_ARGUMENT, `Function ${methodName}() needs to be called with an even number of arguments that alternate between field names and values.`);
   }
-  for (let i = 0; i < moreFieldsAndValues.length; i += 2) {
-    keys.push(fieldPathFromArgument(methodName, moreFieldsAndValues[i]));
-    values.push(moreFieldsAndValues[i + 1]);
+  for (let i2 = 0; i2 < moreFieldsAndValues.length; i2 += 2) {
+    keys.push(fieldPathFromArgument(methodName, moreFieldsAndValues[i2]));
+    values.push(moreFieldsAndValues[i2 + 1]);
   }
   const fieldMaskPaths = [];
   const updateData = ObjectValue.empty();
-  for (let i = keys.length - 1; i >= 0; --i) {
-    if (!fieldMaskContains(fieldMaskPaths, keys[i])) {
-      const path2 = keys[i];
-      let value2 = values[i];
+  for (let i2 = keys.length - 1; i2 >= 0; --i2) {
+    if (!fieldMaskContains(fieldMaskPaths, keys[i2])) {
+      const path2 = keys[i2];
+      let value2 = values[i2];
       value2 = getModularInstance(value2);
       const childContext = context.childContextForFieldPath(path2);
       if (value2 instanceof DeleteFieldValueImpl) {
@@ -44966,20 +44966,20 @@ var CoreReplaceAll = class {
 };
 function getUnicodePointCount(str) {
   let count = 0;
-  for (let i = 0; i < str.length; i++) {
-    const codePoint = str.codePointAt(i);
+  for (let i2 = 0; i2 < str.length; i2++) {
+    const codePoint = str.codePointAt(i2);
     if (codePoint === void 0) {
       return void 0;
     }
     if (codePoint <= 65535) {
       if (codePoint >= 55296 && codePoint <= 57343) {
         if (codePoint <= 56319) {
-          const nextCodePoint = str.codePointAt(i + 1);
+          const nextCodePoint = str.codePointAt(i2 + 1);
           if (nextCodePoint === void 0 || !(nextCodePoint >= 56320 && nextCodePoint <= 57343)) {
             count += 1;
           } else {
             count += 1;
-            i++;
+            i2++;
           }
         } else {
           count += 1;
@@ -44989,7 +44989,7 @@ function getUnicodePointCount(str) {
       }
     } else if (codePoint <= 1114111) {
       count += 1;
-      i++;
+      i2++;
     } else {
       return void 0;
     }
@@ -45018,19 +45018,19 @@ var CoreCharLength = class {
 };
 function getUtf8ByteLength(str) {
   let byteLength = 0;
-  for (let i = 0; i < str.length; i++) {
-    const codePoint = str.codePointAt(i);
+  for (let i2 = 0; i2 < str.length; i2++) {
+    const codePoint = str.codePointAt(i2);
     if (codePoint === void 0) {
       return void 0;
     }
     if (codePoint >= 55296 && codePoint <= 57343) {
       if (codePoint <= 56319) {
-        const lowSurrogate = str.codePointAt(i + 1);
+        const lowSurrogate = str.codePointAt(i2 + 1);
         if (lowSurrogate === void 0 || !(lowSurrogate >= 56320 && lowSurrogate <= 57343)) {
           return void 0;
         }
         byteLength += 4;
-        i++;
+        i2++;
       } else {
         return void 0;
       }
@@ -45042,7 +45042,7 @@ function getUtf8ByteLength(str) {
       byteLength += 3;
     } else if (codePoint <= 1114111) {
       byteLength += 4;
-      i++;
+      i2++;
     } else {
       return void 0;
     }
@@ -45125,8 +45125,8 @@ var StringSearchFunctionBase = class {
 };
 function likeToRegex(like) {
   let result = "";
-  for (let i = 0; i < like.length; i++) {
-    const c = like.charAt(i);
+  for (let i2 = 0; i2 < like.length; i2++) {
+    const c = like.charAt(i2);
     switch (c) {
       case "_":
         result += ".";
@@ -45395,12 +45395,12 @@ var CoreCosineDistance = class extends DistanceBase {
     let dotProduct = 0;
     let magnitude1 = 0;
     let magnitude2 = 0;
-    for (let i = 0; i < values1.length; i++) {
-      if (!isNumber(values1[i]) || !isNumber(values2[i])) {
+    for (let i2 = 0; i2 < values1.length; i2++) {
+      if (!isNumber(values1[i2]) || !isNumber(values2[i2])) {
         return void 0;
       }
-      const val1 = asDouble(values1[i]);
-      const val2 = asDouble(values2[i]);
+      const val1 = asDouble(values1[i2]);
+      const val2 = asDouble(values2[i2]);
       dotProduct += val1 * val2;
       magnitude1 += val1 * val1;
       magnitude2 += val2 * val2;
@@ -45421,12 +45421,12 @@ var CoreDotProduct = class extends DistanceBase {
       return 0;
     }
     let dotProduct = 0;
-    for (let i = 0; i < values1.length; i++) {
-      if (!isNumber(values1[i]) || !isNumber(values2[i])) {
+    for (let i2 = 0; i2 < values1.length; i2++) {
+      if (!isNumber(values1[i2]) || !isNumber(values2[i2])) {
         return void 0;
       }
-      const val1 = asDouble(values1[i]);
-      const val2 = asDouble(values2[i]);
+      const val1 = asDouble(values1[i2]);
+      const val2 = asDouble(values2[i2]);
       dotProduct += val1 * val2;
     }
     return dotProduct;
@@ -45440,12 +45440,12 @@ var CoreEuclideanDistance = class extends DistanceBase {
       return 0;
     }
     let euclideanDistanceSq = 0;
-    for (let i = 0; i < values1.length; i++) {
-      if (!isNumber(values1[i]) || !isNumber(values2[i])) {
+    for (let i2 = 0; i2 < values1.length; i2++) {
+      if (!isNumber(values1[i2]) || !isNumber(values2[i2])) {
         return void 0;
       }
-      const val1 = asDouble(values1[i]);
-      const val2 = asDouble(values2[i]);
+      const val1 = asDouble(values1[i2]);
+      const val2 = asDouble(values2[i2]);
       euclideanDistanceSq += Math.pow(val1 - val2, 2);
     }
     return Math.sqrt(euclideanDistanceSq);
@@ -46126,10 +46126,10 @@ var MutationBatch = class {
    */
   applyToRemoteDocument(document2, batchResult) {
     const mutationResults = batchResult.mutationResults;
-    for (let i = 0; i < this.mutations.length; i++) {
-      const mutation = this.mutations[i];
+    for (let i2 = 0; i2 < this.mutations.length; i2++) {
+      const mutation = this.mutations[i2];
       if (mutation.key.isEqual(document2.key)) {
-        const mutationResult = mutationResults[i];
+        const mutationResult = mutationResults[i2];
         mutationApplyToRemoteDocument(mutation, document2, mutationResult);
       }
     }
@@ -46203,8 +46203,8 @@ var MutationBatchResult = class _MutationBatchResult {
     });
     let versionMap = documentVersionMap();
     const mutations = batch.mutations;
-    for (let i = 0; i < mutations.length; i++) {
-      versionMap = versionMap.insert(mutations[i].key, results[i].version);
+    for (let i2 = 0; i2 < mutations.length; i2++) {
+      versionMap = versionMap.insert(mutations[i2].key, results[i2].version);
     }
     return new _MutationBatchResult(batch, commitVersion, results, versionMap);
   }
@@ -46215,19 +46215,19 @@ var encodedNul = "";
 var encodedEscape = "";
 function encodeResourcePath(path2) {
   let result = "";
-  for (let i = 0; i < path2.length; i++) {
+  for (let i2 = 0; i2 < path2.length; i2++) {
     if (result.length > 0) {
       result = encodeSeparator(result);
     }
-    result = encodeSegment(path2.get(i), result);
+    result = encodeSegment(path2.get(i2), result);
   }
   return encodeSeparator(result);
 }
 function encodeSegment(segment, resultBuf) {
   let result = resultBuf;
   const length = segment.length;
-  for (let i = 0; i < length; i++) {
-    const c = segment.charAt(i);
+  for (let i2 = 0; i2 < length; i2++) {
+    const c = segment.charAt(i2);
     switch (c) {
       case "\0":
         result += escapeChar + encodedNul;
@@ -46737,8 +46737,8 @@ function newPipelineComparator(pipeline) {
   };
 }
 function lastEffectiveSort(pipeline) {
-  for (let i = pipeline.stages.length - 1; i >= 0; i--) {
-    const stage = pipeline.stages[i];
+  for (let i2 = pipeline.stages.length - 1; i2 >= 0; i2--) {
+    const stage = pipeline.stages[i2];
     if (stage instanceof Sort) {
       return stage.orderings;
     }
@@ -46746,8 +46746,8 @@ function lastEffectiveSort(pipeline) {
   throw new Error("Pipeline must contain at least one Sort stage");
 }
 function getLastEffectiveLimit(pipeline) {
-  for (let i = pipeline.stages.length - 1; i >= 0; i--) {
-    const stage = pipeline.stages[i];
+  for (let i2 = pipeline.stages.length - 1; i2 >= 0; i2--) {
+    const stage = pipeline.stages[i2];
     if (stage instanceof Limit) {
       return {
         limit: stage.limit
@@ -48162,10 +48162,10 @@ function localStoreAcknowledgeBatch(localStore, batchResult) {
 }
 function getKeysWithTransformResults(batchResult) {
   let result = documentKeySet();
-  for (let i = 0; i < batchResult.mutationResults.length; ++i) {
-    const mutationResult = batchResult.mutationResults[i];
+  for (let i2 = 0; i2 < batchResult.mutationResults.length; ++i2) {
+    const mutationResult = batchResult.mutationResults[i2];
     if (mutationResult.transformResults.length > 0) {
-      result = result.add(batchResult.batch.mutations[i].key);
+      result = result.add(batchResult.batch.mutations[i2].key);
     }
   }
   return result;
@@ -49608,8 +49608,8 @@ var ViewSnapshot = class _ViewSnapshot {
     if (changes.length !== otherChanges.length) {
       return false;
     }
-    for (let i = 0; i < changes.length; i++) {
-      if (changes[i].type !== otherChanges[i].type || !changes[i].doc.isEqual(otherChanges[i].doc)) {
+    for (let i2 = 0; i2 < changes.length; i2++) {
+      if (changes[i2].type !== otherChanges[i2].type || !changes[i2].doc.isEqual(otherChanges[i2].doc)) {
         return false;
       }
     }
@@ -49696,9 +49696,9 @@ async function eventManagerUnlisten(eventManager, listener) {
   let listenerAction = 3;
   const queryInfo = eventManagerImpl.queries.get(query);
   if (queryInfo) {
-    const i = queryInfo.listeners.indexOf(listener);
-    if (i >= 0) {
-      queryInfo.listeners.splice(i, 1);
+    const i2 = queryInfo.listeners.indexOf(listener);
+    if (i2 >= 0) {
+      queryInfo.listeners.splice(i2, 1);
       if (queryInfo.listeners.length === 0) {
         listenerAction = listener.listensToRemoteStore() ? 0 : 1;
       } else if (!queryInfo.hasRemoteListeners() && listener.listensToRemoteStore()) {
@@ -51778,8 +51778,8 @@ function buildDocumentSnapshotJsonBundle(db, document2, docData, path2) {
 }
 function buildQuerySnapshotJsonBundle(db, query, bundleName, parent, paths, docs, documentData) {
   const docBundleDataArray = [];
-  for (let i = 0; i < docs.length; i++) {
-    docBundleDataArray.push(documentToDocumentSnapshotBundleData(paths[i], documentData[i], docs[i]));
+  for (let i2 = 0; i2 < docs.length; i2++) {
+    docBundleDataArray.push(documentToDocumentSnapshotBundleData(paths[i2], documentData[i2], docs[i2]));
   }
   const bundleData = {
     name: bundleName,
@@ -52662,9 +52662,9 @@ var ANIME_SAMA_MASTER_CATALOG = [
         episodesCount: 24,
         hasVF: true,
         hasVOSTFR: true,
-        episodes: Array.from({ length: 24 }, (_, i) => ({
-          episodeNumber: i + 1,
-          title: `\xC9pisode ${i + 1} : ${["Ryomen Sukuna", "Pour moi-m\xEAme", "Jeune fille d'acier", "Existence d'une matrice maudite", "Apr\xE8s la pluie", "Contemplation", "Attaque surprise", "L'ennui", "Les petits et les grands", "Mutation passive", "Fermet\xE9", "Pour toi, un jour", "Demain", "Le tournoi", "Combat de magie", "C\u0153ur pur", "Savoir-faire", "Les sages", "\xC9clair noir", "Hors norme", "Jusqu'au bout", "Obstacle", "Complices", "Complices 2"][i] || `\xC9pisode ${i + 1}`}`,
+        episodes: Array.from({ length: 24 }, (_, i2) => ({
+          episodeNumber: i2 + 1,
+          title: `\xC9pisode ${i2 + 1} : ${["Ryomen Sukuna", "Pour moi-m\xEAme", "Jeune fille d'acier", "Existence d'une matrice maudite", "Apr\xE8s la pluie", "Contemplation", "Attaque surprise", "L'ennui", "Les petits et les grands", "Mutation passive", "Fermet\xE9", "Pour toi, un jour", "Demain", "Le tournoi", "Combat de magie", "C\u0153ur pur", "Savoir-faire", "Les sages", "\xC9clair noir", "Hors norme", "Jusqu'au bout", "Obstacle", "Complices", "Complices 2"][i2] || `\xC9pisode ${i2 + 1}`}`,
           duration: "24min"
         }))
       },
@@ -52674,9 +52674,9 @@ var ANIME_SAMA_MASTER_CATALOG = [
         episodesCount: 23,
         hasVF: true,
         hasVOSTFR: true,
-        episodes: Array.from({ length: 23 }, (_, i) => ({
-          episodeNumber: i + 1,
-          title: `\xC9pisode ${i + 1} : ${["Tr\xE9sor cach\xE9", "Tr\xE9sor cach\xE9 2", "Tr\xE9sor cach\xE9 3", "Tr\xE9sor cach\xE9 4", "Fin pr\xE9matur\xE9e", "C'est comme \xE7a", "F\xEAte du soir", "L'incident de Shibuya", "Portes closes", "Confusion", "Flou", "Couteau \xE9mouss\xE9", "Lame rouge", "P\xE9ch\xE9", "Fluctuation", "M\xE9tamorphose", "Pand\xE9monium", "Bonne nuit", "Bienvenue", "Enfer", "Enfer 2", "Le rideau se l\xE8ve", "Le rideau tombe"][i] || `\xC9pisode ${i + 1}`}`,
+        episodes: Array.from({ length: 23 }, (_, i2) => ({
+          episodeNumber: i2 + 1,
+          title: `\xC9pisode ${i2 + 1} : ${["Tr\xE9sor cach\xE9", "Tr\xE9sor cach\xE9 2", "Tr\xE9sor cach\xE9 3", "Tr\xE9sor cach\xE9 4", "Fin pr\xE9matur\xE9e", "C'est comme \xE7a", "F\xEAte du soir", "L'incident de Shibuya", "Portes closes", "Confusion", "Flou", "Couteau \xE9mouss\xE9", "Lame rouge", "P\xE9ch\xE9", "Fluctuation", "M\xE9tamorphose", "Pand\xE9monium", "Bonne nuit", "Bienvenue", "Enfer", "Enfer 2", "Le rideau se l\xE8ve", "Le rideau tombe"][i2] || `\xC9pisode ${i2 + 1}`}`,
           duration: "24min"
         }))
       }
@@ -52711,7 +52711,7 @@ var ANIME_SAMA_MASTER_CATALOG = [
         episodesCount: 26,
         hasVF: true,
         hasVOSTFR: true,
-        episodes: Array.from({ length: 26 }, (_, i) => ({ episodeNumber: i + 1, title: `\xC9pisode ${i + 1}`, duration: "24min" }))
+        episodes: Array.from({ length: 26 }, (_, i2) => ({ episodeNumber: i2 + 1, title: `\xC9pisode ${i2 + 1}`, duration: "24min" }))
       },
       {
         seasonNumber: 2,
@@ -52719,7 +52719,7 @@ var ANIME_SAMA_MASTER_CATALOG = [
         episodesCount: 18,
         hasVF: true,
         hasVOSTFR: true,
-        episodes: Array.from({ length: 18 }, (_, i) => ({ episodeNumber: i + 1, title: `\xC9pisode ${i + 1}`, duration: "24min" }))
+        episodes: Array.from({ length: 18 }, (_, i2) => ({ episodeNumber: i2 + 1, title: `\xC9pisode ${i2 + 1}`, duration: "24min" }))
       },
       {
         seasonNumber: 3,
@@ -52727,7 +52727,7 @@ var ANIME_SAMA_MASTER_CATALOG = [
         episodesCount: 11,
         hasVF: true,
         hasVOSTFR: true,
-        episodes: Array.from({ length: 11 }, (_, i) => ({ episodeNumber: i + 1, title: `\xC9pisode ${i + 1}`, duration: "24min" }))
+        episodes: Array.from({ length: 11 }, (_, i2) => ({ episodeNumber: i2 + 1, title: `\xC9pisode ${i2 + 1}`, duration: "24min" }))
       },
       {
         seasonNumber: 4,
@@ -52735,7 +52735,7 @@ var ANIME_SAMA_MASTER_CATALOG = [
         episodesCount: 8,
         hasVF: true,
         hasVOSTFR: true,
-        episodes: Array.from({ length: 8 }, (_, i) => ({ episodeNumber: i + 1, title: `\xC9pisode ${i + 1}`, duration: "24min" }))
+        episodes: Array.from({ length: 8 }, (_, i2) => ({ episodeNumber: i2 + 1, title: `\xC9pisode ${i2 + 1}`, duration: "24min" }))
       }
     ]
   },
@@ -52768,7 +52768,7 @@ var ANIME_SAMA_MASTER_CATALOG = [
         episodesCount: 12,
         hasVF: true,
         hasVOSTFR: true,
-        episodes: Array.from({ length: 12 }, (_, i) => ({ episodeNumber: i + 1, title: `\xC9pisode ${i + 1}`, duration: "24min" }))
+        episodes: Array.from({ length: 12 }, (_, i2) => ({ episodeNumber: i2 + 1, title: `\xC9pisode ${i2 + 1}`, duration: "24min" }))
       }
     ]
   },
@@ -52801,7 +52801,7 @@ var ANIME_SAMA_MASTER_CATALOG = [
         episodesCount: 35,
         hasVF: true,
         hasVOSTFR: true,
-        episodes: Array.from({ length: 35 }, (_, i) => ({ episodeNumber: 1086 + i, title: `\xC9pisode ${1086 + i}`, duration: "24min" }))
+        episodes: Array.from({ length: 35 }, (_, i2) => ({ episodeNumber: 1086 + i2, title: `\xC9pisode ${1086 + i2}`, duration: "24min" }))
       },
       {
         seasonNumber: 20,
@@ -52809,7 +52809,7 @@ var ANIME_SAMA_MASTER_CATALOG = [
         episodesCount: 195,
         hasVF: true,
         hasVOSTFR: true,
-        episodes: Array.from({ length: 195 }, (_, i) => ({ episodeNumber: 891 + i, title: `\xC9pisode ${891 + i}`, duration: "24min" }))
+        episodes: Array.from({ length: 195 }, (_, i2) => ({ episodeNumber: 891 + i2, title: `\xC9pisode ${891 + i2}`, duration: "24min" }))
       }
     ]
   },
@@ -52842,7 +52842,7 @@ var ANIME_SAMA_MASTER_CATALOG = [
         episodesCount: 25,
         hasVF: true,
         hasVOSTFR: true,
-        episodes: Array.from({ length: 25 }, (_, i) => ({ episodeNumber: i + 1, title: `\xC9pisode ${i + 1}`, duration: "24min" }))
+        episodes: Array.from({ length: 25 }, (_, i2) => ({ episodeNumber: i2 + 1, title: `\xC9pisode ${i2 + 1}`, duration: "24min" }))
       },
       {
         seasonNumber: 2,
@@ -52850,7 +52850,7 @@ var ANIME_SAMA_MASTER_CATALOG = [
         episodesCount: 12,
         hasVF: true,
         hasVOSTFR: true,
-        episodes: Array.from({ length: 12 }, (_, i) => ({ episodeNumber: i + 1, title: `\xC9pisode ${i + 1}`, duration: "24min" }))
+        episodes: Array.from({ length: 12 }, (_, i2) => ({ episodeNumber: i2 + 1, title: `\xC9pisode ${i2 + 1}`, duration: "24min" }))
       },
       {
         seasonNumber: 3,
@@ -52858,7 +52858,7 @@ var ANIME_SAMA_MASTER_CATALOG = [
         episodesCount: 22,
         hasVF: true,
         hasVOSTFR: true,
-        episodes: Array.from({ length: 22 }, (_, i) => ({ episodeNumber: i + 1, title: `\xC9pisode ${i + 1}`, duration: "24min" }))
+        episodes: Array.from({ length: 22 }, (_, i2) => ({ episodeNumber: i2 + 1, title: `\xC9pisode ${i2 + 1}`, duration: "24min" }))
       },
       {
         seasonNumber: 4,
@@ -52866,7 +52866,7 @@ var ANIME_SAMA_MASTER_CATALOG = [
         episodesCount: 30,
         hasVF: true,
         hasVOSTFR: true,
-        episodes: Array.from({ length: 30 }, (_, i) => ({ episodeNumber: i + 1, title: `\xC9pisode ${i + 1}`, duration: "24min" }))
+        episodes: Array.from({ length: 30 }, (_, i2) => ({ episodeNumber: i2 + 1, title: `\xC9pisode ${i2 + 1}`, duration: "24min" }))
       }
     ]
   },
@@ -52899,7 +52899,7 @@ var ANIME_SAMA_MASTER_CATALOG = [
         episodesCount: 28,
         hasVF: true,
         hasVOSTFR: true,
-        episodes: Array.from({ length: 28 }, (_, i) => ({ episodeNumber: i + 1, title: `\xC9pisode ${i + 1}`, duration: "24min" }))
+        episodes: Array.from({ length: 28 }, (_, i2) => ({ episodeNumber: i2 + 1, title: `\xC9pisode ${i2 + 1}`, duration: "24min" }))
       }
     ]
   },
@@ -52932,7 +52932,7 @@ var ANIME_SAMA_MASTER_CATALOG = [
         episodesCount: 13,
         hasVF: true,
         hasVOSTFR: true,
-        episodes: Array.from({ length: 13 }, (_, i) => ({ episodeNumber: i + 1, title: `\xC9pisode ${i + 1}`, duration: "24min" }))
+        episodes: Array.from({ length: 13 }, (_, i2) => ({ episodeNumber: i2 + 1, title: `\xC9pisode ${i2 + 1}`, duration: "24min" }))
       },
       {
         seasonNumber: 2,
@@ -52940,7 +52940,7 @@ var ANIME_SAMA_MASTER_CATALOG = [
         episodesCount: 13,
         hasVF: true,
         hasVOSTFR: true,
-        episodes: Array.from({ length: 13 }, (_, i) => ({ episodeNumber: i + 1, title: `\xC9pisode ${i + 1}`, duration: "24min" }))
+        episodes: Array.from({ length: 13 }, (_, i2) => ({ episodeNumber: i2 + 1, title: `\xC9pisode ${i2 + 1}`, duration: "24min" }))
       },
       {
         seasonNumber: 3,
@@ -52948,7 +52948,7 @@ var ANIME_SAMA_MASTER_CATALOG = [
         episodesCount: 13,
         hasVF: true,
         hasVOSTFR: true,
-        episodes: Array.from({ length: 13 }, (_, i) => ({ episodeNumber: i + 1, title: `\xC9pisode ${i + 1}`, duration: "24min" }))
+        episodes: Array.from({ length: 13 }, (_, i2) => ({ episodeNumber: i2 + 1, title: `\xC9pisode ${i2 + 1}`, duration: "24min" }))
       }
     ]
   },
@@ -52981,7 +52981,7 @@ var ANIME_SAMA_MASTER_CATALOG = [
         episodesCount: 12,
         hasVF: true,
         hasVOSTFR: true,
-        episodes: Array.from({ length: 12 }, (_, i) => ({ episodeNumber: i + 1, title: `\xC9pisode ${i + 1}`, duration: "24min" }))
+        episodes: Array.from({ length: 12 }, (_, i2) => ({ episodeNumber: i2 + 1, title: `\xC9pisode ${i2 + 1}`, duration: "24min" }))
       }
     ]
   },
@@ -53014,7 +53014,7 @@ var ANIME_SAMA_MASTER_CATALOG = [
         episodesCount: 32,
         hasVF: true,
         hasVOSTFR: true,
-        episodes: Array.from({ length: 32 }, (_, i) => ({ episodeNumber: i + 1, title: `\xC9pisode ${i + 1}`, duration: "24min" }))
+        episodes: Array.from({ length: 32 }, (_, i2) => ({ episodeNumber: i2 + 1, title: `\xC9pisode ${i2 + 1}`, duration: "24min" }))
       },
       {
         seasonNumber: 20,
@@ -53022,7 +53022,7 @@ var ANIME_SAMA_MASTER_CATALOG = [
         episodesCount: 50,
         hasVF: true,
         hasVOSTFR: true,
-        episodes: Array.from({ length: 50 }, (_, i) => ({ episodeNumber: 450 + i, title: `\xC9pisode ${450 + i}`, duration: "24min" }))
+        episodes: Array.from({ length: 50 }, (_, i2) => ({ episodeNumber: 450 + i2, title: `\xC9pisode ${450 + i2}`, duration: "24min" }))
       }
     ]
   },
@@ -53055,7 +53055,7 @@ var ANIME_SAMA_MASTER_CATALOG = [
         episodesCount: 107,
         hasVF: true,
         hasVOSTFR: true,
-        episodes: Array.from({ length: 107 }, (_, i) => ({ episodeNumber: i + 1, title: `\xC9pisode ${i + 1}`, duration: "24min" }))
+        episodes: Array.from({ length: 107 }, (_, i2) => ({ episodeNumber: i2 + 1, title: `\xC9pisode ${i2 + 1}`, duration: "24min" }))
       },
       {
         seasonNumber: 2,
@@ -53063,7 +53063,7 @@ var ANIME_SAMA_MASTER_CATALOG = [
         episodesCount: 92,
         hasVF: true,
         hasVOSTFR: true,
-        episodes: Array.from({ length: 92 }, (_, i) => ({ episodeNumber: 108 + i, title: `\xC9pisode ${108 + i}`, duration: "24min" }))
+        episodes: Array.from({ length: 92 }, (_, i2) => ({ episodeNumber: 108 + i2, title: `\xC9pisode ${108 + i2}`, duration: "24min" }))
       },
       {
         seasonNumber: 3,
@@ -53071,7 +53071,7 @@ var ANIME_SAMA_MASTER_CATALOG = [
         episodesCount: 92,
         hasVF: true,
         hasVOSTFR: true,
-        episodes: Array.from({ length: 92 }, (_, i) => ({ episodeNumber: 200 + i, title: `\xC9pisode ${200 + i}`, duration: "24min" }))
+        episodes: Array.from({ length: 92 }, (_, i2) => ({ episodeNumber: 200 + i2, title: `\xC9pisode ${200 + i2}`, duration: "24min" }))
       }
     ]
   },
@@ -53104,7 +53104,7 @@ var ANIME_SAMA_MASTER_CATALOG = [
         episodesCount: 37,
         hasVF: true,
         hasVOSTFR: true,
-        episodes: Array.from({ length: 37 }, (_, i) => ({ episodeNumber: i + 1, title: `\xC9pisode ${i + 1}`, duration: "24min" }))
+        episodes: Array.from({ length: 37 }, (_, i2) => ({ episodeNumber: i2 + 1, title: `\xC9pisode ${i2 + 1}`, duration: "24min" }))
       }
     ]
   },
@@ -53137,7 +53137,7 @@ var ANIME_SAMA_MASTER_CATALOG = [
         episodesCount: 36,
         hasVF: true,
         hasVOSTFR: true,
-        episodes: Array.from({ length: 36 }, (_, i) => ({ episodeNumber: i + 1, title: `\xC9pisode ${i + 1}`, duration: "24min" }))
+        episodes: Array.from({ length: 36 }, (_, i2) => ({ episodeNumber: i2 + 1, title: `\xC9pisode ${i2 + 1}`, duration: "24min" }))
       },
       {
         seasonNumber: 2,
@@ -53145,7 +53145,7 @@ var ANIME_SAMA_MASTER_CATALOG = [
         episodesCount: 39,
         hasVF: true,
         hasVOSTFR: true,
-        episodes: Array.from({ length: 39 }, (_, i) => ({ episodeNumber: 37 + i, title: `\xC9pisode ${37 + i}`, duration: "24min" }))
+        episodes: Array.from({ length: 39 }, (_, i2) => ({ episodeNumber: 37 + i2, title: `\xC9pisode ${37 + i2}`, duration: "24min" }))
       },
       {
         seasonNumber: 3,
@@ -53153,7 +53153,7 @@ var ANIME_SAMA_MASTER_CATALOG = [
         episodesCount: 61,
         hasVF: true,
         hasVOSTFR: true,
-        episodes: Array.from({ length: 61 }, (_, i) => ({ episodeNumber: 76 + i, title: `\xC9pisode ${76 + i}`, duration: "24min" }))
+        episodes: Array.from({ length: 61 }, (_, i2) => ({ episodeNumber: 76 + i2, title: `\xC9pisode ${76 + i2}`, duration: "24min" }))
       },
       {
         seasonNumber: 4,
@@ -53161,7 +53161,7 @@ var ANIME_SAMA_MASTER_CATALOG = [
         episodesCount: 12,
         hasVF: true,
         hasVOSTFR: true,
-        episodes: Array.from({ length: 12 }, (_, i) => ({ episodeNumber: 137 + i, title: `\xC9pisode ${137 + i}`, duration: "24min" }))
+        episodes: Array.from({ length: 12 }, (_, i2) => ({ episodeNumber: 137 + i2, title: `\xC9pisode ${137 + i2}`, duration: "24min" }))
       }
     ]
   },
@@ -53194,7 +53194,7 @@ var ANIME_SAMA_MASTER_CATALOG = [
         episodesCount: 24,
         hasVF: true,
         hasVOSTFR: true,
-        episodes: Array.from({ length: 24 }, (_, i) => ({ episodeNumber: i + 1, title: `\xC9pisode ${i + 1}`, duration: "24min" }))
+        episodes: Array.from({ length: 24 }, (_, i2) => ({ episodeNumber: i2 + 1, title: `\xC9pisode ${i2 + 1}`, duration: "24min" }))
       },
       {
         seasonNumber: 2,
@@ -53202,7 +53202,7 @@ var ANIME_SAMA_MASTER_CATALOG = [
         episodesCount: 14,
         hasVF: true,
         hasVOSTFR: true,
-        episodes: Array.from({ length: 14 }, (_, i) => ({ episodeNumber: i + 1, title: `\xC9pisode ${i + 1}`, duration: "24min" }))
+        episodes: Array.from({ length: 14 }, (_, i2) => ({ episodeNumber: i2 + 1, title: `\xC9pisode ${i2 + 1}`, duration: "24min" }))
       }
     ]
   },
@@ -53235,7 +53235,7 @@ var ANIME_SAMA_MASTER_CATALOG = [
         episodesCount: 25,
         hasVF: true,
         hasVOSTFR: true,
-        episodes: Array.from({ length: 25 }, (_, i) => ({ episodeNumber: i + 1, title: `\xC9pisode ${i + 1}`, duration: "24min" }))
+        episodes: Array.from({ length: 25 }, (_, i2) => ({ episodeNumber: i2 + 1, title: `\xC9pisode ${i2 + 1}`, duration: "24min" }))
       },
       {
         seasonNumber: 2,
@@ -53243,7 +53243,7 @@ var ANIME_SAMA_MASTER_CATALOG = [
         episodesCount: 12,
         hasVF: true,
         hasVOSTFR: true,
-        episodes: Array.from({ length: 12 }, (_, i) => ({ episodeNumber: i + 1, title: `\xC9pisode ${i + 1}`, duration: "24min" }))
+        episodes: Array.from({ length: 12 }, (_, i2) => ({ episodeNumber: i2 + 1, title: `\xC9pisode ${i2 + 1}`, duration: "24min" }))
       }
     ]
   },
@@ -53276,7 +53276,7 @@ var ANIME_SAMA_MASTER_CATALOG = [
         episodesCount: 13,
         hasVF: true,
         hasVOSTFR: true,
-        episodes: Array.from({ length: 13 }, (_, i) => ({ episodeNumber: i + 1, title: `\xC9pisode ${i + 1}`, duration: "24min" }))
+        episodes: Array.from({ length: 13 }, (_, i2) => ({ episodeNumber: i2 + 1, title: `\xC9pisode ${i2 + 1}`, duration: "24min" }))
       }
     ]
   },
@@ -53309,7 +53309,7 @@ var ANIME_SAMA_MASTER_CATALOG = [
         episodesCount: 12,
         hasVF: true,
         hasVOSTFR: true,
-        episodes: Array.from({ length: 12 }, (_, i) => ({ episodeNumber: i + 1, title: `\xC9pisode ${i + 1}`, duration: "24min" }))
+        episodes: Array.from({ length: 12 }, (_, i2) => ({ episodeNumber: i2 + 1, title: `\xC9pisode ${i2 + 1}`, duration: "24min" }))
       },
       {
         seasonNumber: 2,
@@ -53317,7 +53317,7 @@ var ANIME_SAMA_MASTER_CATALOG = [
         episodesCount: 12,
         hasVF: true,
         hasVOSTFR: true,
-        episodes: Array.from({ length: 12 }, (_, i) => ({ episodeNumber: i + 1, title: `\xC9pisode ${i + 1}`, duration: "24min" }))
+        episodes: Array.from({ length: 12 }, (_, i2) => ({ episodeNumber: i2 + 1, title: `\xC9pisode ${i2 + 1}`, duration: "24min" }))
       },
       {
         seasonNumber: 3,
@@ -53325,7 +53325,7 @@ var ANIME_SAMA_MASTER_CATALOG = [
         episodesCount: 24,
         hasVF: true,
         hasVOSTFR: true,
-        episodes: Array.from({ length: 24 }, (_, i) => ({ episodeNumber: i + 1, title: `\xC9pisode ${i + 1}`, duration: "24min" }))
+        episodes: Array.from({ length: 24 }, (_, i2) => ({ episodeNumber: i2 + 1, title: `\xC9pisode ${i2 + 1}`, duration: "24min" }))
       }
     ]
   },
@@ -53358,7 +53358,7 @@ var ANIME_SAMA_MASTER_CATALOG = [
         episodesCount: 13,
         hasVF: true,
         hasVOSTFR: true,
-        episodes: Array.from({ length: 13 }, (_, i) => ({ episodeNumber: i + 1, title: `\xC9pisode ${i + 1}`, duration: "24min" }))
+        episodes: Array.from({ length: 13 }, (_, i2) => ({ episodeNumber: i2 + 1, title: `\xC9pisode ${i2 + 1}`, duration: "24min" }))
       },
       {
         seasonNumber: 7,
@@ -53366,7 +53366,7 @@ var ANIME_SAMA_MASTER_CATALOG = [
         episodesCount: 21,
         hasVF: true,
         hasVOSTFR: true,
-        episodes: Array.from({ length: 21 }, (_, i) => ({ episodeNumber: i + 1, title: `\xC9pisode ${i + 1}`, duration: "24min" }))
+        episodes: Array.from({ length: 21 }, (_, i2) => ({ episodeNumber: i2 + 1, title: `\xC9pisode ${i2 + 1}`, duration: "24min" }))
       }
     ]
   },
@@ -53399,7 +53399,7 @@ var ANIME_SAMA_MASTER_CATALOG = [
         episodesCount: 24,
         hasVF: true,
         hasVOSTFR: true,
-        episodes: Array.from({ length: 24 }, (_, i) => ({ episodeNumber: i + 1, title: `\xC9pisode ${i + 1}`, duration: "24min" }))
+        episodes: Array.from({ length: 24 }, (_, i2) => ({ episodeNumber: i2 + 1, title: `\xC9pisode ${i2 + 1}`, duration: "24min" }))
       },
       {
         seasonNumber: 2,
@@ -53407,7 +53407,7 @@ var ANIME_SAMA_MASTER_CATALOG = [
         episodesCount: 24,
         hasVF: true,
         hasVOSTFR: true,
-        episodes: Array.from({ length: 24 }, (_, i) => ({ episodeNumber: i + 1, title: `\xC9pisode ${i + 1}`, duration: "24min" }))
+        episodes: Array.from({ length: 24 }, (_, i2) => ({ episodeNumber: i2 + 1, title: `\xC9pisode ${i2 + 1}`, duration: "24min" }))
       }
     ]
   },
@@ -53440,7 +53440,7 @@ var ANIME_SAMA_MASTER_CATALOG = [
         episodesCount: 64,
         hasVF: true,
         hasVOSTFR: true,
-        episodes: Array.from({ length: 64 }, (_, i) => ({ episodeNumber: i + 1, title: `\xC9pisode ${i + 1}`, duration: "24min" }))
+        episodes: Array.from({ length: 64 }, (_, i2) => ({ episodeNumber: i2 + 1, title: `\xC9pisode ${i2 + 1}`, duration: "24min" }))
       }
     ]
   },
@@ -53673,11 +53673,11 @@ async function syncBatchToFirestore(items) {
   if (!firestoreDb || firestoreQuotaExceeded || isQuotaExceededToday() || !Array.isArray(items) || items.length === 0) return;
   try {
     const chunkSize = 20;
-    for (let i = 0; i < items.length; i += chunkSize) {
+    for (let i2 = 0; i2 < items.length; i2 += chunkSize) {
       if (firestoreQuotaExceeded || isQuotaExceededToday()) {
         break;
       }
-      const chunk = items.slice(i, i + chunkSize);
+      const chunk = items.slice(i2, i2 + chunkSize);
       const batch = writeBatch(firestoreDb);
       for (const it of chunk) {
         if (it && it.id) {
@@ -55997,8 +55997,8 @@ app.post("/api/multi-inspect", async (req, res) => {
               seasonNumber: 1,
               title: "Saison 1 (Arise)",
               episodesCount: 12,
-              episodes: Array.from({ length: 12 }, (_, i) => {
-                const ep = i + 1;
+              episodes: Array.from({ length: 12 }, (_, i2) => {
+                const ep = i2 + 1;
                 return {
                   id: `ep-solo-s1-e${ep}`,
                   seasonNumber: 1,
@@ -56020,8 +56020,8 @@ app.post("/api/multi-inspect", async (req, res) => {
               seasonNumber: 2,
               title: "Saison 2 (Arise from the Shadow)",
               episodesCount: 12,
-              episodes: Array.from({ length: 12 }, (_, i) => {
-                const ep = i + 1;
+              episodes: Array.from({ length: 12 }, (_, i2) => {
+                const ep = i2 + 1;
                 return {
                   id: `ep-solo-s2-e${ep}`,
                   seasonNumber: 2,
@@ -56497,7 +56497,9 @@ var DRAMA_SCRAPING_SOURCES = {
   microdrama: { name: "MicroDrama", url: "https://microdrama.dramafren.org/", badge: "MicroDrama", defaultTropes: ["Suspense", "Action", "Thriller"] },
   tvseries: { name: "TVSeries", url: "https://tvseries.dramafren.org/", badge: "TVSeries", defaultTropes: ["Mini-S\xE9rie", "Drame", "Vengeance"] },
   idrama: { name: "iDrama", url: "https://idrama.dramafren.org/", badge: "iDrama", defaultTropes: ["Action", "Espionnage", "Combat"] },
-  flickreels: { name: "FlickReels", url: "https://flickreels.dramafren.org/", badge: "FlickReels", defaultTropes: ["Romance", "Drame", "Shorts"] }
+  flickreels: { name: "FlickReels", url: "https://flickreels.dramafren.org/", badge: "FlickReels", defaultTropes: ["Romance", "Drame", "Shorts"] },
+  dailymotion: { name: "Dailymotion", url: "https://www.dailymotion.com/", badge: "Dailymotion", defaultTropes: ["Drama", "VF", "Complet", "Shorts"] },
+  youtube: { name: "YouTube", url: "https://www.youtube.com/", badge: "YouTube", defaultTropes: ["Drama", "VF", "Complet", "Shorts"] }
 };
 app.get("/api/dramas/platforms", (req, res) => {
   return res.json({
@@ -60375,10 +60377,10 @@ async function fetchFlexTvEpisodes(dramaId) {
       }
     }
     const episodesWithStreams = [];
-    for (let i = 0; i < episodes.length; i++) {
-      const ep = episodes[i];
+    for (let i2 = 0; i2 < episodes.length; i2++) {
+      const ep = episodes[i2];
       let streamUrl = null;
-      if (i < 3) {
+      if (i2 < 3) {
         streamUrl = await extractFlexTvStreamUrl(ep.dramaId, ep.epId, ep.epNo);
       }
       const watchUrl = `https://flextv.dramafren.org/index.php?page=watch&id=${ep.dramaId}&ep_id=${ep.epId}&no=${ep.epNo}`;
@@ -60460,14 +60462,14 @@ async function fetchDramafrenCdnEpisodes(platform, dramaId, epCount, posterFallb
   for (let start = 0; start < total; start += batchSize) {
     const end = Math.min(start + batchSize, total);
     const promises = [];
-    for (let i = start; i < end; i++) {
-      const epNum = i + 1;
+    for (let i2 = start; i2 < end; i2++) {
+      const epNum = i2 + 1;
       promises.push(
         (async () => {
           const watchUrl = `https://${cleanPlatform}.dramafren.org/index.php?page=watch&id=${dramaId}&ep=${epNum}&lang=${lang}`;
           const streamInfo = await extractDramafrenCdnStreamUrl(cleanPlatform, dramaId, epNum, lang);
           const finalUrl = streamInfo?.url || watchUrl;
-          results[i] = {
+          results[i2] = {
             id: `ep-${cleanPlatform}-${dramaId}-${epNum}`,
             episodeNumber: epNum,
             title: `\xC9pisode ${epNum}`,
@@ -60563,14 +60565,14 @@ async function fetchDramaPopsEpisodes(dramaId, epCountFallback = 50, posterFallb
   for (let start = 0; start < total; start += batchSize) {
     const end = Math.min(start + batchSize, total);
     const promises = [];
-    for (let i = start; i < end; i++) {
-      const epNum = i + 1;
+    for (let i2 = start; i2 < end; i2++) {
+      const epNum = i2 + 1;
       promises.push(
         (async () => {
           const watchUrl = `https://dramapops.dramafren.org/index.php?page=watch&id=${dramaId}&ep=${epNum}&lang=${lang}`;
           const streamInfo = await extractDramaPopsStreamUrl(dramaId, epNum, lang);
           const finalUrl = streamInfo?.url || watchUrl;
-          episodes[i] = {
+          episodes[i2] = {
             id: `ep-dramapops-${dramaId}-${epNum}`,
             episodeNumber: epNum,
             title: `\xC9pisode ${epNum}`,
@@ -60624,6 +60626,300 @@ function getFullPlatformCatalog() {
   }
   return list;
 }
+function classifyVideoAudioTier(title, langHint) {
+  const t = (title || "").toLowerCase();
+  if (/\b(?:vf|doubl[ée]|français|francais|en français|french dub)\b/i.test(t) || langHint === "fr") {
+    if (/\bvostfr\b/i.test(t)) {
+      return { audioTier: "subtitled_vostfr", language: "VOSTFR (Sous-titr\xE9 FR)", badge: "VOSTFR" };
+    }
+    return { audioTier: "doubled_vf", language: "DOUBL\xC9 VF (Fran\xE7ais)", badge: "DOUBL\xC9 VF" };
+  }
+  if (/\b(?:vostfr|sous[- ]?titr[ée]|fr sub)\b/i.test(t) || /[àâäéèêëîïôùûüœæç]/i.test(title)) {
+    return { audioTier: "subtitled_vostfr", language: "VOSTFR (Sous-titr\xE9 FR)", badge: "VOSTFR" };
+  }
+  return { audioTier: "vo", language: "VO (Version Originale)", badge: "VO" };
+}
+async function scrapeDailymotionDramas(query, page = 1, languageFilter = "all") {
+  const queries = query ? [query] : languageFilter === "subtitled_vostfr" ? ["drama vostfr complet", "mini serie drama vostfr"] : ["drama complet en francais", "short drama vf", "mini serie drama francais"];
+  const results = await Promise.allSettled(
+    queries.map(async (q) => {
+      const apiUrl = `https://api.dailymotion.com/videos?search=${encodeURIComponent(q)}&fields=id,title,thumbnail_720_url,thumbnail_480_url,duration,language,description,owner.screenname&limit=20&page=${Math.max(1, page)}&longer_than=2`;
+      const resp = await axios.get(apiUrl, { timeout: 1e4, headers: { "Accept": "application/json" } });
+      return resp.data?.list || [];
+    })
+  );
+  const seen = /* @__PURE__ */ new Set();
+  const items = [];
+  for (const r of results) {
+    if (r.status !== "fulfilled") continue;
+    for (const v of r.value) {
+      if (!v?.id || seen.has(v.id)) continue;
+      seen.add(v.id);
+      const rawTitle = decodeHtmlEntities(String(v.title || "").trim());
+      if (!rawTitle) continue;
+      const tier = classifyVideoAudioTier(rawTitle, v.language);
+      const mins = Math.max(1, Math.round((Number(v.duration) || 600) / 60));
+      items.push({
+        id: `dm-${v.id}`,
+        originalId: v.id,
+        title: `${rawTitle} (Dailymotion)`,
+        originalTitle: rawTitle,
+        poster: v.thumbnail_720_url || v.thumbnail_480_url || "https://images.unsplash.com/photo-1546776310-eef45dd6d63c?w=800",
+        episodesCount: 1,
+        duration: `${mins} min`,
+        quality: "1080p FHD",
+        rating: 9.4,
+        year: 2026,
+        genres: ["Drama", "Dailymotion", tier.badge],
+        language: tier.language,
+        audioTier: tier.audioTier,
+        badge: tier.badge,
+        source: "dailymotion",
+        sourceName: "Dailymotion",
+        synopsis: decodeHtmlEntities(String(v.description || "").replace(/<[^>]+>/g, " ").trim()).slice(0, 320) || `${rawTitle} \u2014 Drama complet disponible sur Dailymotion.`,
+        seriesUrl: `https://www.dailymotion.com/video/${v.id}`,
+        watchBaseUrl: `https://www.dailymotion.com/video/${v.id}`
+      });
+    }
+  }
+  return items;
+}
+function collectYouTubeRenderers(node, outVideos, outPlaylists) {
+  if (!node || typeof node !== "object") return;
+  if (Array.isArray(node)) {
+    for (const item of node) collectYouTubeRenderers(item, outVideos, outPlaylists);
+    return;
+  }
+  if (node.videoRenderer?.videoId) {
+    outVideos.push(node.videoRenderer);
+    return;
+  }
+  if (node.playlistRenderer?.playlistId) {
+    outPlaylists.push(node.playlistRenderer);
+    return;
+  }
+  for (const val of Object.values(node)) {
+    if (val && typeof val === "object") collectYouTubeRenderers(val, outVideos, outPlaylists);
+  }
+}
+async function scrapeYouTubeDramas(query, languageFilter = "all") {
+  const searchTerms = query ? [query] : languageFilter === "subtitled_vostfr" ? ["drama asiatique vostfr complet", "short drama vostfr"] : ["drama chinois complet en francais", "short drama complet vf"];
+  const results = await Promise.allSettled(
+    searchTerms.map(async (q) => {
+      const url = `https://www.youtube.com/results?search_query=${encodeURIComponent(q)}`;
+      const resp = await axios.get(url, {
+        timeout: 12e3,
+        headers: {
+          "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36",
+          "Accept-Language": "fr-FR,fr;q=0.9,en;q=0.8"
+        }
+      });
+      const html = String(resp.data || "");
+      const m = html.match(/var ytInitialData\s*=\s*(\{[\s\S]*?\});\s*<\/script>/);
+      if (!m) return { videos: [], playlists: [] };
+      const parsed = JSON.parse(m[1]);
+      const videos = [];
+      const playlists = [];
+      collectYouTubeRenderers(parsed, videos, playlists);
+      return { videos, playlists };
+    })
+  );
+  const seen = /* @__PURE__ */ new Set();
+  const items = [];
+  for (const r of results) {
+    if (r.status !== "fulfilled") continue;
+    for (const v of r.value.videos) {
+      const vid = v.videoId;
+      if (!vid || seen.has(vid)) continue;
+      const lengthStr = v.lengthText?.simpleText || "";
+      if (!lengthStr) continue;
+      seen.add(vid);
+      const rawTitle = (v.title?.runs?.map((x) => x.text).join("") || v.title?.simpleText || "").trim();
+      if (!rawTitle) continue;
+      const tier = classifyVideoAudioTier(rawTitle);
+      const snippet = v.detailedMetadataSnippets?.[0]?.snippetText?.runs?.map((x) => x.text).join("") || "";
+      items.push({
+        id: `yt-${vid}`,
+        originalId: vid,
+        title: `${rawTitle} (YouTube)`,
+        originalTitle: rawTitle,
+        poster: `https://i.ytimg.com/vi/${vid}/hqdefault.jpg`,
+        episodesCount: 1,
+        duration: lengthStr,
+        quality: "1080p FHD",
+        rating: 9.5,
+        year: 2026,
+        genres: ["Drama", "YouTube", tier.badge],
+        language: tier.language,
+        audioTier: tier.audioTier,
+        badge: tier.badge,
+        source: "youtube",
+        sourceName: "YouTube",
+        synopsis: snippet || `${rawTitle} \u2014 Disponible sur YouTube (${lengthStr}).`,
+        seriesUrl: `https://www.youtube.com/watch?v=${vid}`,
+        watchBaseUrl: `https://www.youtube.com/watch?v=${vid}`
+      });
+    }
+  }
+  return items;
+}
+async function scrapeDailymotionByUrl(input) {
+  const plMatch = input.match(/dailymotion\.com\/playlist\/([a-zA-Z0-9]+)/i);
+  if (plMatch) {
+    const plId = plMatch[1];
+    const [plMeta, plVids] = await Promise.all([
+      axios.get(`https://api.dailymotion.com/playlist/${plId}?fields=id,name,description,thumbnail_720_url`, { timeout: 1e4 }).catch(() => ({ data: {} })),
+      axios.get(`https://api.dailymotion.com/playlist/${plId}/videos?fields=id,title,thumbnail_720_url,duration,description,language&limit=100`, { timeout: 1e4 })
+    ]);
+    const list = plVids.data?.list || [];
+    if (list.length === 0) return null;
+    const rawTitle2 = decodeHtmlEntities(plMeta.data?.name || list[0].title || `Playlist Dailymotion ${plId}`);
+    const tier2 = classifyVideoAudioTier(rawTitle2, list[0]?.language);
+    const episodesList = list.map((v2, idx) => ({
+      episodeNumber: idx + 1,
+      title: decodeHtmlEntities(v2.title || `\xC9pisode ${idx + 1}`),
+      duration: `${Math.max(1, Math.round((Number(v2.duration) || 300) / 60))} min`,
+      thumbnail: v2.thumbnail_720_url || plMeta.data?.thumbnail_720_url || "",
+      watchUrl: `https://www.dailymotion.com/video/${v2.id}`
+    }));
+    return {
+      id: `dm-pl-${plId}`,
+      originalId: plId,
+      title: `${rawTitle2} (Dailymotion)`,
+      originalTitle: rawTitle2,
+      poster: plMeta.data?.thumbnail_720_url || list[0]?.thumbnail_720_url || "https://images.unsplash.com/photo-1546776310-eef45dd6d63c?w=800",
+      episodesCount: episodesList.length,
+      episodesList,
+      quality: "1080p FHD",
+      rating: 9.5,
+      year: 2026,
+      genres: ["Drama", "Dailymotion", tier2.badge],
+      language: tier2.language,
+      audioTier: tier2.audioTier,
+      badge: tier2.badge,
+      source: "dailymotion",
+      sourceName: "Dailymotion",
+      synopsis: decodeHtmlEntities(String(plMeta.data?.description || "").replace(/<[^>]+>/g, " ").trim()) || `${rawTitle2} \u2014 ${episodesList.length} \xE9pisodes sur Dailymotion.`,
+      seriesUrl: `https://www.dailymotion.com/playlist/${plId}`,
+      watchBaseUrl: episodesList[0].watchUrl
+    };
+  }
+  const vidMatch = input.match(/(?:dailymotion\.com\/(?:video|embed\/video)\/|dai\.ly\/)([a-zA-Z0-9]+)/i);
+  const dmId = vidMatch?.[1] || (/^x[a-zA-Z0-9]{5,10}$/i.test(input.trim()) ? input.trim() : null);
+  if (!dmId) return null;
+  const resp = await axios.get(`https://api.dailymotion.com/video/${dmId}?fields=id,title,thumbnail_720_url,thumbnail_480_url,duration,language,description`, { timeout: 1e4 });
+  const v = resp.data;
+  if (!v?.id) return null;
+  const rawTitle = decodeHtmlEntities(String(v.title || "").trim());
+  const tier = classifyVideoAudioTier(rawTitle, v.language);
+  return {
+    id: `dm-${v.id}`,
+    originalId: v.id,
+    title: `${rawTitle} (Dailymotion)`,
+    originalTitle: rawTitle,
+    poster: v.thumbnail_720_url || v.thumbnail_480_url || "https://images.unsplash.com/photo-1546776310-eef45dd6d63c?w=800",
+    episodesCount: 1,
+    quality: "1080p FHD",
+    rating: 9.5,
+    year: 2026,
+    genres: ["Drama", "Dailymotion", tier.badge],
+    language: tier.language,
+    audioTier: tier.audioTier,
+    badge: tier.badge,
+    source: "dailymotion",
+    sourceName: "Dailymotion",
+    synopsis: decodeHtmlEntities(String(v.description || "").replace(/<[^>]+>/g, " ").trim()).slice(0, 320) || `${rawTitle} \u2014 Vid\xE9o Dailymotion.`,
+    seriesUrl: `https://www.dailymotion.com/video/${v.id}`,
+    watchBaseUrl: `https://www.dailymotion.com/video/${v.id}`
+  };
+}
+async function scrapeYouTubeByUrl(input) {
+  const plMatch = input.match(/[?&]list=([a-zA-Z0-9_-]+)/i);
+  if (plMatch && input.includes("playlist")) {
+    const listId = plMatch[1];
+    const resp = await axios.get(`https://www.youtube.com/playlist?list=${listId}`, {
+      timeout: 12e3,
+      headers: { "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36", "Accept-Language": "fr-FR,fr;q=0.9" }
+    });
+    const html = String(resp.data || "");
+    const m = html.match(/var ytInitialData\s*=\s*(\{[\s\S]*?\});\s*<\/script>/);
+    if (m) {
+      const parsed = JSON.parse(m[1]);
+      const plVideos = [];
+      const walkPl = (n) => {
+        if (!n || typeof n !== "object") return;
+        if (Array.isArray(n)) {
+          n.forEach(walkPl);
+          return;
+        }
+        if (n.playlistVideoRenderer?.videoId) {
+          plVideos.push(n.playlistVideoRenderer);
+          return;
+        }
+        Object.values(n).forEach(walkPl);
+      };
+      walkPl(parsed);
+      if (plVideos.length > 0) {
+        const plTitle = parsed?.metadata?.playlistMetadataRenderer?.title || `Playlist YouTube ${listId}`;
+        const tier2 = classifyVideoAudioTier(plTitle);
+        const episodesList = plVideos.map((pv, idx) => ({
+          episodeNumber: idx + 1,
+          title: pv.title?.runs?.map((x) => x.text).join("") || `\xC9pisode ${idx + 1}`,
+          duration: pv.lengthText?.simpleText || "2:00",
+          thumbnail: `https://i.ytimg.com/vi/${pv.videoId}/hqdefault.jpg`,
+          watchUrl: `https://www.youtube.com/watch?v=${pv.videoId}`
+        }));
+        return {
+          id: `yt-pl-${listId}`,
+          originalId: listId,
+          title: `${plTitle} (YouTube)`,
+          originalTitle: plTitle,
+          poster: episodesList[0].thumbnail,
+          episodesCount: episodesList.length,
+          episodesList,
+          quality: "1080p FHD",
+          rating: 9.5,
+          year: 2026,
+          genres: ["Drama", "YouTube", tier2.badge],
+          language: tier2.language,
+          audioTier: tier2.audioTier,
+          badge: tier2.badge,
+          source: "youtube",
+          sourceName: "YouTube",
+          synopsis: `${plTitle} \u2014 Playlist YouTube (${episodesList.length} vid\xE9os).`,
+          seriesUrl: `https://www.youtube.com/playlist?list=${listId}`,
+          watchBaseUrl: episodesList[0].watchUrl
+        };
+      }
+    }
+  }
+  const vidMatch = input.match(/(?:youtube\.com\/(?:watch\?.*?v=|shorts\/|embed\/)|youtu\.be\/)([a-zA-Z0-9_-]{11})/i);
+  const ytId = vidMatch?.[1];
+  if (!ytId) return null;
+  const oembedResp = await axios.get(`https://www.youtube.com/oembed?url=https://www.youtube.com/watch?v=${ytId}&format=json`, { timeout: 1e4 });
+  const rawTitle = decodeHtmlEntities(String(oembedResp.data?.title || `YouTube ${ytId}`).trim());
+  const tier = classifyVideoAudioTier(rawTitle);
+  return {
+    id: `yt-${ytId}`,
+    originalId: ytId,
+    title: `${rawTitle} (YouTube)`,
+    originalTitle: rawTitle,
+    poster: `https://i.ytimg.com/vi/${ytId}/hqdefault.jpg`,
+    episodesCount: 1,
+    quality: "1080p FHD",
+    rating: 9.5,
+    year: 2026,
+    genres: ["Drama", "YouTube", tier.badge],
+    language: tier.language,
+    audioTier: tier.audioTier,
+    badge: tier.badge,
+    source: "youtube",
+    sourceName: "YouTube",
+    synopsis: `${rawTitle} \u2014 Cha\xEEne : ${oembedResp.data?.author_name || "YouTube"}.`,
+    seriesUrl: `https://www.youtube.com/watch?v=${ytId}`,
+    watchBaseUrl: `https://www.youtube.com/watch?v=${ytId}`
+  };
+}
 app.post("/api/dramas/scrape-catalog", async (req, res) => {
   try {
     const {
@@ -60640,15 +60936,21 @@ app.post("/api/dramas/scrape-catalog", async (req, res) => {
     const rawQuery = (query || "").trim();
     const urlIdMatch = rawQuery.match(/[?&]id=([a-zA-Z0-9_-]+)/i) || rawQuery.match(/(?:detail|watch|movie|drama)[/-]([a-zA-Z0-9_-]+)/i);
     const isPureAlphanumericId = /^[a-zA-Z0-9_-]{3,32}$/.test(rawQuery) && !rawQuery.includes(" ");
-    const isUrl = rawQuery.startsWith("http") || rawQuery.includes("://") || rawQuery.includes(".org") || rawQuery.includes(".com");
+    const isUrl = rawQuery.startsWith("http") || rawQuery.includes("://") || rawQuery.includes(".org") || rawQuery.includes(".com") || rawQuery.includes("youtu.be") || rawQuery.includes("dai.ly");
     const extractedId = urlIdMatch ? urlIdMatch[1] : isPureAlphanumericId ? rawQuery : null;
     let effectiveSource = source;
     if (isUrl) {
       const lowerQ = rawQuery.toLowerCase();
-      for (const [key, sourceMeta] of Object.entries(DRAMA_SCRAPING_SOURCES)) {
-        if (lowerQ.includes(key) || lowerQ.includes(sourceMeta.name.toLowerCase())) {
-          effectiveSource = key;
-          break;
+      if (lowerQ.includes("youtu.be") || lowerQ.includes("youtube.com")) {
+        effectiveSource = "youtube";
+      } else if (lowerQ.includes("dai.ly") || lowerQ.includes("dailymotion.com")) {
+        effectiveSource = "dailymotion";
+      } else {
+        for (const [key, sourceMeta] of Object.entries(DRAMA_SCRAPING_SOURCES)) {
+          if (lowerQ.includes(key) || lowerQ.includes(sourceMeta.name.toLowerCase())) {
+            effectiveSource = key;
+            break;
+          }
         }
       }
     }
@@ -60716,6 +61018,31 @@ app.post("/api/dramas/scrape-catalog", async (req, res) => {
       } catch (err) {
       }
     }
+    if (isUrl && effectiveSource === "dailymotion") {
+      try {
+        const dmItem = await scrapeDailymotionByUrl(rawQuery);
+        if (dmItem) scrapedDramas.push(dmItem);
+      } catch (err) {
+      }
+    } else if (isUrl && effectiveSource === "youtube") {
+      try {
+        const ytItem = await scrapeYouTubeByUrl(rawQuery);
+        if (ytItem) scrapedDramas.push(ytItem);
+      } catch (err) {
+      }
+    } else if (!extractedId || effectiveSource === "dailymotion" || effectiveSource === "youtube") {
+      const liveTasks = [];
+      if (effectiveSource === "all" || effectiveSource === "dailymotion") {
+        liveTasks.push(scrapeDailymotionDramas(isUrl ? "" : rawQuery, page, language).catch(() => []));
+      }
+      if (effectiveSource === "all" || effectiveSource === "youtube") {
+        liveTasks.push(scrapeYouTubeDramas(isUrl ? "" : rawQuery, language).catch(() => []));
+      }
+      if (liveTasks.length > 0) {
+        const liveLists = await Promise.all(liveTasks);
+        for (const l of liveLists) scrapedDramas.push(...l);
+      }
+    }
     const extraSources = fullCatalog.filter((d) => {
       if (effectiveSource !== "all" && d.source !== effectiveSource) return false;
       return true;
@@ -60727,6 +61054,7 @@ app.post("/api/dramas/scrape-catalog", async (req, res) => {
     if (rawQuery) {
       const q = rawQuery.toLowerCase();
       scrapedDramas = scrapedDramas.filter((d) => {
+        if (d.source === "dailymotion" || d.source === "youtube") return true;
         const origId = String(d.originalId || d.flextvDramaId || d.id || "").toLowerCase();
         if (extractedId) {
           const ex = extractedId.toLowerCase();
@@ -60924,10 +61252,37 @@ app.post("/api/dramas/bulk-import", async (req, res) => {
         } catch {
         }
       }
+      if (Array.isArray(dramaData.episodesList) && dramaData.episodesList.length > 0) {
+        episodes = dramaData.episodesList.map((ep, idx) => {
+          const epNum = ep.episodeNumber || idx + 1;
+          const epUrl = ep.watchUrl || ep.embedUrl || dramaData.watchBaseUrl || dramaData.seriesUrl || "";
+          return {
+            id: `ep-${dramaId}-${epNum}`,
+            episodeNumber: epNum,
+            title: ep.title || `\xC9pisode ${epNum}`,
+            duration: ep.duration || "2:00",
+            thumbnail: ep.thumbnail || resolvedPoster || "https://images.unsplash.com/photo-1546776310-eef45dd6d63c?w=800",
+            synopsis: ep.title || `\xC9pisode ${epNum} de ${dramaData.title}.`,
+            isFree: true,
+            directVideoUrl: epUrl,
+            embedUrl: epUrl,
+            servers: epUrl ? [{
+              id: `srv-ep-${dramaId}-${epNum}`,
+              name: `${dramaData.sourceName || DRAMA_SCRAPING_SOURCES[platformKey]?.name || "Drama"} HD`,
+              host: platformKey || "dramafren",
+              quality: "1080p FHD",
+              language: dramaData.language || "VF",
+              embedUrl: epUrl,
+              status: "online",
+              pingMs: 15
+            }] : []
+          };
+        });
+      }
       if (episodes.length === 0) {
         const epCount2 = dramaData.episodesCount || 20;
-        episodes = Array.from({ length: epCount2 }, (_, i) => {
-          const epNum = i + 1;
+        episodes = Array.from({ length: epCount2 }, (_, i2) => {
+          const epNum = i2 + 1;
           const epUrl = platformKey === "dramapops" ? `https://dramapops.dramafren.org/index.php?page=watch&id=${rawItemId}&ep=${epNum}&lang=fr` : DRAMAFRE_CDN_PLATFORMS.has(platformKey) ? `https://${platformKey}.dramafren.org/index.php?page=watch&id=${rawItemId}&ep=${epNum}&lang=fr-FR` : platformKey === "flextv" ? `https://flextv.dramafren.org/index.php?page=watch&id=${rawItemId}&no=${epNum}` : dramaData.watchBaseUrl || dramaData.seriesUrl || null;
           return {
             id: `ep-${dramaId}-${epNum}`,
@@ -61083,9 +61438,37 @@ app.post("/api/dramas/import", async (req, res) => {
       } catch {
       }
     }
+    if (episodes.length === 0 && Array.isArray(dramaData.episodesList) && dramaData.episodesList.length > 0) {
+      episodes = dramaData.episodesList.map((ep, idx) => {
+        const epNum = ep.episodeNumber || idx + 1;
+        const watchUrl = ep.watchUrl || ep.embedUrl || dramaData.directVideoUrl || dramaData.watchBaseUrl || dramaData.seriesUrl || "";
+        return {
+          id: `ep-${dramaId}-${epNum}`,
+          episodeNumber: epNum,
+          title: ep.title || `\xC9pisode ${epNum}`,
+          duration: ep.duration || "2:00",
+          thumbnail: ep.thumbnail || dramaData.poster || "https://images.unsplash.com/photo-1546776310-eef45dd6d63c?w=800",
+          synopsis: ep.title || `\xC9pisode ${epNum} de ${dramaData.title}.`,
+          isFree: i < 5,
+          directVideoUrl: watchUrl,
+          embedUrl: watchUrl,
+          servers: watchUrl ? [{
+            id: `srv-${dramaId}-ep${epNum}`,
+            name: `${dramaData.sourceName || DRAMA_SCRAPING_SOURCES[platformKey]?.name || "Drama"} HD`,
+            host: platformKey || "dramafren",
+            quality: "1080p FHD",
+            language: dramaData.language || "VF",
+            embedUrl: watchUrl,
+            status: "online",
+            pingMs: 15
+          }] : []
+        };
+      });
+      epCount = episodes.length;
+    }
     if (episodes.length === 0) {
-      episodes = Array.from({ length: epCount }, (_, i) => {
-        const epNum = i + 1;
+      episodes = Array.from({ length: epCount }, (_, i2) => {
+        const epNum = i2 + 1;
         const watchUrl = platformKey === "dramapops" ? `https://dramapops.dramafren.org/index.php?page=watch&id=${rawItemId}&ep=${epNum}&lang=fr` : DRAMAFRE_CDN_PLATFORMS.has(platformKey) ? `https://${platformKey}.dramafren.org/index.php?page=watch&id=${rawItemId}&ep=${epNum}&lang=fr-FR` : platformKey === "flextv" ? `https://flextv.dramafren.org/index.php?page=watch&id=${rawItemId}&no=${epNum}` : dramaData.directVideoUrl || dramaData.watchBaseUrl || dramaData.seriesUrl || "";
         return {
           id: `ep-${dramaId}-${epNum}`,
@@ -61094,7 +61477,7 @@ app.post("/api/dramas/import", async (req, res) => {
           duration: "1:35",
           thumbnail: dramaData.poster || "https://images.unsplash.com/photo-1546776310-eef45dd6d63c?w=800",
           synopsis: `Rebondissements dans l'\xE9pisode ${epNum} de ${dramaData.title}.`,
-          isFree: i < 5,
+          isFree: i2 < 5,
           directVideoUrl: watchUrl,
           embedUrl: watchUrl,
           servers: watchUrl ? [
@@ -61182,9 +61565,21 @@ app.post("/api/dramas/scrape-url", async (req, res) => {
       return res.status(400).json({ success: false, error: "Identifiant ID ou URL requis (ex: 16520 ou https://...)" });
     }
     const input = url.trim();
+    const lowerInput = input.toLowerCase();
+    if (lowerInput.includes("dailymotion.com") || lowerInput.includes("dai.ly") || source === "dailymotion") {
+      const dmDrama = await scrapeDailymotionByUrl(input).catch(() => null);
+      if (dmDrama) {
+        return res.json({ success: true, drama: dmDrama, blockedByCloudflare: false });
+      }
+    }
+    if (lowerInput.includes("youtube.com") || lowerInput.includes("youtu.be") || source === "youtube") {
+      const ytDrama = await scrapeYouTubeByUrl(input).catch(() => null);
+      if (ytDrama) {
+        return res.json({ success: true, drama: ytDrama, blockedByCloudflare: false });
+      }
+    }
     let detectedPlatform = source || "dramawave";
     let detectedName = DRAMA_SCRAPING_SOURCES[detectedPlatform]?.name || "DramaWave";
-    const lowerInput = input.toLowerCase();
     for (const [key, sourceMeta] of Object.entries(DRAMA_SCRAPING_SOURCES)) {
       if (lowerInput.includes(key) || lowerInput.includes(sourceMeta.name.toLowerCase())) {
         detectedPlatform = key;
@@ -61938,7 +62333,7 @@ app.post("/api/analytics/live-users/unblock", (req, res) => {
   const { deviceId, ip } = req.body || {};
   const blocked = readBlockedClients();
   blocked.deviceIds = blocked.deviceIds.filter((d) => d !== deviceId);
-  blocked.ips = blocked.ips.filter((i) => i !== ip);
+  blocked.ips = blocked.ips.filter((i2) => i2 !== ip);
   writeBlockedClients(blocked);
   res.json({ success: true, blocked });
 });
@@ -62592,9 +62987,9 @@ function decodeVidzy(s, hostname = "vidzy.cc") {
   const b = Buffer.from(s, "base64").toString("binary");
   const a = b.split("").reverse().join("");
   let r = "";
-  for (let i = 0; i < a.length; i++) {
-    const kk = 61 + i * 89 + H & 255;
-    r += String.fromCharCode(a.charCodeAt(i) ^ kk);
+  for (let i2 = 0; i2 < a.length; i2++) {
+    const kk = 61 + i2 * 89 + H & 255;
+    r += String.fromCharCode(a.charCodeAt(i2) ^ kk);
   }
   return r;
 }
@@ -62641,6 +63036,38 @@ async function resolveStreamFromEmbed(embedUrl) {
     const res = { streamUrl: embedUrl, type: "mp4", host: "direct" };
     streamResolutionCache.set(embedUrl, { ...res, proxyUrl: `/api/proxy-stream?url=${encodeURIComponent(embedUrl)}`, expiresAt: now + 36e5 * 24 });
     return res;
+  }
+  if (host.includes("dailymotion.com") || host.includes("dai.ly") || embedUrl.includes("dailymotion.com") || embedUrl.includes("dai.ly")) {
+    try {
+      const dmMatch = embedUrl.match(/(?:dailymotion\.com\/(?:video|embed\/video)\/|dai\.ly\/)([a-zA-Z0-9]+)/i);
+      const dmId = dmMatch?.[1];
+      if (dmId) {
+        const metaResp = await axios.get(`https://www.dailymotion.com/player/metadata/video/${dmId}?embedder=https%3A%2F%2Fwww.dailymotion.com%2F`, {
+          timeout: 1e4,
+          headers: {
+            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36",
+            "Referer": "https://www.dailymotion.com/"
+          }
+        });
+        const m3u8Url = metaResp.data?.qualities?.auto?.[0]?.url;
+        if (m3u8Url && typeof m3u8Url === "string") {
+          const dmRes = { streamUrl: m3u8Url, proxyUrl: m3u8Url, type: "hls", host: "dailymotion" };
+          streamResolutionCache.set(embedUrl, { ...dmRes, expiresAt: now + 36e5 * 2 });
+          return dmRes;
+        }
+      }
+    } catch {
+    }
+  }
+  if (host.includes("youtube.com") || host.includes("youtu.be") || embedUrl.includes("youtube.com") || embedUrl.includes("youtu.be")) {
+    const ytMatch = embedUrl.match(/(?:youtube\.com\/(?:watch\?.*?v=|shorts\/|embed\/)|youtu\.be\/)([a-zA-Z0-9_-]{11})/i);
+    const ytId = ytMatch?.[1];
+    if (ytId) {
+      const ytEmbed = `https://www.youtube-nocookie.com/embed/${ytId}?autoplay=1&playsinline=1&rel=0`;
+      const ytRes = { streamUrl: ytEmbed, proxyUrl: ytEmbed, type: "hls", host: "youtube", isEmbedOnly: true, embedUrl: ytEmbed };
+      streamResolutionCache.set(embedUrl, { ...ytRes, expiresAt: now + 36e5 * 24 });
+      return ytRes;
+    }
   }
   if (host.includes("dramapops.dramafren.org") || embedUrl.includes("dramapops.dramafren.org")) {
     try {
@@ -62951,7 +63378,7 @@ app.get(["/api/stream-url", "/api/resolve-stream"], async (req, res) => {
       proxyUrl: result.proxyUrl || `/api/proxy-stream?url=${encodeURIComponent(result.streamUrl)}`,
       type: result.type,
       host: result.host,
-      isEmbedOnly: false
+      isEmbedOnly: Boolean(result.isEmbedOnly)
     });
   } catch (err) {
     const fallback = getResilientFallbackStream(embedUrl);
@@ -64093,8 +64520,8 @@ app.post("/api/grab-batch", async (req, res) => {
   const importedItems = [];
   const skippedDuplicates = [];
   logs.push(`[Batch Init] Lancement de l'importation pour ${items.length} \xE9l\xE9ment(s). D\xE9tection anti-redondance activ\xE9e.`);
-  for (let i = 0; i < items.length; i++) {
-    const it = items[i];
+  for (let i2 = 0; i2 < items.length; i2++) {
+    const it = items[i2];
     const urlOrId = it.url || it.newsId;
     const currentCatalog = readCatalogDb();
     const preExisting = findExistingMedia(it, [...currentCatalog, ...importedItems]);
@@ -64105,7 +64532,7 @@ app.post("/api/grab-batch", async (req, res) => {
       skippedDuplicates.push(it.title || preExisting.title);
       continue;
     }
-    logs.push(`[${i + 1}/${items.length}] Traitement de "${it.title || urlOrId}"...`);
+    logs.push(`[${i2 + 1}/${items.length}] Traitement de "${it.title || urlOrId}"...`);
     if (it.id && Array.isArray(it.seasons) && it.seasons.length > 0) {
       importedItems.push(it);
       logs.push(`-> Succ\xE8s : S\xE9rie compl\xE8te "${it.title}" configur\xE9e (${it.seasons.length} saisons).`);
@@ -64350,8 +64777,8 @@ async function scrapeAnimeSamaLiveItem(urlOrSlug, publishImmediately = true) {
       }
       const sData = seasonMap.get(seasonNumber);
       const maxEpisodes = Math.max(...playerArrays.map((p) => p.urls.length));
-      for (let i = 0; i < maxEpisodes; i++) {
-        const epNum = i + 1;
+      for (let i2 = 0; i2 < maxEpisodes; i2++) {
+        const epNum = i2 + 1;
         if (!sData.episodesMap.has(epNum)) {
           sData.episodesMap.set(epNum, {
             episodeNumber: epNum,
@@ -64362,7 +64789,7 @@ async function scrapeAnimeSamaLiveItem(urlOrSlug, publishImmediately = true) {
         const epData = sData.episodesMap.get(epNum);
         for (let pIdx = 0; pIdx < playerArrays.length; pIdx++) {
           const pArr = playerArrays[pIdx];
-          const embedUrl = pArr.urls[i];
+          const embedUrl = pArr.urls[i2];
           if (!embedUrl || !embedUrl.startsWith("http")) continue;
           let host = "serveur";
           let hostLabel = `Lecteur ${pIdx + 1}`;
@@ -64450,8 +64877,8 @@ async function scrapeAnimeSamaLiveItem(urlOrSlug, publishImmediately = true) {
         seasonNumber: 1,
         title: "Saison 1",
         episodesCount: epCount,
-        episodes: Array.from({ length: epCount }, (_, i) => {
-          const epNum = i + 1;
+        episodes: Array.from({ length: epCount }, (_, i2) => {
+          const epNum = i2 + 1;
           return {
             id: `ep-${slug}-s1-e${epNum}`,
             seasonNumber: 1,
@@ -65045,8 +65472,8 @@ async function scrapeFrenchMangaLiveItem(urlOrId, publishImmediately = true, col
       if (siblings.length > 0) {
         logs.push(`[Saisons & VOSTFR] ${siblings.length} autre(s) saison(s) / fiche(s) d\xE9tect\xE9e(s) pour "${baseCleanTitle}", fusion int\xE9grale en cours...`);
         const batchSize = 5;
-        for (let i = 0; i < siblings.length; i += batchSize) {
-          const batch = siblings.slice(i, i + batchSize);
+        for (let i2 = 0; i2 < siblings.length; i2 += batchSize) {
+          const batch = siblings.slice(i2, i2 + batchSize);
           const siblingResults = await Promise.allSettled(
             batch.map((sib) => scrapeFrenchMangaLiveItem(sib.url || sib.newsId, publishImmediately, false))
           );
@@ -65789,8 +66216,8 @@ async function startServer() {
           }
         }
         let warmed = 0;
-        for (let i = 0; i < ep1Urls.length; i += 3) {
-          const batch = ep1Urls.slice(i, i + 3);
+        for (let i2 = 0; i2 < ep1Urls.length; i2 += 3) {
+          const batch = ep1Urls.slice(i2, i2 + 3);
           await Promise.all(
             batch.map(
               (u) => resolveStreamFromEmbed(u).then(() => {
