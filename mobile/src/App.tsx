@@ -2,6 +2,7 @@ import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { MediaItem, Episode, AdConfig, SubscriptionPlan } from './types';
 import {
   fetchAllCatalog,
+  fetchMediaById,
   subscribeToLiveCatalog,
   getEmbeddedSeedCatalog,
   fetchSubscriptionPlans,
@@ -286,13 +287,61 @@ export const App: React.FC = () => {
   // Live Push & In-App Announcements State
   const [activePushNotification, setActivePushNotification] = useState<PushNotificationPayload | null>(null);
   const [activeInAppAnnouncement, setActiveInAppAnnouncement] = useState<InAppAnnouncementPayload | null>(null);
+  const [pendingPushMediaId, setPendingPushMediaId] = useState<string | null>(null);
+  const catalogRef = useRef<MediaItem[]>(catalog);
+  useEffect(() => {
+    catalogRef.current = catalog;
+  }, [catalog]);
 
-  // Handler: When user clicks on a Push Notification banner or In-App modal
+  const openMediaFromNotification = useCallback((found: MediaItem) => {
+    setShowOnboarding(false);
+    if (isDramaShort(found)) {
+      setSelectedShortDetail(found);
+      setSelectedShortDrama(null);
+      setSelectedMediaDetail(null);
+      setPlayingMedia(null);
+      setActiveTab('shorts');
+    } else {
+      setSelectedMediaDetail(found);
+      setSelectedShortDetail(null);
+      setSelectedShortDrama(null);
+      setPlayingMedia(null);
+    }
+    setActivePushNotification(null);
+    setActiveInAppAnnouncement(null);
+  }, []);
+
+  // Resolve any cold-start push tap once catalog loads or via direct API fetch
+  useEffect(() => {
+    if (!pendingPushMediaId) return;
+    const targetId = pendingPushMediaId;
+    const found = catalog.find(
+      (m) =>
+        m.id === targetId ||
+        m.id === `fs-${targetId}` ||
+        m.id === targetId.replace(/^fs-/, '') ||
+        m.title.toLowerCase() === targetId.toLowerCase()
+    );
+    if (found) {
+      setPendingPushMediaId(null);
+      openMediaFromNotification(found);
+      return;
+    }
+    fetchMediaById(targetId).then((fetched) => {
+      if (fetched) {
+        setPendingPushMediaId(null);
+        openMediaFromNotification(fetched);
+      }
+    }).catch(() => {});
+  }, [pendingPushMediaId, catalog, openMediaFromNotification]);
+
+  // Handler: When user clicks on an external OS push, in-app banner, or drawer item
   const handleAnnouncementAction = useCallback((announcement: PushNotificationPayload | InAppAnnouncementPayload) => {
     // 1. Direct Media Redirect (Film, Série ou Short Drama)
     if (announcement.actionType === 'media' && announcement.targetMediaId) {
       const targetId = announcement.targetMediaId;
-      const found = catalog.find(
+      const list = catalogRef.current;
+      const found = list.find(
         (m) =>
           m.id === targetId ||
           m.id === `fs-${targetId}` ||
@@ -301,24 +350,21 @@ export const App: React.FC = () => {
       );
 
       if (found) {
-        if (isDramaShort(found)) {
-          // It's a Short Drama -> Open Short Detail or launch directly
-          setSelectedShortDetail(found);
-          setSelectedShortDrama(null);
-          setSelectedMediaDetail(null);
-          setPlayingMedia(null);
-          setActiveTab('shorts');
-        } else {
-          // It's a Movie or Series -> Open Media Detail & Player
-          setSelectedMediaDetail(found);
-          setSelectedShortDetail(null);
-          setSelectedShortDrama(null);
-          setPlayingMedia(null);
-        }
-        setActivePushNotification(null);
-        setActiveInAppAnnouncement(null);
+        openMediaFromNotification(found);
         return;
       }
+
+      // Cold-start fallback: catalog not loaded yet -> queue pending deep link & fetch directly
+      setPendingPushMediaId(targetId);
+      setActivePushNotification(null);
+      setActiveInAppAnnouncement(null);
+      fetchMediaById(targetId).then((fetched) => {
+        if (fetched) {
+          setPendingPushMediaId(null);
+          openMediaFromNotification(fetched);
+        }
+      }).catch(() => {});
+      return;
     }
 
     // 2. Tab Navigation Redirect (ex: 'home', 'shorts', 'vip', 'explore')
@@ -347,7 +393,7 @@ export const App: React.FC = () => {
     // Default dismiss
     setActivePushNotification(null);
     setActiveInAppAnnouncement(null);
-  }, [catalog]);
+  }, [openMediaFromNotification]);
 
   // Real-time synchronization with Firebase Firestore & Back-Office
   useEffect(() => {
@@ -365,7 +411,7 @@ export const App: React.FC = () => {
     const resolvePushThumb = (p: { imageUrl?: string; targetMediaId?: string }) => {
       if (p.imageUrl && p.imageUrl.trim()) return p.imageUrl.trim();
       if (p.targetMediaId) {
-        const found = catalog.find(
+        const found = catalogRef.current.find(
           (m) =>
             m.id === p.targetMediaId ||
             m.id === `fs-${p.targetMediaId}` ||
