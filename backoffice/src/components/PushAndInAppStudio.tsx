@@ -84,12 +84,15 @@ export const PushAndInAppStudio: React.FC<PushAndInAppStudioProps> = ({
   const [previewDevice, setPreviewDevice] = useState<'android' | 'ios'>('android');
 
   // Push form
-  const [pushTitle, setPushTitle] = useState('🔥 NOUVEAUTÉ : Gladiator II disponible en 4K VF !');
+  const [pushTitle, setPushTitle] = useState(
+    catalog[0]?.title ? `${catalog[0].title} - Il est disponible en 4K VF` : 'Nouveau contenu disponible en 4K VF'
+  );
   const [pushBody, setPushBody] = useState('Retrouvez le blockbuster de l\'année en streaming fluide avec son Dolby Atmos sur votre smartphone.');
-  const [pushImageUrl, setPushImageUrl] = useState('https://images.unsplash.com/photo-1536440136628-849c177e76a1?w=800&auto=format&fit=crop&q=80');
+  const [pushImageUrl, setPushImageUrl] = useState('');
   const [pushActionType, setPushActionType] = useState<'media' | 'url' | 'tab' | 'none'>('media');
   const [pushTargetMediaId, setPushTargetMediaId] = useState(catalog[0]?.id || '');
   const [pushMediaSearch, setPushMediaSearch] = useState('');
+  const [isPushMediaDropdownOpen, setIsPushMediaDropdownOpen] = useState(false);
   const [pushTargetUrl, setPushTargetUrl] = useState('https://t.me/streamflix_officiel');
   const [pushTargetTab, setPushTargetTab] = useState('home');
   const [pushAudience, setPushAudience] = useState<'all' | 'android' | 'ios' | 'free' | 'vip'>('all');
@@ -107,7 +110,7 @@ export const PushAndInAppStudio: React.FC<PushAndInAppStudioProps> = ({
   const [inAppMessage, setInAppMessage] = useState('Accédez à des milliers de films et séries en VF et VOSTFR avec nos nouveaux lecteurs optimisés pour smartphone.');
   const [inAppFormat, setInAppFormat] = useState<'modal' | 'banner_top' | 'banner_bottom' | 'bottom_sheet' | 'fullscreen'>('modal');
   const [inAppTheme, setInAppTheme] = useState<'cinema_red' | 'promo_gold' | 'info_blue' | 'warning_amber'>('cinema_red');
-  const [inAppImageUrl, setInAppImageUrl] = useState('https://images.unsplash.com/photo-1594909122845-11baa439b7bf?w=800&auto=format&fit=crop&q=80');
+  const [inAppImageUrl, setInAppImageUrl] = useState('');
   const [inAppActionLabel, setInAppActionLabel] = useState('Explorer le catalogue');
   const [inAppActionType, setInAppActionType] = useState<'media' | 'url' | 'tab' | 'dismiss'>('tab');
   const [inAppTargetMediaId, setInAppTargetMediaId] = useState(catalog[0]?.id || '');
@@ -172,10 +175,11 @@ export const PushAndInAppStudio: React.FC<PushAndInAppStudioProps> = ({
       const selectedMedia = pushActionType === 'media'
         ? catalog.find(x => x.id === pushTargetMediaId)
         : undefined;
+      // Cover image of the movie/short card (poster first, never player backdrop first)
       const effectiveImageUrl =
         pushImageUrl.trim() ||
-        selectedMedia?.backdrop ||
         selectedMedia?.poster ||
+        selectedMedia?.backdrop ||
         '';
 
       const payload = {
@@ -524,9 +528,9 @@ export const PushAndInAppStudio: React.FC<PushAndInAppStudioProps> = ({
                     type="button"
                     onClick={() => {
                       const rand = catalog[Math.floor(Math.random() * catalog.length)];
-                      if (rand?.backdrop || rand?.poster) {
-                        setPushImageUrl(rand.backdrop || rand.poster);
-                        showToast(`Image de "${rand.title}" appliquée !`);
+                      if (rand?.poster || rand?.backdrop) {
+                        setPushImageUrl(rand.poster || rand.backdrop);
+                        showToast(`Image de couverture de "${rand.title}" appliquée !`);
                       }
                     }}
                     className="px-3 py-2 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-xs text-zinc-300 font-medium whitespace-nowrap transition-colors"
@@ -564,56 +568,74 @@ export const PushAndInAppStudio: React.FC<PushAndInAppStudioProps> = ({
                       (m.category || '').toLowerCase().includes(q)
                     )
                   : catalog;
+                const currentSelected = catalog.find(x => x.id === pushTargetMediaId);
+                const getTypeLabel = (m: MediaItem) =>
+                  m.category === 'anime' ? 'Animé/Manga' : m.category === 'drama-short' ? 'Drama / Short' : m.type === 'movie' ? 'Film' : 'Série';
+
                 return (
-                  <div className="space-y-1.5">
+                  <div className="space-y-1.5 relative">
                     <label className="block text-xs font-bold text-zinc-300">
                       Sélectionner le média à ouvrir ({filteredMedia.length}) :
                     </label>
-                    <input
-                      type="text"
-                      value={pushMediaSearch}
-                      onChange={(e) => {
-                        const val = e.target.value;
-                        setPushMediaSearch(val);
-                        const ql = val.trim().toLowerCase();
-                        const matches = ql
-                          ? catalog.filter(m =>
-                              (m.title || '').toLowerCase().includes(ql) ||
-                              (m.originalTitle || '').toLowerCase().includes(ql)
-                            )
-                          : catalog;
-                        if (matches.length > 0 && !matches.some(m => m.id === pushTargetMediaId)) {
-                          const first = matches[0];
-                          setPushTargetMediaId(first.id);
-                          if (!pushImageUrl.trim() || pushImageUrl.includes('unsplash')) {
-                            setPushImageUrl(first.backdrop || first.poster || '');
-                          }
-                        }
-                      }}
-                      placeholder="Rechercher un film, série, manga, drama..."
-                      className="w-full bg-black/60 border border-zinc-700 rounded-xl px-3 py-2 text-white text-xs focus:outline-none focus:border-red-500"
-                    />
-                    <select
-                      value={pushTargetMediaId}
-                      onChange={(e) => {
-                        setPushTargetMediaId(e.target.value);
-                        const m = catalog.find(x => x.id === e.target.value);
-                        if (m && (!pushImageUrl.trim() || pushImageUrl.includes('unsplash'))) {
-                          setPushImageUrl(m.backdrop || m.poster || '');
-                        }
-                      }}
-                      className="w-full bg-black/60 border border-zinc-800 rounded-xl p-3 text-white text-xs focus:outline-none focus:border-red-500"
+                    <button
+                      type="button"
+                      onClick={() => setIsPushMediaDropdownOpen(prev => !prev)}
+                      className="w-full bg-black/60 border border-zinc-800 hover:border-zinc-600 rounded-xl p-3 text-left text-white text-xs flex items-center justify-between gap-2 focus:outline-none focus:border-red-500"
                     >
-                      {filteredMedia.length === 0 ? (
-                        <option value="">Aucun média trouvé</option>
-                      ) : (
-                        filteredMedia.slice(0, 250).map(m => (
-                          <option key={m.id} value={m.id}>
-                            {m.title} ({m.category === 'anime' ? 'Animé/Manga' : m.category === 'drama-short' ? 'Drama' : m.type === 'movie' ? 'Film' : 'Série'})
-                          </option>
-                        ))
-                      )}
-                    </select>
+                      <span className="truncate">
+                        {currentSelected
+                          ? `${currentSelected.title} (${getTypeLabel(currentSelected)})`
+                          : 'Choisir un film, série, manga ou short...'}
+                      </span>
+                      <ChevronRight className={`w-4 h-4 text-zinc-400 shrink-0 transition-transform ${isPushMediaDropdownOpen ? 'rotate-90' : ''}`} />
+                    </button>
+
+                    {isPushMediaDropdownOpen && (
+                      <div className="absolute left-0 right-0 top-full mt-1 z-50 bg-[#0d1018] border border-zinc-700 rounded-xl shadow-2xl overflow-hidden">
+                        <div className="p-2 border-b border-zinc-800 bg-black/60">
+                          <input
+                            type="text"
+                            autoFocus
+                            value={pushMediaSearch}
+                            onChange={(e) => setPushMediaSearch(e.target.value)}
+                            placeholder="Rechercher un film, série, manga, short..."
+                            className="w-full bg-zinc-900 border border-zinc-700 rounded-lg px-2.5 py-1.5 text-white text-xs focus:outline-none focus:border-red-500"
+                          />
+                        </div>
+                        <div className="max-h-56 overflow-y-auto divide-y divide-zinc-800/60">
+                          {filteredMedia.length === 0 ? (
+                            <div className="p-3 text-center text-xs text-zinc-500">Aucun média trouvé</div>
+                          ) : (
+                            filteredMedia.slice(0, 200).map(m => (
+                              <button
+                                key={m.id}
+                                type="button"
+                                onClick={() => {
+                                  setPushTargetMediaId(m.id);
+                                  setPushTitle(`${m.title} - Il est disponible en 4K VF`);
+                                  setIsPushMediaDropdownOpen(false);
+                                }}
+                                className={`w-full px-3 py-2 text-left text-xs flex items-center gap-2.5 hover:bg-zinc-800/80 transition-colors ${
+                                  m.id === pushTargetMediaId ? 'bg-red-600/20 text-white font-bold' : 'text-zinc-200'
+                                }`}
+                              >
+                                {m.poster && (
+                                  <img
+                                    src={m.poster}
+                                    alt={m.title}
+                                    className="w-7 h-10 object-cover rounded shrink-0 bg-zinc-900"
+                                  />
+                                )}
+                                <div className="min-w-0 flex-1">
+                                  <div className="truncate">{m.title}</div>
+                                  <div className="text-[10px] text-zinc-400">{getTypeLabel(m)}</div>
+                                </div>
+                              </button>
+                            ))
+                          )}
+                        </div>
+                      </div>
+                    )}
                   </div>
                 );
               })()}
@@ -795,17 +817,23 @@ export const PushAndInAppStudio: React.FC<PushAndInAppStudioProps> = ({
                       </p>
                     </div>
 
-                    {/* Rich Image thumbnail if present */}
-                    {pushImageUrl && (
-                      <div className="rounded-xl overflow-hidden max-h-32 border border-zinc-800/80 mt-1">
-                        <img
-                          src={pushImageUrl}
-                          alt="Push Banner"
-                          className="w-full h-full object-cover"
-                          onError={(e) => ((e.target as HTMLElement).style.display = 'none')}
-                        />
-                      </div>
-                    )}
+                    {/* Rich Image thumbnail if present (custom URL or selected media cover poster) */}
+                    {(() => {
+                      const previewMedia = pushActionType === 'media'
+                        ? catalog.find(x => x.id === pushTargetMediaId)
+                        : undefined;
+                      const previewImg = pushImageUrl.trim() || previewMedia?.poster || previewMedia?.backdrop || '';
+                      return previewImg ? (
+                        <div className="rounded-xl overflow-hidden max-h-32 border border-zinc-800/80 mt-1">
+                          <img
+                            src={previewImg}
+                            alt="Push Banner"
+                            className="w-full h-full object-cover"
+                            onError={(e) => ((e.target as HTMLElement).style.display = 'none')}
+                          />
+                        </div>
+                      ) : null;
+                    })()}
 
                     {/* Action button preview */}
                     {pushActionType !== 'none' && (

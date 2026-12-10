@@ -371,7 +371,7 @@ export const App: React.FC = () => {
             m.id === `fs-${p.targetMediaId}` ||
             m.id === p.targetMediaId?.replace(/^fs-/, '')
         );
-        return found?.backdrop || found?.poster || '';
+        return found?.poster || found?.backdrop || '';
       }
       return '';
     };
