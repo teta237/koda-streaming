@@ -393,10 +393,10 @@ export const App: React.FC = () => {
       return;
     }
 
-    // 2. Tab Navigation Redirect (ex: 'home', 'shorts', 'vip', 'explore')
+    // 2. Tab Navigation Redirect (ex: 'home', 'shorts', 'movies', 'tv', 'vip', 'explore')
     if (announcement.actionType === 'tab' && announcement.targetTab) {
       const tab = announcement.targetTab.toLowerCase() as TabType;
-      if (['home', 'shorts', 'explore', 'vip', 'mylist'].includes(tab)) {
+      if (['home', 'shorts', 'movies', 'tv', 'explore', 'vip', 'mylist', 'downloads'].includes(tab)) {
         setActiveTab(tab);
         setSelectedMediaDetail(null);
         setSelectedShortDetail(null);
@@ -536,6 +536,27 @@ export const App: React.FC = () => {
     ).then((cleanup) => {
       cleanupNativePush = cleanup;
     });
+
+    // Bridge for native KodaFirebaseMessagingService custom DramaBox notification taps
+    const handleNativeNotifTap = (tapPush: any) => {
+      if (!tapPush) return;
+      handleAnnouncementAction({
+        id: tapPush.id || `push-native-${Date.now()}`,
+        title: tapPush.title || 'Koda',
+        body: tapPush.body || '',
+        imageUrl: tapPush.imageUrl || undefined,
+        actionType: (tapPush.actionType as any) || (tapPush.targetMediaId ? 'media' : tapPush.targetTab ? 'tab' : 'none'),
+        targetMediaId: tapPush.targetMediaId || undefined,
+        targetUrl: tapPush.targetUrl || undefined,
+        targetTab: tapPush.targetTab || undefined,
+      });
+    };
+    (window as any).__kodaOnNativeNotificationTap = handleNativeNotifTap;
+    if ((window as any).__kodaPendingNotificationTap) {
+      const pending = (window as any).__kodaPendingNotificationTap;
+      (window as any).__kodaPendingNotificationTap = null;
+      setTimeout(() => handleNativeNotifTap(pending), 350);
+    }
 
     // Initial check for active in-app announcements: show ONLY once per announcement ID (first open or new Back-Office trigger)
     fetchActiveInAppAnnouncements().then((list) => {

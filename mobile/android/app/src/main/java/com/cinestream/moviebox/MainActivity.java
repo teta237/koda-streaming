@@ -1,6 +1,7 @@
 package com.cinestream.moviebox;
 
 import android.content.Context;
+import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.ActivityInfo;
 import android.graphics.Color;
@@ -69,6 +70,41 @@ public class MainActivity extends BridgeActivity {
                 getBridge().setServerBasePath(otaPath);
             }
         }
+
+        handleKodaNotificationIntent(getIntent());
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        handleKodaNotificationIntent(intent);
+    }
+
+    private void handleKodaNotificationIntent(Intent intent) {
+        if (intent == null || !intent.hasExtra("koda_push_actionType")) return;
+        try {
+            org.json.JSONObject obj = new org.json.JSONObject();
+            obj.put("id", intent.getStringExtra("koda_push_id"));
+            obj.put("title", intent.getStringExtra("koda_push_title"));
+            obj.put("body", intent.getStringExtra("koda_push_body"));
+            obj.put("imageUrl", intent.getStringExtra("koda_push_imageUrl"));
+            obj.put("actionType", intent.getStringExtra("koda_push_actionType"));
+            obj.put("targetMediaId", intent.getStringExtra("koda_push_targetMediaId"));
+            obj.put("targetTab", intent.getStringExtra("koda_push_targetTab"));
+            obj.put("targetUrl", intent.getStringExtra("koda_push_targetUrl"));
+            intent.removeExtra("koda_push_actionType");
+
+            final String jsonStr = org.json.JSONObject.quote(obj.toString());
+            final String js = "(function(){ var p = JSON.parse(" + jsonStr + "); window.__kodaPendingNotificationTap = p; if (typeof window.__kodaOnNativeNotificationTap === 'function') { window.__kodaPendingNotificationTap = null; window.__kodaOnNativeNotificationTap(p); } })();";
+            if (getBridge() != null && getBridge().getWebView() != null) {
+                getBridge().getWebView().postDelayed(() -> {
+                    if (getBridge() != null && getBridge().getWebView() != null) {
+                        getBridge().getWebView().evaluateJavascript(js, null);
+                    }
+                }, 400);
+            }
+        } catch (Throwable ignored) {}
     }
 
     @Override

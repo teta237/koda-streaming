@@ -608,6 +608,7 @@ function mergeSeasonsByNumber(existingSeasons: any[] = [], incomingSeasons: any[
 function upsertCatalogItems(newItems: any[]): any[] {
   const currentCatalog = readCatalogDb();
   let updatedCatalog = [...currentCatalog];
+  const newlyAdded: any[] = [];
 
   for (const rawNewItem of newItems) {
     if (!rawNewItem || !rawNewItem.id) continue;
@@ -661,10 +662,14 @@ function upsertCatalogItems(newItems: any[]): any[] {
     } else {
       // Prepend brand new item to the top of catalog
       updatedCatalog.unshift(newItem);
+      newlyAdded.push(newItem);
     }
   }
 
   writeCatalogDb(updatedCatalog);
+  if (newlyAdded.length > 0) {
+    queueCatalogImportNotification(newlyAdded);
+  }
   return updatedCatalog;
 }
 
@@ -8481,6 +8486,7 @@ app.post('/api/dramas/bulk-import', async (req, res) => {
         ...latestCatalog.filter(m => !importedIds.has(m.id) && !importedTitles.has(m.title.toLowerCase()))
       ];
       writeCatalogDb(updated);
+      queueCatalogImportNotification(persistedDramas);
     }
 
     return res.json({
@@ -8693,8 +8699,12 @@ app.post('/api/dramas/import', async (req, res) => {
 
     // Re-read latest catalog right before saving to prevent stale overwrites
     const latestCatalog = readCatalogDb();
+    const alreadyHad = latestCatalog.some(m => m.id === dramaId || (m.title || '').toLowerCase() === newDrama.title.toLowerCase());
     const updated = [newDrama, ...latestCatalog.filter(m => m.id !== dramaId && m.title.toLowerCase() !== newDrama.title.toLowerCase())];
     writeCatalogDb(updated);
+    if (!alreadyHad) {
+      queueCatalogImportNotification([newDrama]);
+    }
 
     return res.json({ success: true, message: 'Drama court importé avec succès avec tous ses épisodes', drama: newDrama });
   } catch (err: any) {
@@ -9972,26 +9982,157 @@ function compareSemver(a: string, b: string): number {
   return 0;
 }
 
+function truncatePushDescription(text: string, maxLen = 115): string {
+  const cleaned = String(text || '').replace(/\s+/g, ' ').trim();
+  if (!cleaned) return '';
+  if (cleaned.length <= maxLen) return cleaned;
+  const firstSentenceMatch = cleaned.match(/^(.+?[.!?])(\s|$)/);
+  if (firstSentenceMatch && firstSentenceMatch[1].length >= 28 && firstSentenceMatch[1].length <= maxLen) {
+    return firstSentenceMatch[1].trim();
+  }
+  const cut = cleaned.slice(0, maxLen - 1);
+  const lastSpace = cut.lastIndexOf(' ');
+  return (lastSpace > 45 ? cut.slice(0, lastSpace) : cut).trim() + '…';
+}
+
+function resolvePushCtaLabel(actionType: string, customCta?: string, itemHint?: string): string {
+  if (customCta && customCta.trim()) return customCta.trim();
+  if (actionType === 'apk_update') return '⬇  Installer la mise à jour';
+  if (actionType === 'ota_update') return '✨  Mettre à jour';
+  const hint = (itemHint || '').toLowerCase();
+  if (hint === 'movie' || hint === 'movies') return '▶  Regarder en 4K';
+  if (hint === 'series' || hint === 'tv') return '▶  Regarder la série';
+  if (hint === 'anime') return '▶  Regarder gratuitement';
+  return '▶  Regarder';
+}
+
+let pendingImportPushItems: any[] = [];
+let importPushTimer: ReturnType<typeof setTimeout> | null = null;
+
+function queueCatalogImportNotification(addedItems: any[]) {
+  if (!Array.isArray(addedItems) || addedItems.length === 0) return;
+  const published = addedItems.filter((it) => it && it.title && it.isPublished !== false);
+  if (published.length === 0) return;
+  pendingImportPushItems.push(...published);
+  if (importPushTimer) clearTimeout(importPushTimer);
+  importPushTimer = setTimeout(() => {
+    const batch = pendingImportPushItems.splice(0, pendingImportPushItems.length);
+    importPushTimer = null;
+    if (batch.length === 0) return;
+
+    // Deduplicate by ID or title
+    const seen = new Set<string>();
+    const unique: any[] = [];
+    for (const item of batch) {
+      const key = String(item.id || item.title || '').toLowerCase();
+      if (!key || seen.has(key)) continue;
+      seen.add(key);
+      unique.push(item);
+    }
+    if (unique.length === 0) return;
+
+    const classify = (it: any): 'drama' | 'anime' | 'series' | 'movie' => {
+      const cat = String(it.category || '').toLowerCase();
+      const genres = Array.isArray(it.genres) ? it.genres.map((g: any) => String(g).toLowerCase()) : [];
+      if (it.type === 'short' || it.isDramaShort || cat.includes('drama')) return 'drama';
+      if (cat.includes('anime') || cat.includes('manga') || genres.some((g: string) => g.includes('anime') || g.includes('manga'))) return 'anime';
+      if (it.type === 'series') return 'series';
+      return 'movie';
+    };
+
+    const first = unique[0];
+    const firstPoster = String(first.poster || first.thumbnail || first.backdrop || '');
+
+    if (unique.length === 1) {
+      const kind = classify(first);
+      const kindSuffix =
+        kind === 'movie' ? 'disponible en 4K' :
+        kind === 'series' ? '— Nouvelle série' :
+        kind === 'anime' ? '— Nouvel animé' :
+        '— Nouveau drama';
+      const title = `🔥 ${first.title} ${kindSuffix}`;
+      const body = truncatePushDescription(
+        first.synopsis || 'Regardez dès maintenant gratuitement en HD/4K sur votre application Koda !'
+      );
+      const ctaLabel = resolvePushCtaLabel('media', undefined, kind);
+      dispatchSystemPushToMobiles({
+        title,
+        body,
+        imageUrl: firstPoster,
+        actionType: 'media',
+        targetMediaId: String(first.id || ''),
+        ctaLabel,
+      }).catch(() => {});
+      return;
+    }
+
+    const counts = { movie: 0, series: 0, anime: 0, drama: 0 };
+    for (const it of unique) counts[classify(it)]++;
+
+    const parts: string[] = [];
+    if (counts.movie > 0) parts.push(`${counts.movie} ${counts.movie > 1 ? 'nouveaux films 4K' : 'nouveau film 4K'}`);
+    if (counts.series > 0) parts.push(`${counts.series} ${counts.series > 1 ? 'nouvelles séries' : 'nouvelle série'}`);
+    if (counts.anime > 0) parts.push(`${counts.anime} ${counts.anime > 1 ? 'nouveaux animés & mangas' : 'nouvel animé'}`);
+    if (counts.drama > 0) parts.push(`${counts.drama} ${counts.drama > 1 ? 'nouveaux dramas courts' : 'nouveau drama court'}`);
+
+    const title = `🔥 ${parts.join(', ')} ajoutés sur Koda !`;
+    const othersCount = unique.length - 1;
+    const body = truncatePushDescription(
+      `${first.title} et ${othersCount} autre${othersCount > 1 ? 's' : ''} nouveauté${othersCount > 1 ? 's' : ''} disponibles gratuitement dès maintenant !`
+    );
+
+    let dominantTab = 'home';
+    let dominantKind = 'movie';
+    if (counts.drama >= counts.movie && counts.drama >= counts.series && counts.drama >= counts.anime) {
+      dominantTab = 'dramas';
+      dominantKind = 'drama';
+    } else if (counts.movie >= counts.series && counts.movie >= counts.anime) {
+      dominantTab = 'movies';
+      dominantKind = 'movie';
+    } else if (counts.series >= counts.anime) {
+      dominantTab = 'tv';
+      dominantKind = 'series';
+    } else {
+      dominantTab = 'tv';
+      dominantKind = 'anime';
+    }
+
+    dispatchSystemPushToMobiles({
+      title,
+      body,
+      imageUrl: firstPoster,
+      actionType: 'tab',
+      targetTab: dominantTab,
+      ctaLabel: resolvePushCtaLabel('tab', undefined, dominantKind),
+    }).catch(() => {});
+  }, 6000);
+}
+
 async function dispatchSystemPushToMobiles(payload: {
   title: string;
   body: string;
   actionType: string;
+  targetMediaId?: string;
   targetUrl?: string;
   targetTab?: string;
   imageUrl?: string;
   targetVersion?: string;
+  ctaLabel?: string;
 }) {
   try {
+    const shortBody = truncatePushDescription(payload.body);
+    const ctaLabel = resolvePushCtaLabel(payload.actionType, payload.ctaLabel, payload.targetTab);
     const newPush = {
       id: `push-sys-${Date.now()}`,
       title: payload.title,
-      body: payload.body,
+      body: shortBody,
       imageUrl: payload.imageUrl || '',
       actionType: payload.actionType,
-      targetMediaId: '',
+      targetMediaId: payload.targetMediaId || '',
       targetUrl: payload.targetUrl || '',
       targetTab: payload.targetTab || '',
       targetVersion: payload.targetVersion || '',
+      ctaLabel,
       audience: 'all',
       priority: 'high',
       sentAt: new Date().toISOString(),
@@ -10057,15 +10198,17 @@ async function dispatchSystemPushToMobiles(payload: {
               body: JSON.stringify({
                 message: {
                   token: devToken,
-                  notification: { title: newPush.title, body: newPush.body },
                   android: {
                     priority: 'HIGH',
-                    notification: { channel_id: 'koda_high_priority', sound: 'default' },
                   },
                   data: {
                     pushId: String(newPush.id),
+                    title: String(newPush.title),
+                    body: String(newPush.body),
+                    imageUrl: String(newPush.imageUrl || ''),
+                    ctaLabel: String(ctaLabel),
                     actionType: String(newPush.actionType),
-                    targetMediaId: '',
+                    targetMediaId: String(newPush.targetMediaId || ''),
                     targetUrl: String(newPush.targetUrl || ''),
                     targetTab: String(newPush.targetTab || ''),
                   },
@@ -10357,21 +10500,15 @@ app.post('/api/announcements/push', async (req, res) => {
                 body: JSON.stringify({
                   message: {
                     token: devToken,
-                    notification: {
-                      title: newPush.title,
-                      body: newPush.body,
-                      ...(newPush.imageUrl ? { image: newPush.imageUrl } : {}),
-                    },
                     android: {
                       priority: 'HIGH',
-                      notification: {
-                        channel_id: 'koda_high_priority',
-                        sound: 'default',
-                        ...(newPush.imageUrl ? { image: newPush.imageUrl } : {}),
-                      },
                     },
                     data: {
                       pushId: String(newPush.id || ''),
+                      title: String(newPush.title || 'Koda'),
+                      body: truncatePushDescription(String(newPush.body || '')),
+                      imageUrl: String(newPush.imageUrl || ''),
+                      ctaLabel: resolvePushCtaLabel(String(newPush.actionType || ''), (req.body as any)?.ctaLabel, String(newPush.targetTab || '')),
                       actionType: String(newPush.actionType || ''),
                       targetMediaId: String(newPush.targetMediaId || ''),
                       targetUrl: String(newPush.targetUrl || ''),
