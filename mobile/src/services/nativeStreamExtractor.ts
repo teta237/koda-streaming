@@ -442,8 +442,10 @@ export async function extractStreamLocally(embedUrl: string): Promise<ExtractedS
     }
   }
 
-  // 6. FSVID / LPLAYGO / LUPLAYLU / LULUSTREAM / LULUVID / SENDVID / FILELIONS / STREAMWISH
+  // 6. ANSEMBED / VIDMOLY / FSVID / LPLAYGO / LUPLAYLU / LULUSTREAM / LULUVID / SENDVID / FILELIONS / STREAMWISH
   if (
+    host.includes('ansembed') ||
+    host.includes('vidmoly') ||
     host.includes('fsvid') ||
     host.includes('lplaygo') ||
     host.includes('luplaylu') ||
@@ -456,17 +458,27 @@ export async function extractStreamLocally(embedUrl: string): Promise<ExtractedS
     try {
       const isLuluFamily =
         host.includes('lplaygo') || host.includes('luplaylu') || host.includes('lulustream') || host.includes('luluvid');
+      const isAnimeSamaHost = host.includes('ansembed') || host.includes('vidmoly');
       // LuluVid tokens are bound to (phone IP + User-Agent): always resolve here and always play with this exact UA.
       const referers = isLuluFamily
         ? ['https://french-stream.net/', 'https://w16.french-manga.net/', `${origin}/`]
+        : isAnimeSamaHost
+        ? ['https://anime-sama.to/', `${origin}/`]
         : ['https://french-stream.net/'];
       let html = '';
       let unpackedMedia: { url: string; type: 'hls' | 'mp4' } | null = null;
       outer: for (let attempt = 0; attempt < (isLuluFamily ? 2 : 1); attempt++) {
         for (const ref of referers) {
           try {
-            html = await nativeGetText(embedUrl, { Referer: ref }, isLuluFamily ? 10000 : 6000);
+            html = await nativeGetText(embedUrl, { Referer: ref }, isLuluFamily ? 10000 : 7000);
             unpackedMedia = extractM3u8OrMp4FromScripts(html);
+            if (!unpackedMedia) {
+              const directM = html.match(/(?:file|source|src)\s*:\s*["'](https?:\/\/[^"']+\.(?:m3u8|mp4)[^"']*)["']/i) ||
+                html.match(/["'](https?:\/\/[^"']+\.m3u8[^"']*)["']/i);
+              if (directM) {
+                unpackedMedia = { url: directM[1], type: directM[1].includes('.m3u8') ? 'hls' : 'mp4' };
+              }
+            }
             if (unpackedMedia) break outer;
           } catch {
             // try next referer / attempt

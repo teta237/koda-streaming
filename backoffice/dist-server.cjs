@@ -54022,6 +54022,28 @@ function upsertCatalogItems(newItems, notifyOnImport = false) {
     if (!rawNewItem || !rawNewItem.id) continue;
     const detectedSeason = extractSeasonNumberFromTitle(rawNewItem.title);
     let newItem = { ...rawNewItem };
+    if (Array.isArray(newItem.servers) && newItem.servers.length > 0) {
+      newItem.servers = prioritizeWorkingServers(newItem.servers);
+      if (newItem.servers[0]?.embedUrl) {
+        newItem.directVideoUrl = newItem.servers[0].embedUrl;
+      }
+    }
+    if (Array.isArray(newItem.seasons)) {
+      newItem.seasons = newItem.seasons.map((s) => ({
+        ...s,
+        episodes: Array.isArray(s.episodes) ? s.episodes.map((ep) => {
+          const sorted = prioritizeWorkingServers(ep.servers || []);
+          return {
+            ...ep,
+            servers: sorted,
+            directVideoUrl: sorted[0]?.embedUrl || ep.directVideoUrl
+          };
+        }) : s.episodes
+      }));
+      if (!newItem.directVideoUrl && newItem.seasons[0]?.episodes?.[0]?.directVideoUrl) {
+        newItem.directVideoUrl = newItem.seasons[0].episodes[0].directVideoUrl;
+      }
+    }
     if (detectedSeason && detectedSeason > 1 && Array.isArray(newItem.seasons) && newItem.seasons.length === 1) {
       newItem.seasons = [{
         ...newItem.seasons[0],
@@ -54415,7 +54437,7 @@ function isExtractablePlayableUrl(url) {
   if (!low || !low.startsWith("http")) return false;
   if (isServerUrlDown(low)) return false;
   if (low.includes(".m3u8") || low.includes(".mp4") || low.includes(".webm")) return true;
-  if (low.includes("fsvid.") || low.includes("lplaygo.") || low.includes("luplaylu.") || low.includes("lulustream.") || low.includes("luluvid.") || low.includes("sendvid.") || low.includes("filelions.") || low.includes("streamwish.") || low.includes("dramafren.org") || low.includes("flextv.cc") || low.includes("mydramawave.com") || low.includes("dailymotion.com") || low.includes("dai.ly") || low.includes("youtube.com") || low.includes("youtu.be")) {
+  if (low.includes("ansembed.") || low.includes("vidmoly.") || low.includes("fsvid.") || low.includes("lplaygo.") || low.includes("luplaylu.") || low.includes("lulustream.") || low.includes("luluvid.") || low.includes("sendvid.") || low.includes("uqload.") || low.includes("voe.") || low.includes("sibnet.") || low.includes("filelions.") || low.includes("streamwish.") || low.includes("dramafren.org") || low.includes("flextv.cc") || low.includes("mydramawave.com") || low.includes("dailymotion.com") || low.includes("dai.ly") || low.includes("youtube.com") || low.includes("youtu.be")) {
     return true;
   }
   if (low.includes("vidzy.")) {
@@ -54432,10 +54454,12 @@ function prioritizeWorkingServers(servers = [], filterDown = false) {
     const h = String(s?.host || "").toLowerCase();
     if (u.includes(".m3u8") || u.includes(".mp4")) return 1e3;
     if (h.includes("dramawave") || h.includes("dramapops") || h.includes("flextv") || h.includes("dailymotion") || h.includes("youtube")) return 990;
+    if (h.includes("ansembed") || u.includes("ansembed.") || h.includes("vidmoly") || u.includes("vidmoly.")) return 985;
     if (h.includes("fsvid") || u.includes("fsvid.")) return 980;
-    if (h.includes("lplaygo") || u.includes("lplaygo.") || h.includes("luplaylu") || u.includes("luplaylu.") || h.includes("lulustream") || u.includes("lulustream.") || h.includes("luluvid") || u.includes("luluvid.") || h.includes("sendvid") || u.includes("sendvid.")) return 970;
-    if (h.includes("vidzy") || u.includes("vidzy.")) return STREAM_HOST_HEALTH["vidzy.org"]?.healthy ? 500 : 10;
-    if (h.includes("sibnet") || u.includes("sibnet.") || h.includes("voe") || u.includes("voe.") || h.includes("uqload") || u.includes("uqload.") || h.includes("vidara") || u.includes("vidara.")) return 700;
+    if (h.includes("uqload") || u.includes("uqload.") || h.includes("voe") || u.includes("voe.") || h.includes("sibnet") || u.includes("sibnet.")) return 860;
+    if (h.includes("lplaygo") || u.includes("lplaygo.") || h.includes("luplaylu") || u.includes("luplaylu.") || h.includes("lulustream") || u.includes("lulustream.") || h.includes("luluvid") || u.includes("luluvid.") || h.includes("sendvid") || u.includes("sendvid.")) return 750;
+    if (h.includes("vidara") || u.includes("vidara.")) return 700;
+    if (h.includes("vidzy") || u.includes("vidzy.")) return STREAM_HOST_HEALTH["vidzy.org"]?.healthy ? 50 : 5;
     if (u.includes("fsprotect.link")) return 5;
     if (u.startsWith("http")) return 500;
     return 0;
@@ -54787,14 +54811,6 @@ function hasHealthyPlayableServer(item) {
     }
   }
   if (urls.length === 0) return false;
-  const isAnimeItem = item.category === "anime" || String(item.sourceSite || "").toLowerCase().includes("manga") || String(item.sourceSite || "").toLowerCase().includes("anime") || String(item.id || "").toLowerCase().startsWith("fm-") || Array.isArray(item.genres) && item.genres.some((g) => /anime|manga|animation/i.test(String(g || "")));
-  if (isAnimeItem) {
-    const hasNonVidzyFsvid = urls.some((u) => {
-      const low = u.toLowerCase();
-      return isExtractablePlayableUrl(low) && !low.includes("vidzy.") && !low.includes("fsvid.");
-    });
-    if (!hasNonVidzyFsvid) return false;
-  }
   return urls.some((u) => isExtractablePlayableUrl(u));
 }
 app.get(["/api/mobile/catalog", "/api/mobile/sync"], (req, res) => {
@@ -63799,17 +63815,18 @@ async function resolveStreamFromEmbed(embedUrl) {
     } catch {
     }
   }
-  if (host.includes("fsvid") || host.includes("luluvid") || host.includes("lplaygo") || host.includes("luplaylu") || host.includes("lulustream") || host.includes("sendvid")) {
+  if (host.includes("ansembed") || host.includes("vidmoly") || host.includes("fsvid") || host.includes("luluvid") || host.includes("lplaygo") || host.includes("luplaylu") || host.includes("lulustream") || host.includes("sendvid")) {
     try {
       const chromeUa = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36";
       const isLuluHost = host.includes("lplaygo") || host.includes("luplaylu") || host.includes("luluvid") || host.includes("lulustream");
-      const luluReferer = isLuluHost ? "https://lplaygo.com/" : "https://fsvid.lol/";
+      const isAnimeSamaHost = host.includes("ansembed") || host.includes("vidmoly");
+      const luluReferer = isLuluHost ? "https://lplaygo.com/" : isAnimeSamaHost ? `https://${host}/` : "https://fsvid.lol/";
       const resp = await fetch(embedUrl, {
         redirect: "follow",
         signal: AbortSignal.timeout(15e3),
         headers: {
           "User-Agent": chromeUa,
-          "Referer": isLuluHost ? "https://w16.french-manga.net/" : "https://french-stream.net/"
+          "Referer": isAnimeSamaHost ? "https://anime-sama.to/" : isLuluHost ? "https://w16.french-manga.net/" : "https://french-stream.net/"
         }
       });
       const html = await resp.text();
@@ -65248,28 +65265,103 @@ async function scrapeAnimeSamaLiveItem(urlOrSlug, publishImmediately = true) {
   }
   const seasonMap = /* @__PURE__ */ new Map();
   let totalDiscoveredEpisodes = 0;
+  const asUa = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36";
+  const classifyAnimeSamaHost = (embedUrl, metaHostHint, pIdx) => {
+    const u = String(embedUrl || "").toLowerCase();
+    const mh = String(metaHostHint || "").toLowerCase();
+    if (u.includes("ansembed") || mh.includes("ansembed")) return { host: "ansembed", hostLabel: "Anime-Sama HD" };
+    if (u.includes("vidmoly") || mh.includes("vidmoly")) return { host: "vidmoly", hostLabel: "Vidmoly HD" };
+    if (u.includes("uqload") || mh.includes("uqload")) return { host: "uqload", hostLabel: "Uqload HD" };
+    if (u.includes("sibnet") || mh.includes("sibnet")) return { host: "sibnet", hostLabel: "Sibnet HD" };
+    if (u.includes("sendvid") || mh.includes("sendvid")) return { host: "sendvid", hostLabel: "Sendvid" };
+    if (u.includes("voe") || mh.includes("voe")) return { host: "voe", hostLabel: "VOE Fast" };
+    if (u.includes("vk.com") || mh.includes("vk.")) return { host: "vk", hostLabel: "VK Player" };
+    if (u.includes("streamtape")) return { host: "streamtape", hostLabel: "Streamtape" };
+    if (u.includes("filemoon")) return { host: "filemoon", hostLabel: "Filemoon" };
+    if (u.includes("dood")) return { host: "doodstream", hostLabel: "DoodStream" };
+    if (u.includes("vidzy") || mh.includes("vidzy")) return { host: "vidzy", hostLabel: "VIDZY HD" };
+    if (pIdx === 1 || /avoid|nation|difference|training|someone|file/i.test(u)) return { host: "voe", hostLabel: "VOE Fast" };
+    return { host: "ansembed", hostLabel: `Lecteur ${pIdx + 1}` };
+  };
   for (const sub of subPathsToProbe) {
-    const epJsUrl = `${baseUrl}${sub.path}/episodes.js`;
+    const subPageUrl = `${baseUrl}${sub.path}/`;
     try {
-      const epRes = await fetch(epJsUrl, {
-        headers: {
-          "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
-          "Referer": baseUrl
-        },
-        signal: AbortSignal.timeout(4e3)
+      const pageRes = await fetch(subPageUrl, {
+        headers: { "User-Agent": asUa, "Referer": baseUrl },
+        signal: AbortSignal.timeout(8e3)
       });
-      if (!epRes.ok) continue;
-      const epCode = await epRes.text();
-      const varMatches = [...epCode.matchAll(/var\s+(eps\d+)\s*=\s*\[([\s\S]*?)\];/g)];
-      if (varMatches.length === 0) continue;
-      const playerArrays = [];
-      for (const vm of varMatches) {
-        const rawItems = vm[2].split(",").map((s) => s.trim().replace(/^['"]|['"]$/g, "")).filter(Boolean);
-        if (rawItems.length > 0) {
-          playerArrays.push({ varName: vm[1], urls: rawItems });
+      if (!pageRes.ok) continue;
+      const pageHtml = await pageRes.text();
+      const cookies = (pageRes.headers.get("set-cookie") || "").split(",").map((c) => c.split(";")[0].trim()).filter(Boolean).join("; ");
+      const jetonMatch = pageHtml.match(/epsJeton\s*=\s*["']([^"']+)["']/);
+      const epsJeton = jetonMatch ? jetonMatch[1] : "";
+      let epsMeta = {};
+      try {
+        const metaM = pageHtml.match(/epsMeta\s*=\s*(\{[\s\S]*?\});/);
+        if (metaM) epsMeta = JSON.parse(metaM[1]);
+      } catch {
+      }
+      let varMatches = [...pageHtml.matchAll(/var\s+(eps\d+)\s*=\s*\[([\s\S]*?)\];/g)];
+      if (varMatches.length === 0) {
+        const epJsRes = await fetch(`${subPageUrl}episodes.js`, {
+          headers: { "User-Agent": asUa, "Referer": baseUrl },
+          signal: AbortSignal.timeout(4e3)
+        }).catch(() => null);
+        if (epJsRes && epJsRes.ok) {
+          const epCode = await epJsRes.text();
+          varMatches = [...epCode.matchAll(/var\s+(eps\d+)\s*=\s*\[([\s\S]*?)\];/g)];
         }
       }
-      if (playerArrays.length === 0) continue;
+      if (varMatches.length === 0) continue;
+      const rawArrays = [];
+      for (const vm of varMatches) {
+        const entries = vm[2].split(",").map((s) => s.trim().replace(/^['"]|['"]$/g, "")).filter(Boolean);
+        if (entries.length > 0) rawArrays.push({ varName: vm[1], entries });
+      }
+      if (rawArrays.length === 0) continue;
+      const resolvedUrlMap = /* @__PURE__ */ new Map();
+      const lienEntries = [];
+      for (const arr of rawArrays) {
+        for (const entry of arr.entries) {
+          if (entry.startsWith("lien:")) {
+            const lid = entry.slice(5);
+            const mt = epsMeta[lid];
+            if (Array.isArray(mt) && (mt[1] === 1 || mt[1] === 2)) continue;
+            lienEntries.push(entry);
+          }
+        }
+      }
+      if (lienEntries.length > 0 && epsJeton) {
+        const uniqueLiens = [...new Set(lienEntries)];
+        for (let b = 0; b < uniqueLiens.length; b += 20) {
+          const batch = uniqueLiens.slice(b, b + 20);
+          await Promise.all(
+            batch.map(async (entry) => {
+              const lid = entry.slice(5);
+              try {
+                const lr = await fetch(
+                  `https://anime-sama.to/api/lien.php?j=${encodeURIComponent(epsJeton)}&l=${encodeURIComponent(lid)}`,
+                  {
+                    headers: {
+                      "User-Agent": asUa,
+                      "Referer": subPageUrl,
+                      ...cookies ? { Cookie: cookies } : {}
+                    },
+                    signal: AbortSignal.timeout(6e3)
+                  }
+                );
+                if (lr.ok) {
+                  const ld = await lr.json().catch(() => null);
+                  if (ld && typeof ld.u === "string" && ld.u.startsWith("http")) {
+                    resolvedUrlMap.set(entry, ld.u);
+                  }
+                }
+              } catch {
+              }
+            })
+          );
+        }
+      }
       const lang = sub.isVF ? "VF" : "VOSTFR";
       const seasonNumber = sub.seasonNumber || 1;
       const cleanSeasonTitle = sub.label.replace(/\s*(?:\(VF\)|\(VOSTFR\)|VF|VOSTFR)\s*$/i, "").trim() || `Saison ${seasonNumber}`;
@@ -65281,7 +65373,7 @@ async function scrapeAnimeSamaLiveItem(urlOrSlug, publishImmediately = true) {
         });
       }
       const sData = seasonMap.get(seasonNumber);
-      const maxEpisodes = Math.max(...playerArrays.map((p) => p.urls.length));
+      const maxEpisodes = Math.max(...rawArrays.map((p) => p.entries.length));
       for (let i2 = 0; i2 < maxEpisodes; i2++) {
         const epNum = i2 + 1;
         if (!sData.episodesMap.has(epNum)) {
@@ -65292,37 +65384,14 @@ async function scrapeAnimeSamaLiveItem(urlOrSlug, publishImmediately = true) {
           });
         }
         const epData = sData.episodesMap.get(epNum);
-        for (let pIdx = 0; pIdx < playerArrays.length; pIdx++) {
-          const pArr = playerArrays[pIdx];
-          const embedUrl = pArr.urls[i2];
+        for (let pIdx = 0; pIdx < rawArrays.length; pIdx++) {
+          const rawEntry = rawArrays[pIdx].entries[i2];
+          if (!rawEntry) continue;
+          const embedUrl = rawEntry.startsWith("http") ? rawEntry : resolvedUrlMap.get(rawEntry) || "";
           if (!embedUrl || !embedUrl.startsWith("http")) continue;
-          let host = "serveur";
-          let hostLabel = `Lecteur ${pIdx + 1}`;
-          if (embedUrl.includes("ansembed") || embedUrl.includes("vidzy")) {
-            host = "vidzy";
-            hostLabel = "VIDZY HD";
-          } else if (embedUrl.includes("sibnet")) {
-            host = "sibnet";
-            hostLabel = "Sibnet HD";
-          } else if (embedUrl.includes("vk.com")) {
-            host = "vk";
-            hostLabel = "VK Player";
-          } else if (embedUrl.includes("sendvid")) {
-            host = "sendvid";
-            hostLabel = "Sendvid";
-          } else if (embedUrl.includes("voe")) {
-            host = "voe";
-            hostLabel = "VOE Fast";
-          } else if (embedUrl.includes("streamtape")) {
-            host = "streamtape";
-            hostLabel = "Streamtape";
-          } else if (embedUrl.includes("filemoon")) {
-            host = "filemoon";
-            hostLabel = "Filemoon";
-          } else if (embedUrl.includes("dood")) {
-            host = "doodstream";
-            hostLabel = "DoodStream";
-          }
+          const lid = rawEntry.startsWith("lien:") ? rawEntry.slice(5) : "";
+          const metaHint = lid && Array.isArray(epsMeta[lid]) ? String(epsMeta[lid][0] || "") : "";
+          const { host, hostLabel } = classifyAnimeSamaHost(embedUrl, metaHint, pIdx);
           const srvId = `srv-${slug}-s${seasonNumber}e${epNum}-${host}-${lang.toLowerCase()}-${pIdx}`;
           if (!epData.servers.some((s) => s.embedUrl === embedUrl)) {
             epData.servers.push({
@@ -65337,6 +65406,7 @@ async function scrapeAnimeSamaLiveItem(urlOrSlug, publishImmediately = true) {
             });
           }
         }
+        epData.servers = prioritizeWorkingServers(epData.servers);
       }
       totalDiscoveredEpisodes += maxEpisodes;
     } catch {
@@ -65496,6 +65566,207 @@ async function scrapeAnimeSamaLiveItem(urlOrSlug, publishImmediately = true) {
   };
   return { mediaItem, asItem, logs };
 }
+async function findAnimeSamaSlugForTitle(rawTitle) {
+  const cleanTitle = String(rawTitle || "").replace(/\((?:vf|vostfr|hd|4k|intégrale|saison\s*\d+)\)/gi, "").replace(/\s*[-:]\s*(?:saison|season)\s*\d+.*$/i, "").trim();
+  if (!cleanTitle) return null;
+  const norm = normalizeMediaTitle(cleanTitle);
+  const master = ANIME_SAMA_MASTER_CATALOG.find((a) => {
+    const t1 = normalizeMediaTitle(a.title);
+    const t2 = normalizeMediaTitle(a.originalTitle || "");
+    return t1 === norm || t2 === norm || norm.length >= 5 && (t1.includes(norm) || norm.includes(t1));
+  });
+  if (master) return master.slug;
+  const asUa = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36";
+  const slugify = (s) => s.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+  const directSlug = slugify(cleanTitle);
+  if (directSlug.length >= 2) {
+    try {
+      const probe = await fetch(`https://anime-sama.to/catalogue/${directSlug}/`, {
+        headers: { "User-Agent": asUa, "Referer": "https://anime-sama.to/" },
+        signal: AbortSignal.timeout(4500)
+      });
+      if (probe.ok) {
+        const html = await probe.text();
+        if (/panneauAnime\s*\(/i.test(html)) return directSlug;
+      }
+    } catch {
+    }
+  }
+  try {
+    const searchUrl = `https://anime-sama.to/catalogue/?search=${encodeURIComponent(cleanTitle)}`;
+    const sRes = await fetch(searchUrl, {
+      headers: { "User-Agent": asUa, "Referer": "https://anime-sama.to/catalogue/" },
+      signal: AbortSignal.timeout(5500)
+    });
+    if (sRes.ok) {
+      const sHtml = await sRes.text();
+      const cardMatches = [...sHtml.matchAll(/href=["']https?:\/\/anime-sama\.to\/catalogue\/([a-z0-9-]+)\/?["']/gi)];
+      const seen = /* @__PURE__ */ new Set();
+      for (const cm of cardMatches) {
+        const candSlug = cm[1].toLowerCase();
+        if (!candSlug || candSlug === "catalogue" || seen.has(candSlug)) continue;
+        seen.add(candSlug);
+        return candSlug;
+      }
+    }
+  } catch {
+  }
+  return null;
+}
+function isAnimeCatalogEntry(m) {
+  if (!m) return false;
+  if (m.category === "drama-short" || m.isShortDrama) return false;
+  if (m.category === "anime") return true;
+  const src = String(m.sourceSite || "").toLowerCase();
+  const id = String(m.id || "").toLowerCase();
+  if (src.includes("manga") || src.includes("anime") || id.startsWith("fm-") || id.startsWith("as-")) return true;
+  return Array.isArray(m.genres) && m.genres.some((g) => /anime|manga|animation|shonen|seinen/i.test(String(g || "")));
+}
+app.post("/api/animes/migrate-to-anime-sama", async (req, res) => {
+  try {
+    const offset = Math.max(0, Number(req.body?.offset || 0));
+    const batchSize = Math.min(20, Math.max(1, Number(req.body?.batchSize || 8)));
+    const catalog = readCatalogDb();
+    const animeIndices = [];
+    catalog.forEach((item, idx) => {
+      if (isAnimeCatalogEntry(item)) animeIndices.push(idx);
+    });
+    const sliceIndices = animeIndices.slice(offset, offset + batchSize);
+    let migratedCount = 0;
+    let skippedCount = 0;
+    let notFoundCount = 0;
+    const details = [];
+    for (const catIdx of sliceIndices) {
+      const item = catalog[catIdx];
+      if (!item) continue;
+      const existingServers = [
+        ...Array.isArray(item.servers) ? item.servers : [],
+        ...item.seasons?.[0]?.episodes?.[0]?.servers || []
+      ];
+      const alreadyHasAnsembed = existingServers.some(
+        (s) => /ansembed\.|vidmoly\./i.test(String(s?.embedUrl || ""))
+      );
+      if (alreadyHasAnsembed && req.body?.force !== true) {
+        if (Array.isArray(item.seasons)) {
+          item.seasons = item.seasons.map((s) => ({
+            ...s,
+            episodes: Array.isArray(s.episodes) ? s.episodes.map((ep) => {
+              const sorted = prioritizeWorkingServers(ep.servers || []);
+              return { ...ep, servers: sorted, directVideoUrl: sorted[0]?.embedUrl || ep.directVideoUrl };
+            }) : s.episodes
+          }));
+        }
+        if (Array.isArray(item.servers)) {
+          item.servers = prioritizeWorkingServers(item.servers);
+          item.directVideoUrl = item.servers[0]?.embedUrl || item.seasons?.[0]?.episodes?.[0]?.directVideoUrl || item.directVideoUrl;
+        }
+        skippedCount++;
+        details.push({ title: item.title, status: "already_migrated" });
+        continue;
+      }
+      const slug = await findAnimeSamaSlugForTitle(item.title);
+      if (!slug) {
+        notFoundCount++;
+        details.push({ title: item.title, status: "not_found_on_anime_sama" });
+        continue;
+      }
+      try {
+        const scraped = await scrapeAnimeSamaLiveItem(slug, item.isPublished !== false);
+        const asSeasons = Array.isArray(scraped.mediaItem?.seasons) ? scraped.mediaItem.seasons : [];
+        const realAsServersCount = asSeasons.reduce(
+          (acc, s) => acc + (s.episodes || []).reduce(
+            (eAcc, ep) => eAcc + (ep.servers || []).filter(
+              (srv) => srv?.embedUrl && !srv.embedUrl.includes(`vidzy.cc/embed-${slug}-`) && !srv.embedUrl.includes("ansembed.net/embed-" + slug)
+            ).length,
+            0
+          ),
+          0
+        );
+        if (realAsServersCount === 0) {
+          notFoundCount++;
+          details.push({ title: item.title, status: "no_live_servers", slug });
+          continue;
+        }
+        const asEpLookup = /* @__PURE__ */ new Map();
+        for (const s of asSeasons) {
+          const sNum = Number(s.seasonNumber || 1);
+          for (const ep of s.episodes || []) {
+            const eNum = Number(ep.episodeNumber || 1);
+            const validSrvs = (ep.servers || []).filter(
+              (srv) => srv?.embedUrl && !srv.embedUrl.includes(`vidzy.cc/embed-${slug}-`)
+            );
+            if (validSrvs.length > 0) {
+              asEpLookup.set(`${sNum}:${eNum}`, validSrvs);
+            }
+          }
+        }
+        let addedServers = 0;
+        const currentSeasons = Array.isArray(item.seasons) ? item.seasons : [];
+        if (currentSeasons.length > 0) {
+          item.seasons = currentSeasons.map((s, sIdx) => {
+            const sNum = Number(s.seasonNumber || sIdx + 1);
+            return {
+              ...s,
+              episodes: Array.isArray(s.episodes) ? s.episodes.map((ep, eIdx) => {
+                const eNum = Number(ep.episodeNumber || eIdx + 1);
+                const newAsSrvs = asEpLookup.get(`${sNum}:${eNum}`) || [];
+                const prevSrvs = Array.isArray(ep.servers) ? ep.servers : [];
+                const seenUrls = new Set(prevSrvs.map((x) => x.embedUrl));
+                const merged = [...prevSrvs];
+                for (const ns of newAsSrvs) {
+                  if (!seenUrls.has(ns.embedUrl)) {
+                    merged.push(ns);
+                    seenUrls.add(ns.embedUrl);
+                    addedServers++;
+                  }
+                }
+                const sorted = prioritizeWorkingServers(merged);
+                return {
+                  ...ep,
+                  servers: sorted,
+                  directVideoUrl: sorted[0]?.embedUrl || ep.directVideoUrl
+                };
+              }) : s.episodes
+            };
+          });
+        } else if (asSeasons.length > 0) {
+          item.seasons = asSeasons;
+          addedServers = realAsServersCount;
+        }
+        const ep0Servers = item.seasons?.[0]?.episodes?.[0]?.servers || [];
+        const mergedTop = prioritizeWorkingServers([
+          ...Array.isArray(item.servers) ? item.servers : [],
+          ...ep0Servers.slice(0, 4)
+        ]);
+        item.servers = mergedTop;
+        item.directVideoUrl = mergedTop[0]?.embedUrl || item.seasons?.[0]?.episodes?.[0]?.directVideoUrl || item.directVideoUrl;
+        migratedCount++;
+        details.push({ title: item.title, status: "migrated", slug, addedServers });
+      } catch (err) {
+        notFoundCount++;
+        details.push({ title: item.title, status: "error: " + err.message, slug });
+      }
+    }
+    writeCatalogDb(catalog);
+    _mobileCatalogResponseCache = null;
+    _mobileCatalogLiteResponseCache = null;
+    _adminCatalogResponseCache = null;
+    broadcastMobileSync("catalog_updated", { count: catalog.length, lastUpdated: (/* @__PURE__ */ new Date()).toISOString() });
+    return res.json({
+      success: true,
+      totalAnimes: animeIndices.length,
+      processed: sliceIndices.length,
+      nextOffset: offset + sliceIndices.length,
+      done: offset + sliceIndices.length >= animeIndices.length,
+      migratedCount,
+      skippedCount,
+      notFoundCount,
+      details
+    });
+  } catch (err) {
+    return res.status(500).json({ success: false, error: err.message });
+  }
+});
 app.post("/api/anime-sama/search", async (req, res) => {
   try {
     const { query = "", genre = "all", studio = "all", language = "all" } = req.body;

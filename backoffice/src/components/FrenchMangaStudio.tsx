@@ -140,6 +140,50 @@ export const FrenchMangaStudio: React.FC<FrenchMangaStudioProps> = ({
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [publishImmediately, setPublishImmediately] = useState<boolean>(true);
   const [notifyOnImport, setNotifyOnImport] = useState<boolean>(false);
+  const [isMigratingAnimeSama, setIsMigratingAnimeSama] = useState<boolean>(false);
+  const [migrateStatusText, setMigrateStatusText] = useState<string>('');
+
+  const handleMigrateAllToAnimeSama = async () => {
+    if (isMigratingAnimeSama) return;
+    setIsMigratingAnimeSama(true);
+    setMigrateStatusText('Initialisation de la bascule vers Anime-Sama...');
+    let offset = 0;
+    let totalMigrated = 0;
+    let totalSkipped = 0;
+    let totalNotFound = 0;
+    try {
+      while (true) {
+        const res = await fetch('/api/animes/migrate-to-anime-sama', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ offset, batchSize: 8 }),
+        });
+        const data = await res.json();
+        if (!res.ok || !data.success) {
+          throw new Error(data.error || `HTTP ${res.status}`);
+        }
+        totalMigrated += Number(data.migratedCount || 0);
+        totalSkipped += Number(data.skippedCount || 0);
+        totalNotFound += Number(data.notFoundCount || 0);
+        const total = Number(data.totalAnimes || 0);
+        const doneCount = Math.min(Number(data.nextOffset || 0), total);
+        const pct = total > 0 ? Math.round((doneCount / total) * 100) : 100;
+        setMigrateStatusText(`Bascule Anime-Sama : ${doneCount}/${total} (${pct}%) • ${totalMigrated} migrés`);
+        if (data.done || total === 0) break;
+        offset = data.nextOffset;
+      }
+      showToast(
+        `✅ Migration Anime-Sama terminée : ${totalMigrated} animés basculés, ${totalSkipped} déjà à jour, ${totalNotFound} non trouvés (aucune donnée perdue).`,
+        'success'
+      );
+      setMigrateStatusText('');
+    } catch (e: any) {
+      showToast('❌ Erreur migration Anime-Sama : ' + e.message, 'error');
+      setMigrateStatusText('');
+    } finally {
+      setIsMigratingAnimeSama(false);
+    }
+  };
 
   // Batch Import Progress State
   const [isBatchImporting, setIsBatchImporting] = useState<boolean>(false);
@@ -742,6 +786,16 @@ export const FrenchMangaStudio: React.FC<FrenchMangaStudioProps> = ({
             />
             <span className="font-bold">🔔 Envoyer la notification push automatique</span>
           </label>
+
+          <button
+            onClick={handleMigrateAllToAnimeSama}
+            disabled={isMigratingAnimeSama}
+            title="Ajoute automatiquement les serveurs Anime-Sama (ansembed, VOE, Uqload) en Serveur 1 sur tous les animés déjà importés sans perdre aucune donnée"
+            className="flex items-center gap-2 px-4 py-2 rounded-xl bg-gradient-to-r from-indigo-600 to-violet-600 hover:from-indigo-500 hover:to-violet-500 text-white font-bold text-xs shadow-lg shadow-indigo-600/30 transition-all cursor-pointer disabled:opacity-50"
+          >
+            <RefreshCw className={`w-4 h-4 ${isMigratingAnimeSama ? 'animate-spin' : ''}`} />
+            <span>{isMigratingAnimeSama ? migrateStatusText : '🔄 Migrer vers Anime-Sama'}</span>
+          </button>
 
           <button
             onClick={handleBatchImport}
