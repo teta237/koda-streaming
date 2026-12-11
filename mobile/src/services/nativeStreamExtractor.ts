@@ -28,6 +28,7 @@ const DRAMAFRE_CDN_PLATFORMS = new Set([
 ]);
 
 const localStreamCache = new Map<string, { result: ExtractedStreamResult; expiresAt: number }>();
+const animeSamaJetonCache = new Map<string, { jeton: string; expiresAt: number }>();
 
 async function nativeGetText(
   url: string,
@@ -136,6 +137,39 @@ export async function extractStreamLocally(embedUrl: string): Promise<ExtractedS
   const cached = localStreamCache.get(embedUrl);
   if (cached && cached.expiresAt > now) {
     return cached.result;
+  }
+
+  // 0. Anime-Sama on-demand link token (#lien=<id>) -> resolve real embed on the phone (zero VPS 429 rate-limit!)
+  if (embedUrl.includes('anime-sama.to/catalogue/') && embedUrl.includes('#lien=')) {
+    try {
+      const [pageUrl, hashPart] = embedUrl.split('#lien=');
+      const lid = (hashPart || '').trim();
+      if (pageUrl && lid) {
+        let jetonEntry = animeSamaJetonCache.get(pageUrl);
+        if (!jetonEntry || jetonEntry.expiresAt <= now) {
+          const pageHtml = await nativeGetText(pageUrl, { Referer: 'https://anime-sama.to/' }, 8000);
+          const jm = pageHtml.match(/epsJeton\s*=\s*["']([^"']+)["']/);
+          if (jm && jm[1]) {
+            jetonEntry = { jeton: jm[1], expiresAt: now + 3600000 };
+            animeSamaJetonCache.set(pageUrl, jetonEntry);
+          }
+        }
+        if (jetonEntry?.jeton) {
+          const apiUrl = `https://anime-sama.to/api/lien.php?j=${encodeURIComponent(jetonEntry.jeton)}&l=${encodeURIComponent(lid)}`;
+          const rawJson = await nativeGetText(apiUrl, { Referer: pageUrl }, 7000);
+          const parsed = JSON.parse(rawJson);
+          if (parsed && typeof parsed.u === 'string' && parsed.u.startsWith('http')) {
+            const inner = await extractStreamLocally(parsed.u);
+            if (inner) {
+              localStreamCache.set(embedUrl, { result: inner, expiresAt: now + 3600000 * 2 });
+              return inner;
+            }
+          }
+        }
+      }
+    } catch {
+      // fall through
+    }
   }
 
   let host = '';
