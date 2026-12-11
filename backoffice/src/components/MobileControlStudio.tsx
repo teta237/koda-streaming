@@ -102,23 +102,43 @@ export const MobileControlStudio: React.FC<MobileControlStudioProps> = ({ showTo
     setIsUploadingApk(true);
     setApkUploadProgress(0);
     try {
-      const CHUNK_SIZE = 1024 * 1024; // 1 MB chunks (never times out or OOMs)
+      const CHUNK_SIZE = 512 * 1024; // 512 KB chunks with automatic 5x retry + exact byte offset
       const totalChunks = Math.ceil(apkFile.size / CHUNK_SIZE);
       for (let i = 0; i < totalChunks; i++) {
         const start = i * CHUNK_SIZE;
         const end = Math.min(apkFile.size, start + CHUNK_SIZE);
         const chunk = apkFile.slice(start, end);
-        const chunkRes = await fetch('/api/mobile/apk/upload-chunk', {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/octet-stream',
-            'x-chunk-index': String(i),
-          },
-          body: chunk,
-        });
-        const chunkData = await chunkRes.json();
-        if (!chunkRes.ok || !chunkData.success) {
-          throw new Error(chunkData.error || `Erreur envoi bloc ${i + 1}/${totalChunks}`);
+
+        let lastErr: any = null;
+        let uploaded = false;
+        for (let attempt = 1; attempt <= 5; attempt++) {
+          try {
+            const controller = new AbortController();
+            const timer = setTimeout(() => controller.abort(), 45000);
+            const chunkRes = await fetch('/api/mobile/apk/upload-chunk', {
+              method: 'POST',
+              headers: {
+                'Content-Type': 'application/octet-stream',
+                'x-chunk-index': String(i),
+                'x-chunk-offset': String(start),
+              },
+              body: chunk,
+              signal: controller.signal,
+            });
+            clearTimeout(timer);
+            const chunkData = await chunkRes.json().catch(() => ({}));
+            if (chunkRes.ok && chunkData.success) {
+              uploaded = true;
+              break;
+            }
+            lastErr = new Error(chunkData.error || `HTTP ${chunkRes.status} sur bloc ${i + 1}/${totalChunks}`);
+          } catch (err: any) {
+            lastErr = err;
+          }
+          await new Promise((r) => setTimeout(r, attempt * 1000));
+        }
+        if (!uploaded) {
+          throw lastErr || new Error(`Échec envoi bloc ${i + 1}/${totalChunks}`);
         }
         setApkUploadProgress(Math.round(((i + 1) / totalChunks) * 100));
       }

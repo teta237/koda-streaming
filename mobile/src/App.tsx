@@ -337,6 +337,32 @@ export const App: React.FC = () => {
 
   // Handler: When user clicks on an external OS push, in-app banner, or drawer item
   const handleAnnouncementAction = useCallback((announcement: PushNotificationPayload | InAppAnnouncementPayload) => {
+    // 0a. Native APK Update push tap -> immediately prompt user to download & install APK
+    if ((announcement.actionType as string) === 'apk_update') {
+      setActivePushNotification(null);
+      setActiveInAppAnnouncement(null);
+      checkApkUpdate(true).then((info) => {
+        if (info) setApkUpdate(info);
+      }).catch(() => {});
+      return;
+    }
+
+    // 0b. OTA Web Bundle Update push tap -> install silently in background
+    if ((announcement.actionType as string) === 'ota_update') {
+      setActivePushNotification(null);
+      setActiveInAppAnnouncement(null);
+      checkOtaUpdate().then((info) => {
+        if (info && info.updateAvailable) {
+          setOtaUpdate(info);
+          setIsApplyingOta(true);
+          applyOtaUpdate(info)
+            .catch(() => {})
+            .finally(() => setIsApplyingOta(false));
+        }
+      }).catch(() => {});
+      return;
+    }
+
     // 1. Direct Media Redirect (Film, Série ou Short Drama)
     if (announcement.actionType === 'media' && announcement.targetMediaId) {
       const targetId = announcement.targetMediaId;

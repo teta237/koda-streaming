@@ -102,9 +102,9 @@ export interface ApkUpdateInfo {
   forceUpdate: boolean;
 }
 
-export const CURRENT_APK_VERSION = '1.0.0';
+export const CURRENT_APK_VERSION = '1.0.2';
 
-export async function checkApkUpdate(): Promise<ApkUpdateInfo | null> {
+export async function checkApkUpdate(forceCheck = false): Promise<ApkUpdateInfo | null> {
   try {
     const base = getBaseApiUrl();
     const resp = await fetch(`${base}/api/app-config?t=${Date.now()}`, { cache: 'no-store' });
@@ -115,7 +115,7 @@ export async function checkApkUpdate(): Promise<ApkUpdateInfo | null> {
 
     const latest = String(cfg.latestAppVersion).trim();
     const installed = localStorage.getItem('koda_apk_version') || CURRENT_APK_VERSION;
-    if (latest === installed) return null;
+    if (!forceCheck && latest === installed) return null;
 
     const apkUrl = cfg.updateUrl.startsWith('http')
       ? cfg.updateUrl

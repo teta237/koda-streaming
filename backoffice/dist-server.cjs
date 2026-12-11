@@ -53579,7 +53579,7 @@ var activeVisitors = /* @__PURE__ */ new Map();
 app.use((req, res, next) => {
   res.header("Access-Control-Allow-Origin", "*");
   res.header("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS");
-  res.header("Access-Control-Allow-Headers", "Origin, X-Requested-With, Content-Type, Accept, Authorization");
+  res.header("Access-Control-Allow-Headers", "Origin, X-Requested-With, Content-Type, Accept, Authorization, x-chunk-index, x-chunk-offset, x-apk-version, x-apk-changelog, x-apk-force");
   if (req.method === "OPTIONS") {
     return res.sendStatus(200);
   }
@@ -62716,6 +62716,91 @@ app.get("/api/mobile/ota/check", (req, res) => {
     files
   });
 });
+async function dispatchSystemPushToMobiles(payload) {
+  try {
+    const newPush = {
+      id: `push-sys-${Date.now()}`,
+      title: payload.title,
+      body: payload.body,
+      imageUrl: payload.imageUrl || "",
+      actionType: payload.actionType,
+      targetMediaId: "",
+      targetUrl: payload.targetUrl || "",
+      targetTab: payload.targetTab || "",
+      audience: "all",
+      priority: "high",
+      sentAt: (/* @__PURE__ */ new Date()).toISOString()
+    };
+    try {
+      const history = readPushHistory();
+      history.unshift(newPush);
+      writePushHistory(history.slice(0, 100));
+    } catch {
+    }
+    broadcastMobileSync("push_notification", newPush);
+    const deviceTokens = readPushTokens();
+    const saPath = import_path.default.resolve(process.env.FIREBASE_SERVICE_ACCOUNT_PATH || "firebase-service-account.json");
+    const saEnvJson = process.env.FIREBASE_SERVICE_ACCOUNT_JSON || "";
+    if (deviceTokens.length > 0 && (saEnvJson || import_fs.default.existsSync(saPath))) {
+      const sa = saEnvJson ? JSON.parse(saEnvJson) : JSON.parse(import_fs.default.readFileSync(saPath, "utf8"));
+      const crypto3 = await import("crypto");
+      const now = Math.floor(Date.now() / 1e3);
+      const b64 = (obj) => Buffer.from(JSON.stringify(obj)).toString("base64url");
+      const unsignedJwt = `${b64({ alg: "RS256", typ: "JWT" })}.${b64({
+        iss: sa.client_email,
+        scope: "https://www.googleapis.com/auth/firebase.messaging",
+        aud: "https://oauth2.googleapis.com/token",
+        iat: now,
+        exp: now + 3600
+      })}`;
+      const signer = crypto3.createSign("RSA-SHA256");
+      signer.update(unsignedJwt);
+      const signature = signer.sign(sa.private_key, "base64url");
+      const tokenResp = await fetch("https://oauth2.googleapis.com/token", {
+        method: "POST",
+        headers: { "Content-Type": "application/x-www-form-urlencoded" },
+        body: new URLSearchParams({
+          grant_type: "urn:ietf:params:oauth:grant-type:jwt-bearer",
+          assertion: `${unsignedJwt}.${signature}`
+        })
+      });
+      const tokenData = await tokenResp.json();
+      if (tokenData.access_token && sa.project_id) {
+        const fcmEndpoint = `https://fcm.googleapis.com/v1/projects/${sa.project_id}/messages:send`;
+        await Promise.allSettled(
+          deviceTokens.map(
+            (devToken) => fetch(fcmEndpoint, {
+              method: "POST",
+              headers: {
+                Authorization: `Bearer ${tokenData.access_token}`,
+                "Content-Type": "application/json"
+              },
+              body: JSON.stringify({
+                message: {
+                  token: devToken,
+                  notification: { title: newPush.title, body: newPush.body },
+                  android: {
+                    priority: "HIGH",
+                    notification: { channel_id: "koda_high_priority", sound: "default" }
+                  },
+                  data: {
+                    pushId: String(newPush.id),
+                    actionType: String(newPush.actionType),
+                    targetMediaId: "",
+                    targetUrl: String(newPush.targetUrl || ""),
+                    targetTab: String(newPush.targetTab || "")
+                  }
+                }
+              })
+            })
+          )
+        );
+      }
+    }
+  } catch (err) {
+    console.warn("[System Push] Warning:", err?.message);
+  }
+}
 app.post("/api/mobile/ota/publish", async (req, res) => {
   try {
     const { version: version5, notes = "Nouvelles fonctionnalit\xE9s et am\xE9liorations Koda", skipBuild = false } = req.body || {};
@@ -62738,6 +62823,12 @@ app.post("/api/mobile/ota/publish", async (req, res) => {
     import_fs.default.mkdirSync(import_path.default.dirname(OTA_MANIFEST_PATH), { recursive: true });
     import_fs.default.writeFileSync(OTA_MANIFEST_PATH, JSON.stringify(manifest, null, 2), "utf8");
     broadcastMobileSync("ota_update_available", manifest);
+    dispatchSystemPushToMobiles({
+      title: `\u26A1 Mise \xE0 jour rapide Koda v${targetVersion}`,
+      body: `${notes} \u2014 Touchez pour installer en arri\xE8re-plan.`,
+      actionType: "ota_update"
+    }).catch(() => {
+    });
     res.json({ success: true, manifest, fileCount: listDistFilesRecursively(MOBILE_DIST_DIR).length });
   } catch (err) {
     res.status(500).json({ success: false, error: err.message });
@@ -62749,16 +62840,25 @@ app.post("/api/mobile/apk/upload-chunk", import_express.default.raw({ type: "*/*
   try {
     const buf = req.body;
     const chunkIndex = Number(req.headers["x-chunk-index"] || 0);
+    const hasOffset = req.headers["x-chunk-offset"] !== void 0;
+    const chunkOffset = Number(req.headers["x-chunk-offset"] || 0);
     if (!Buffer.isBuffer(buf) || buf.length === 0) {
       return res.status(400).json({ success: false, error: "Chunk vide." });
     }
     import_fs.default.mkdirSync(import_path.default.dirname(APK_PART_PATH), { recursive: true });
-    if (chunkIndex === 0) {
+    if (chunkIndex === 0 && (!hasOffset || chunkOffset === 0)) {
       import_fs.default.writeFileSync(APK_PART_PATH, buf);
+    } else if (hasOffset && Number.isFinite(chunkOffset) && chunkOffset >= 0) {
+      const fd = import_fs.default.openSync(APK_PART_PATH, import_fs.default.existsSync(APK_PART_PATH) ? "r+" : "w+");
+      try {
+        import_fs.default.writeSync(fd, buf, 0, buf.length, chunkOffset);
+      } finally {
+        import_fs.default.closeSync(fd);
+      }
     } else {
       import_fs.default.appendFileSync(APK_PART_PATH, buf);
     }
-    return res.json({ success: true, chunkIndex, bytes: buf.length });
+    return res.json({ success: true, chunkIndex, offset: chunkOffset, bytes: buf.length });
   } catch (err) {
     return res.status(500).json({ success: false, error: err.message });
   }
@@ -62787,6 +62887,13 @@ app.post("/api/mobile/apk/finalize", (req, res) => {
       forceUpdate: updatedConfig.forceUpdate,
       changelog: updatedConfig.updateChangelog,
       updateUrl: "/api/mobile/apk/download"
+    });
+    dispatchSystemPushToMobiles({
+      title: `\u{1F680} Mise \xE0 jour Koda v${updatedConfig.latestAppVersion} disponible !`,
+      body: `${updatedConfig.updateChangelog} \u2014 Touchez pour installer.`,
+      actionType: "apk_update",
+      targetUrl: "/api/mobile/apk/download"
+    }).catch(() => {
     });
     return res.json({
       success: true,
