@@ -54787,6 +54787,14 @@ function hasHealthyPlayableServer(item) {
     }
   }
   if (urls.length === 0) return false;
+  const isAnimeItem = item.category === "anime" || String(item.sourceSite || "").toLowerCase().includes("manga") || String(item.sourceSite || "").toLowerCase().includes("anime") || String(item.id || "").toLowerCase().startsWith("fm-") || Array.isArray(item.genres) && item.genres.some((g) => /anime|manga|animation/i.test(String(g || "")));
+  if (isAnimeItem) {
+    const hasNonVidzyFsvid = urls.some((u) => {
+      const low = u.toLowerCase();
+      return isExtractablePlayableUrl(low) && !low.includes("vidzy.") && !low.includes("fsvid.");
+    });
+    if (!hasNonVidzyFsvid) return false;
+  }
   return urls.some((u) => isExtractablePlayableUrl(u));
 }
 app.get(["/api/mobile/catalog", "/api/mobile/sync"], (req, res) => {

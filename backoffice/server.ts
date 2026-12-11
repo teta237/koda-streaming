@@ -1395,6 +1395,21 @@ function hasHealthyPlayableServer(item: any): boolean {
   }
   if (urls.length === 0) return false;
 
+  // Test mode: hide animes that ONLY have VIDZY HD and/or FSVid (keep only animes with LuluVid or other playable hosts)
+  const isAnimeItem =
+    item.category === 'anime' ||
+    String(item.sourceSite || '').toLowerCase().includes('manga') ||
+    String(item.sourceSite || '').toLowerCase().includes('anime') ||
+    String(item.id || '').toLowerCase().startsWith('fm-') ||
+    (Array.isArray(item.genres) && item.genres.some((g: any) => /anime|manga|animation/i.test(String(g || ''))));
+  if (isAnimeItem) {
+    const hasNonVidzyFsvid = urls.some((u) => {
+      const low = u.toLowerCase();
+      return isExtractablePlayableUrl(low) && !low.includes('vidzy.') && !low.includes('fsvid.');
+    });
+    if (!hasNonVidzyFsvid) return false;
+  }
+
   // Strictly keep item ONLY if at least one server URL is genuinely extractable and currently UP
   return urls.some((u) => isExtractablePlayableUrl(u));
 }
