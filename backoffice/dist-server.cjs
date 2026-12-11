@@ -54426,9 +54426,10 @@ function prioritizeWorkingServers(servers = [], filterDown = false) {
     const u = String(s?.directUrl || s?.embedUrl || "").toLowerCase();
     const h = String(s?.host || "").toLowerCase();
     if (u.includes(".m3u8") || u.includes(".mp4")) return 1e3;
-    if (h.includes("dramawave") || h.includes("dramapops") || h.includes("flextv") || h.includes("dailymotion") || h.includes("youtube")) return 950;
-    if (h.includes("fsvid") || u.includes("fsvid.") || h.includes("lplaygo") || u.includes("lplaygo.") || h.includes("lulustream") || u.includes("lulustream.") || h.includes("luluvid") || u.includes("luluvid.") || h.includes("sendvid") || u.includes("sendvid.")) return 900;
-    if (h.includes("vidzy") || u.includes("vidzy.")) return STREAM_HOST_HEALTH["vidzy.org"]?.healthy ? 850 : 10;
+    if (h.includes("dramawave") || h.includes("dramapops") || h.includes("flextv") || h.includes("dailymotion") || h.includes("youtube")) return 960;
+    if (h.includes("vidzy") || u.includes("vidzy.")) return STREAM_HOST_HEALTH["vidzy.org"]?.healthy ? 950 : 10;
+    if (h.includes("fsvid") || u.includes("fsvid.")) return 940;
+    if (h.includes("lplaygo") || u.includes("lplaygo.") || h.includes("lulustream") || u.includes("lulustream.") || h.includes("luluvid") || u.includes("luluvid.") || h.includes("sendvid") || u.includes("sendvid.")) return 900;
     if (h.includes("sibnet") || u.includes("sibnet.") || h.includes("voe") || u.includes("voe.") || h.includes("uqload") || u.includes("uqload.") || h.includes("vidara") || u.includes("vidara.")) return 700;
     if (u.includes("fsprotect.link")) return 5;
     if (u.startsWith("http")) return 500;
@@ -63230,6 +63231,17 @@ function decodeVidzy(s, hostname = "vidzy.cc") {
 }
 function unpackPackedJs(code) {
   try {
+    const m = code.match(/eval\(function\(p,a,c,k,e,[dr]\)\{[\s\S]*?\}\('([\s\S]*?)',\s*(\d+),\s*(\d+),\s*'([\s\S]*?)'\.split\(['"]\|['"]\)/);
+    if (m) {
+      const p = m[1];
+      const a = parseInt(m[2], 10);
+      let c = parseInt(m[3], 10);
+      const ks = m[4].split("|");
+      const enc = (n) => (n < a ? "" : enc(Math.floor(n / a))) + ((n = n % a) > 35 ? String.fromCharCode(n + 29) : n.toString(36));
+      const dict = {};
+      while (c--) dict[enc(c)] = ks[c] || enc(c);
+      return p.replace(/\b\w+\b/g, (w) => dict[w] || w);
+    }
     const trimmed = code.trim();
     if (trimmed.startsWith("eval(")) {
       const depacked = new Function("return " + trimmed.replace(/^eval\(/, "(").replace(/;\s*$/, ""))();

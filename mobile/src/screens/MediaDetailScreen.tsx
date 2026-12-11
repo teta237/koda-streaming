@@ -436,9 +436,10 @@ export const MediaDetailScreen: React.FC<MediaDetailScreenProps> = ({
     const scoreCandidate = (u: string) => {
       const l = u.toLowerCase();
       if (l.includes('.m3u8') || l.includes('.mp4')) return 0;
-      if (l.includes('fsvid.') || l.includes('vidzy.') || l.includes('lplaygo.') || l.includes('lulustream.')) return 1;
+      if (l.includes('vidzy.') || l.includes('fsvid.')) return 1;
+      if (l.includes('lplaygo.') || l.includes('lulustream.') || l.includes('luluvid.') || l.includes('sendvid.')) return 2;
       if (l.includes('fsprotect.')) return 4;
-      return 2;
+      return 3;
     };
     const candidateUrls = [...rawCandidates].sort((a, b) => scoreCandidate(a) - scoreCandidate(b));
     candidateUrlsRef.current = candidateUrls;
@@ -563,38 +564,8 @@ export const MediaDetailScreen: React.FC<MediaDetailScreenProps> = ({
     };
   }, [media.id, selectedEpisode?.id, selectedLanguage, isHydrated, hydratedMedia]);
 
-  // Silent automatic failover to Native ExoPlayer (ONLY after user clicked Play!) or next backup server
+  // Silent inline automatic failover to next backup server / proxy (NEVER auto-enlarges to fullscreen!)
   const switchToNextBackupServer = async (): Promise<boolean> => {
-    if (
-      hasStartedRef.current &&
-      Capacitor.isNativePlatform() &&
-      resolvedStreamUrl &&
-      !resolvedStreamUrl.includes('/api/proxy-stream') &&
-      !triedNativeExoRef.current
-    ) {
-      triedNativeExoRef.current = true;
-      try {
-        const res = await playWithNativeExoPlayer({
-          url: resolvedStreamUrl,
-          title: activeMedia.title,
-          subtitle: selectedEpisode?.title || '',
-          headers: streamHeaders,
-          startPositionSec: videoRef.current?.currentTime || 0,
-        });
-        if (res && !res.error) {
-          if (videoRef.current && res.positionSec > 0) {
-            videoRef.current.currentTime = res.positionSec;
-            setCurrentTime(res.positionSec);
-          }
-          setIsBuffering(false);
-          setIsPlaying(false);
-          return true;
-        }
-      } catch {
-        // Fall through to next backup server
-      }
-    }
-
     const urls = candidateUrlsRef.current;
     const base = getBaseApiUrl();
     for (let nextIdx = currentCandidateIdxRef.current + 1; nextIdx < urls.length; nextIdx++) {
@@ -1093,8 +1064,8 @@ export const MediaDetailScreen: React.FC<MediaDetailScreenProps> = ({
           }}
         />
 
-        {/* ERREUR FLUX SOURCE (JAMAIS DE VIDÉO PAR DÉFAUT) */}
-        {streamError && hasStarted && !isAdActive && (
+        {/* ERREUR FLUX SOURCE (UNIQUEMENT SI TOUS LES SERVEURS ONT ÉCHOUÉ APRÈS RÉSOLUTION) */}
+        {streamError && hasStarted && !isResolvingStream && !resolvedStreamUrl && !embedFallbackUrl && !isAdActive && (
           <div className="absolute inset-0 z-20 bg-black/90 flex flex-col items-center justify-center p-4 text-center gap-2">
             <p className="text-xs font-bold text-rose-400">{streamError}</p>
             <p className="text-[11px] text-slate-400">Changez de serveur ou de langue (VF / VOSTFR).</p>

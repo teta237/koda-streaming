@@ -102,7 +102,7 @@ export interface ApkUpdateInfo {
   forceUpdate: boolean;
 }
 
-export const CURRENT_APK_VERSION = '1.0.2';
+export const CURRENT_APK_VERSION = '1.0.3';
 
 export async function checkApkUpdate(forceCheck = false): Promise<ApkUpdateInfo | null> {
   try {
