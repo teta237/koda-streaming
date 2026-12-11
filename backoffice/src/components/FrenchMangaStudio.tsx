@@ -145,6 +145,59 @@ export const FrenchMangaStudio: React.FC<FrenchMangaStudioProps> = ({
   const [notifyOnImport, setNotifyOnImport] = useState<boolean>(false);
   const [isMigratingAnimeSama, setIsMigratingAnimeSama] = useState<boolean>(false);
   const [migrateStatusText, setMigrateStatusText] = useState<string>('');
+  const [migrationStatus, setMigrationStatus] = useState<{
+    totalAnimes: number;
+    migratedCount: number;
+    pendingCount: number;
+    migrated: Array<{ id: string; title: string; poster: string; seasonsCount: number; mainHost: string; hosts: string[] }>;
+    pending: Array<{ id: string; title: string; poster: string; seasonsCount: number; mainHost: string; hosts: string[] }>;
+  } | null>(null);
+  const [showMigrationModal, setShowMigrationModal] = useState<boolean>(false);
+  const [migrationModalTab, setMigrationModalTab] = useState<'pending' | 'migrated'>('pending');
+  const [slugOverrides, setSlugOverrides] = useState<Record<string, string>>({});
+  const [migratingSingleId, setMigratingSingleId] = useState<string | null>(null);
+
+  const loadMigrationStatus = useCallback(async () => {
+    try {
+      const res = await fetch('/api/animes/migration-status');
+      const data = await res.json();
+      if (data.success) setMigrationStatus(data);
+    } catch {}
+  }, []);
+
+  React.useEffect(() => {
+    loadMigrationStatus();
+  }, [loadMigrationStatus]);
+
+  // Load initial Anime-Sama list on mount so covers & items match the active source immediately
+  React.useEffect(() => {
+    fetchCategoryItems('popular', 1, undefined, 'anime-sama');
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const handleMigrateSingleAnime = async (targetId: string) => {
+    setMigratingSingleId(targetId);
+    try {
+      const slugOverride = (slugOverrides[targetId] || '').trim();
+      const res = await fetch('/api/animes/migrate-to-anime-sama', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ targetId, slugOverride: slugOverride || undefined, force: true }),
+      });
+      const data = await res.json();
+      const st = data?.details?.[0]?.status;
+      if (data.success && data.migratedCount > 0) {
+        showToast(`✅ "${data.details[0].title}" migré vers Anime-Sama (${data.details[0].addedServers} serveurs) !`, 'success');
+        await loadMigrationStatus();
+      } else {
+        showToast(`⚠️ Impossible de trouver automatiquement "${data?.details?.[0]?.title || targetId}" (${st || 'non trouvé'}). Essayez de saisir son slug Anime-Sama exact (ex: shingeki-no-kyojin).`, 'error');
+      }
+    } catch (e: any) {
+      showToast('❌ Erreur : ' + e.message, 'error');
+    } finally {
+      setMigratingSingleId(null);
+    }
+  };
 
   const handleMigrateAllToAnimeSama = async () => {
     if (isMigratingAnimeSama) return;
@@ -180,6 +233,7 @@ export const FrenchMangaStudio: React.FC<FrenchMangaStudioProps> = ({
         'success'
       );
       setMigrateStatusText('');
+      await loadMigrationStatus();
     } catch (e: any) {
       showToast('❌ Erreur migration Anime-Sama : ' + e.message, 'error');
       setMigrateStatusText('');
@@ -906,6 +960,24 @@ export const FrenchMangaStudio: React.FC<FrenchMangaStudioProps> = ({
           </label>
 
           <button
+            onClick={() => {
+              loadMigrationStatus();
+              setShowMigrationModal(true);
+            }}
+            className="flex items-center gap-2 px-3.5 py-2 rounded-xl bg-zinc-900 hover:bg-zinc-800 text-zinc-200 font-bold text-xs border border-zinc-700 transition-all cursor-pointer"
+            title="Voir les animés déjà migrés vs ceux qui ne le sont pas encore"
+          >
+            <span>
+              📊 Suivi : {migrationStatus ? `${migrationStatus.migratedCount}/${migrationStatus.totalAnimes}` : '...'}
+            </span>
+            {migrationStatus && migrationStatus.pendingCount > 0 && (
+              <span className="px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300 text-[10px] font-black">
+                {migrationStatus.pendingCount} restants
+              </span>
+            )}
+          </button>
+
+          <button
             onClick={handleMigrateAllToAnimeSama}
             disabled={isMigratingAnimeSama}
             title="Ajoute automatiquement les serveurs Anime-Sama (ansembed, VOE, Uqload) en Serveur 1 sur tous les animés déjà importés sans perdre aucune donnée"
@@ -997,9 +1069,26 @@ export const FrenchMangaStudio: React.FC<FrenchMangaStudioProps> = ({
                     {/* Poster Frame */}
                     <div className="relative aspect-[2/3] w-full overflow-hidden bg-zinc-950">
                       <img
-                        src={item.poster}
+                        src={
+                          item.poster?.startsWith('http')
+                            ? `/api/proxy-image?url=${encodeURIComponent(item.poster)}`
+                            : item.poster
+                        }
                         alt={item.title}
                         loading="lazy"
+                        onError={(e) => {
+                          const img = e.currentTarget;
+                          const step = img.dataset.fallbackStep || '0';
+                          if (step === '0' && item.newsId) {
+                            img.dataset.fallbackStep = '1';
+                            img.src = `/api/proxy-image?url=${encodeURIComponent(`https://raw.githubusercontent.com/Anime-Sama/IMG/img/contenu/${item.newsId}0.jpg`)}`;
+                          } else if (step === '1' && item.newsId) {
+                            img.dataset.fallbackStep = '2';
+                            img.src = `/api/proxy-image?url=${encodeURIComponent(`https://raw.githubusercontent.com/Anime-Sama/IMG/img/contenu/${item.newsId}.jpg`)}`;
+                          } else {
+                            img.style.opacity = '0.2';
+                          }
+                        }}
                         className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-105"
                       />
 
@@ -1126,13 +1215,16 @@ export const FrenchMangaStudio: React.FC<FrenchMangaStudioProps> = ({
 
       {/* DEEP INSPECTOR & PLAYER TESTER MODAL */}
       {inspectModalOpen && (
-        <div className="fixed inset-0 z-50 bg-black/85 backdrop-blur-md flex items-center justify-center p-4 overflow-y-auto">
-          <div className="relative w-full max-w-4xl bg-[#10121a] border border-orange-500/30 rounded-3xl overflow-hidden shadow-2xl space-y-0 my-8">
+        <div
+          onClick={(e) => { if (e.target === e.currentTarget) setInspectModalOpen(false); }}
+          className="fixed inset-0 z-50 bg-black/85 backdrop-blur-md flex items-center justify-center p-4"
+        >
+          <div className="relative w-full max-w-4xl max-h-[90vh] flex flex-col bg-[#10121a] border border-orange-500/30 rounded-3xl overflow-hidden shadow-2xl">
             {/* Header / Hero Backdrop */}
-            <div className="relative h-64 w-full overflow-hidden bg-zinc-950">
+            <div className="relative h-56 shrink-0 w-full overflow-hidden bg-zinc-950">
               {inspectingItem?.backdrop && (
                 <img
-                  src={inspectingItem.backdrop}
+                  src={inspectingItem.backdrop.startsWith('http') ? `/api/proxy-image?url=${encodeURIComponent(inspectingItem.backdrop)}` : inspectingItem.backdrop}
                   alt={inspectingItem.title}
                   className="w-full h-full object-cover opacity-35 filter blur-[1px]"
                 />
@@ -1141,16 +1233,17 @@ export const FrenchMangaStudio: React.FC<FrenchMangaStudioProps> = ({
 
               <button
                 onClick={() => setInspectModalOpen(false)}
-                className="absolute top-4 right-4 p-2 rounded-full bg-black/60 hover:bg-red-600 text-white transition-all cursor-pointer"
+                className="absolute top-4 right-4 z-20 flex items-center gap-1.5 px-3.5 py-2 rounded-full bg-red-600 hover:bg-red-500 text-white text-xs font-black shadow-lg transition-all cursor-pointer"
               >
-                <X className="w-5 h-5" />
+                <X className="w-4 h-4" />
+                <span>Fermer</span>
               </button>
 
               {/* Title & Meta Info */}
               <div className="absolute bottom-4 left-6 right-6 flex items-end gap-5">
                 {inspectingItem?.poster && (
                   <img
-                    src={inspectingItem.poster}
+                    src={inspectingItem.poster.startsWith('http') ? `/api/proxy-image?url=${encodeURIComponent(inspectingItem.poster)}` : inspectingItem.poster}
                     alt={inspectingItem.title}
                     className="w-24 sm:w-28 aspect-[2/3] object-cover rounded-2xl border-2 border-orange-500/50 shadow-2xl shrink-0"
                   />
@@ -1158,7 +1251,7 @@ export const FrenchMangaStudio: React.FC<FrenchMangaStudioProps> = ({
                 <div className="space-y-1.5 flex-1 min-w-0">
                   <div className="flex flex-wrap items-center gap-2">
                     <span className="px-2.5 py-0.5 rounded-lg text-xs font-black bg-orange-600 text-white">
-                      FRENCH-MANGA
+                      {animeSource === 'anime-sama' ? 'ANIME-SAMA' : 'FRENCH-MANGA'}
                     </span>
                     <span className="px-2 py-0.5 rounded-lg text-xs font-bold bg-zinc-800 text-zinc-300 border border-zinc-700">
                       {inspectingItem?.year || 2025}
@@ -1184,7 +1277,7 @@ export const FrenchMangaStudio: React.FC<FrenchMangaStudioProps> = ({
             </div>
 
             {/* Modal Body */}
-            <div className="p-6 space-y-6">
+            <div className="p-6 space-y-6 overflow-y-auto flex-1">
               {isInspectLoading && !inspectingItem ? (
                 <div className="py-12 flex flex-col items-center justify-center gap-3 text-zinc-400">
                   <RefreshCw className="w-8 h-8 text-orange-500 animate-spin" />
@@ -1406,6 +1499,115 @@ export const FrenchMangaStudio: React.FC<FrenchMangaStudioProps> = ({
                 Terminer & Retourner au Studio
               </button>
             )}
+          </div>
+        </div>
+      )}
+
+      {/* ANIME-SAMA MIGRATION STATUS MODAL */}
+      {showMigrationModal && (
+        <div
+          onClick={(e) => { if (e.target === e.currentTarget) setShowMigrationModal(false); }}
+          className="fixed inset-0 z-50 bg-black/85 backdrop-blur-md flex items-center justify-center p-4"
+        >
+          <div className="relative w-full max-w-4xl max-h-[88vh] flex flex-col bg-[#10121a] border border-indigo-500/30 rounded-3xl overflow-hidden shadow-2xl">
+            <div className="p-5 border-b border-zinc-800 flex items-center justify-between gap-3 shrink-0 bg-zinc-950/60">
+              <div>
+                <h3 className="text-lg font-black text-white flex items-center gap-2">
+                  <span>📊 Suivi Migration Anime-Sama</span>
+                  {migrationStatus && (
+                    <span className="px-2.5 py-0.5 rounded-full text-xs bg-indigo-500/20 text-indigo-300 border border-indigo-500/30">
+                      {migrationStatus.migratedCount} / {migrationStatus.totalAnimes} migrés
+                    </span>
+                  )}
+                </h3>
+                <p className="text-xs text-zinc-400 mt-0.5">
+                  Distinguez en temps réel les animés déjà basculés sur Anime-Sama de ceux qui restent à migrer.
+                </p>
+              </div>
+              <button
+                onClick={() => setShowMigrationModal(false)}
+                className="flex items-center gap-1.5 px-3.5 py-2 rounded-full bg-red-600 hover:bg-red-500 text-white text-xs font-black cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+                <span>Fermer</span>
+              </button>
+            </div>
+
+            <div className="px-5 pt-3 flex items-center gap-2 border-b border-zinc-800/80 shrink-0">
+              <button
+                onClick={() => setMigrationModalTab('pending')}
+                className={`px-4 py-2 text-xs font-black rounded-t-xl border-b-2 transition-all cursor-pointer ${
+                  migrationModalTab === 'pending'
+                    ? 'border-amber-400 text-amber-300 bg-amber-500/10'
+                    : 'border-transparent text-zinc-400 hover:text-white'
+                }`}
+              >
+                ⚠️ Non migrés ({migrationStatus?.pendingCount ?? 0})
+              </button>
+              <button
+                onClick={() => setMigrationModalTab('migrated')}
+                className={`px-4 py-2 text-xs font-black rounded-t-xl border-b-2 transition-all cursor-pointer ${
+                  migrationModalTab === 'migrated'
+                    ? 'border-emerald-400 text-emerald-300 bg-emerald-500/10'
+                    : 'border-transparent text-zinc-400 hover:text-white'
+                }`}
+              >
+                ✅ Déjà migrés ({migrationStatus?.migratedCount ?? 0})
+              </button>
+            </div>
+
+            <div className="p-5 overflow-y-auto flex-1 space-y-2.5">
+              {!migrationStatus ? (
+                <div className="py-12 text-center text-xs text-zinc-400">Chargement de l'état de migration...</div>
+              ) : migrationModalTab === 'pending' ? (
+                migrationStatus.pending.length === 0 ? (
+                  <div className="py-12 text-center text-sm font-bold text-emerald-400">
+                    🎉 100 % des animés de votre catalogue ont déjà été migrés vers Anime-Sama !
+                  </div>
+                ) : (
+                  migrationStatus.pending.map((a) => (
+                    <div key={a.id} className="p-3 rounded-2xl bg-zinc-900/80 border border-zinc-800 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                      <div className="min-w-0">
+                        <div className="text-xs font-black text-white truncate">{a.title}</div>
+                        <div className="text-[11px] text-zinc-400 mt-0.5">
+                          Serveurs actuels : <span className="text-amber-300 font-mono">{a.hosts.join(', ') || 'aucun'}</span> • {a.seasonsCount} saison(s)
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-2 shrink-0">
+                        <input
+                          type="text"
+                          value={slugOverrides[a.id] || ''}
+                          onChange={(e) => setSlugOverrides((prev) => ({ ...prev, [a.id]: e.target.value }))}
+                          placeholder="slug optionnel (ex: one-piece)"
+                          className="w-44 bg-black/60 border border-zinc-700 rounded-xl px-2.5 py-1.5 text-[11px] text-white font-mono"
+                        />
+                        <button
+                          onClick={() => handleMigrateSingleAnime(a.id)}
+                          disabled={migratingSingleId === a.id}
+                          className="px-3.5 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold cursor-pointer disabled:opacity-50"
+                        >
+                          {migratingSingleId === a.id ? 'Migration...' : 'Migrer'}
+                        </button>
+                      </div>
+                    </div>
+                  ))
+                )
+              ) : (
+                migrationStatus.migrated.map((a) => (
+                  <div key={a.id} className="p-3 rounded-2xl bg-zinc-900/60 border border-emerald-500/20 flex items-center justify-between gap-3">
+                    <div className="min-w-0">
+                      <div className="text-xs font-black text-white truncate">{a.title}</div>
+                      <div className="text-[11px] text-emerald-400 mt-0.5 font-mono">
+                        Serveur principal : {a.mainHost} • Tous : {a.hosts.join(', ')}
+                      </div>
+                    </div>
+                    <span className="px-2.5 py-1 rounded-full bg-emerald-500/20 text-emerald-300 text-[10px] font-black shrink-0">
+                      ✅ Migré
+                    </span>
+                  </div>
+                ))
+              )}
+            </div>
           </div>
         </div>
       )}

@@ -12929,26 +12929,30 @@ async function scrapeAnimeSamaLiveItem(urlOrSlug: string, publishImmediately: bo
     title = slug.split('-').map(w => w.charAt(0).toUpperCase() + w.slice(1)).join(' ');
   }
 
-  // 2. Extract Posters & Covers
+  // 2. Extract Posters & Covers directly from Anime-Sama HTML
   let poster = '';
   let backdrop = '';
   if (catHtml) {
+    const rawGhImg = catHtml.match(/https:\/\/raw\.githubusercontent\.com\/Anime-Sama\/IMG\/img\/contenu\/[^"'\s<>]+\.(?:jpg|jpeg|png|webp)/i);
+    const grandImg = catHtml.match(/\/img\/grandes\/[^"'\s<>]+\.(?:webp|jpg|jpeg|png)/i);
     const ogImg = catHtml.match(/<meta[^>]+property=["']og:image["'][^>]+content=["']([^"']+)["']/i);
     const imgOeuvre = catHtml.match(/<img[^>]+id=["']imgOeuvre["'][^>]+src=["']([^"']+)["']/i) ||
                       catHtml.match(/<img[^>]+class=["'][^"']*card-image[^"']*["'][^>]+src=["']([^"']+)["']/i);
-    if (ogImg) poster = ogImg[1];
+    if (rawGhImg) poster = rawGhImg[0];
+    else if (ogImg && !ogImg[1].includes('logo')) poster = ogImg[1];
     else if (imgOeuvre) poster = imgOeuvre[1];
+    if (grandImg) backdrop = `https://anime-sama.to${grandImg[0]}`;
   }
   if (!poster) {
     poster = `https://raw.githubusercontent.com/Anime-Sama/IMG/img/contenu/${slug}.jpg`;
   }
 
   const official = findOfficialCover(title);
-  if (official) {
+  if (official && !poster.includes('raw.githubusercontent.com/Anime-Sama')) {
     poster = official.poster;
-    backdrop = official.backdrop;
-  } else {
-    backdrop = `https://cdn.jsdelivr.net/gh/Anime-Sama/IMG@img/contenu/thumb/${slug}.webp`;
+  }
+  if (!backdrop) {
+    backdrop = official?.backdrop || `https://anime-sama.to/img/grandes/${slug}-1280.webp`;
   }
 
   // 3. Extract Synopsis & Genres
@@ -13319,6 +13323,35 @@ async function findAnimeSamaSlugForTitle(rawTitle: string): Promise<string | nul
   if (!cleanTitle) return null;
 
   const norm = normalizeMediaTitle(cleanTitle);
+  const aliasSlugs: Array<[RegExp, string]> = [
+    [/attaque des titans|shingeki no kyojin/i, 'shingeki-no-kyojin'],
+    [/noces des lucioles|firefly wedding/i, 'firefly-wedding'],
+    [/ranking of kings|ousama ranking/i, 'ousama-ranking'],
+    [/demon slayer|kimetsu no yaiba/i, 'demon-slayer'],
+    [/my hero academia|boku no hero/i, 'my-hero-academia'],
+    [/slime|reincarne en slime/i, 'tensei-shitara-slime-datta-ken'],
+    [/frieren/i, 'frieren'],
+    [/oshi no ko/i, 'oshi-no-ko'],
+    [/apothecaire|apothecary diaries/i, 'kusuriya-no-hitorigoto'],
+    [/gloutons et dragons|delicious in dungeon/i, 'dungeon-meshi'],
+    [/blue box|ao no hako/i, 'ao-no-hako'],
+    [/re zero|re:zero/i, 're-zero'],
+    [/mushoku tensei/i, 'mushoku-tensei'],
+    [/kaguya-sama|kaguya sama/i, 'kaguya-sama'],
+    [/cyberpunk edgerunners/i, 'cyberpunk-edgerunners'],
+    [/hunter x hunter/i, 'hunter-x-hunter'],
+    [/fullmetal alchemist/i, 'fullmetal-alchemist-brotherhood'],
+    [/black clover/i, 'black-clover'],
+    [/fairy tail/i, 'fairy-tail'],
+    [/tokyo revengers/i, 'tokyo-revengers'],
+    [/vinland saga/i, 'vinland-saga'],
+    [/dr\.?\s*stone/i, 'dr-stone'],
+    [/fire force/i, 'fire-force'],
+  ];
+  for (const [rx, sl] of aliasSlugs) {
+    if (rx.test(cleanTitle)) return sl;
+  }
+
   const master = ANIME_SAMA_MASTER_CATALOG.find((a) => {
     const t1 = normalizeMediaTitle(a.title);
     const t2 = normalizeMediaTitle(a.originalTitle || '');
@@ -13330,41 +13363,101 @@ async function findAnimeSamaSlugForTitle(rawTitle: string): Promise<string | nul
   const slugify = (s: string) =>
     s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
 
-  const directSlug = slugify(cleanTitle);
-  if (directSlug.length >= 2) {
+  const candidates = [cleanTitle];
+  const shortColon = cleanTitle.split(/[:–-]/)[0]?.trim();
+  if (shortColon && shortColon.length >= 4 && shortColon !== cleanTitle) candidates.push(shortColon);
+
+  for (const cand of candidates) {
+    const directSlug = slugify(cand);
+    if (directSlug.length >= 2) {
+      try {
+        const probe = await fetch(`https://anime-sama.to/catalogue/${directSlug}/`, {
+          headers: { 'User-Agent': asUa, 'Referer': 'https://anime-sama.to/' },
+          signal: AbortSignal.timeout(4500),
+        });
+        if (probe.ok) {
+          const html = await probe.text();
+          if (/panneauAnime\s*\(/i.test(html)) return directSlug;
+        }
+      } catch {}
+    }
+  }
+
+  for (const cand of candidates) {
     try {
-      const probe = await fetch(`https://anime-sama.to/catalogue/${directSlug}/`, {
-        headers: { 'User-Agent': asUa, 'Referer': 'https://anime-sama.to/' },
-        signal: AbortSignal.timeout(4500),
+      const searchUrl = `https://anime-sama.to/catalogue/?search=${encodeURIComponent(cand)}`;
+      const sRes = await fetch(searchUrl, {
+        headers: { 'User-Agent': asUa, 'Referer': 'https://anime-sama.to/catalogue/' },
+        signal: AbortSignal.timeout(5500),
       });
-      if (probe.ok) {
-        const html = await probe.text();
-        if (/panneauAnime\s*\(/i.test(html)) return directSlug;
+      if (sRes.ok) {
+        const sHtml = await sRes.text();
+        const cardMatches = [...sHtml.matchAll(/href=["']https?:\/\/anime-sama\.to\/catalogue\/([a-z0-9-]+)\/?["']/gi)];
+        const seen = new Set<string>();
+        for (const cm of cardMatches) {
+          const candSlug = cm[1].toLowerCase();
+          if (!candSlug || candSlug === 'catalogue' || seen.has(candSlug)) continue;
+          seen.add(candSlug);
+          return candSlug;
+        }
       }
     } catch {}
   }
 
-  try {
-    const searchUrl = `https://anime-sama.to/catalogue/?search=${encodeURIComponent(cleanTitle)}`;
-    const sRes = await fetch(searchUrl, {
-      headers: { 'User-Agent': asUa, 'Referer': 'https://anime-sama.to/catalogue/' },
-      signal: AbortSignal.timeout(5500),
-    });
-    if (sRes.ok) {
-      const sHtml = await sRes.text();
-      const cardMatches = [...sHtml.matchAll(/href=["']https?:\/\/anime-sama\.to\/catalogue\/([a-z0-9-]+)\/?["']/gi)];
-      const seen = new Set<string>();
-      for (const cm of cardMatches) {
-        const candSlug = cm[1].toLowerCase();
-        if (!candSlug || candSlug === 'catalogue' || seen.has(candSlug)) continue;
-        seen.add(candSlug);
-        return candSlug;
-      }
-    }
-  } catch {}
-
   return null;
 }
+
+function isAnimeMigratedToAnimeSama(item: any): boolean {
+  if (!item) return false;
+  const allUrls: string[] = [];
+  if (typeof item.directVideoUrl === 'string') allUrls.push(item.directVideoUrl);
+  if (Array.isArray(item.servers)) {
+    for (const s of item.servers) if (s?.embedUrl) allUrls.push(String(s.embedUrl));
+  }
+  if (Array.isArray(item.seasons)) {
+    for (const se of item.seasons) {
+      for (const ep of se?.episodes || []) {
+        if (ep?.directVideoUrl) allUrls.push(String(ep.directVideoUrl));
+        for (const s of ep?.servers || []) if (s?.embedUrl) allUrls.push(String(s.embedUrl));
+      }
+    }
+  }
+  return allUrls.some((u) => /ansembed\.|vidmoly\.|anime-sama\.to\/catalogue\/.*#lien=/i.test(u));
+}
+
+app.get('/api/animes/migration-status', (_req, res) => {
+  try {
+    const catalog = readCatalogDb();
+    const animes = catalog.filter(isAnimeCatalogEntry);
+    const migrated: any[] = [];
+    const pending: any[] = [];
+    for (const a of animes) {
+      const ep0 = a.seasons?.[0]?.episodes?.[0];
+      const srvs = (ep0?.servers?.length ? ep0.servers : a.servers) || [];
+      const hosts = [...new Set(srvs.map((s: any) => s?.host).filter(Boolean))];
+      const summary = {
+        id: a.id,
+        title: a.title,
+        poster: a.poster,
+        seasonsCount: Array.isArray(a.seasons) ? a.seasons.length : 1,
+        mainHost: hosts[0] || 'aucun',
+        hosts,
+      };
+      if (isAnimeMigratedToAnimeSama(a)) migrated.push(summary);
+      else pending.push(summary);
+    }
+    return res.json({
+      success: true,
+      totalAnimes: animes.length,
+      migratedCount: migrated.length,
+      pendingCount: pending.length,
+      migrated,
+      pending,
+    });
+  } catch (err: any) {
+    return res.status(500).json({ success: false, error: err.message });
+  }
+});
 
 function isAnimeCatalogEntry(m: any): boolean {
   if (!m) return false;
@@ -13376,18 +13469,22 @@ function isAnimeCatalogEntry(m: any): boolean {
   return Array.isArray(m.genres) && m.genres.some((g: any) => /anime|manga|animation|shonen|seinen/i.test(String(g || '')));
 }
 
-// 8z. Safe Non-Destructive Migration of Existing Animes to Anime-Sama Servers (Batchable)
+// 8z. Safe Non-Destructive Migration of Existing Animes to Anime-Sama Servers (Batchable or Single targetId/slugOverride)
 app.post('/api/animes/migrate-to-anime-sama', async (req, res) => {
   try {
     const offset = Math.max(0, Number(req.body?.offset || 0));
     const batchSize = Math.min(20, Math.max(1, Number(req.body?.batchSize || 8)));
+    const targetId = req.body?.targetId ? String(req.body.targetId) : '';
+    const slugOverride = req.body?.slugOverride ? String(req.body.slugOverride).trim() : '';
     const catalog = readCatalogDb();
     const animeIndices: number[] = [];
     catalog.forEach((item, idx) => {
       if (isAnimeCatalogEntry(item)) animeIndices.push(idx);
     });
 
-    const sliceIndices = animeIndices.slice(offset, offset + batchSize);
+    const sliceIndices = targetId
+      ? animeIndices.filter((idx) => String(catalog[idx]?.id) === targetId)
+      : animeIndices.slice(offset, offset + batchSize);
     let migratedCount = 0;
     let skippedCount = 0;
     let notFoundCount = 0;
@@ -13397,14 +13494,8 @@ app.post('/api/animes/migrate-to-anime-sama', async (req, res) => {
       const item = catalog[catIdx];
       if (!item) continue;
 
-      const existingServers = [
-        ...(Array.isArray(item.servers) ? item.servers : []),
-        ...(item.seasons?.[0]?.episodes?.[0]?.servers || []),
-      ];
-      const alreadyHasAnsembed = existingServers.some((s: any) =>
-        /ansembed\.|vidmoly\.|anime-sama\.to\/catalogue\/.*#lien=/i.test(String(s?.embedUrl || ''))
-      );
-      if (alreadyHasAnsembed && req.body?.force !== true) {
+      const alreadyHasAnsembed = isAnimeMigratedToAnimeSama(item);
+      if (alreadyHasAnsembed && req.body?.force !== true && !slugOverride) {
         // Still re-sort servers so Anime-Sama is #1 and Vidzy is last
         if (Array.isArray(item.seasons)) {
           item.seasons = item.seasons.map((s: any) => ({
@@ -13426,7 +13517,7 @@ app.post('/api/animes/migrate-to-anime-sama', async (req, res) => {
         continue;
       }
 
-      const slug = await findAnimeSamaSlugForTitle(item.title);
+      const slug = slugOverride || (await findAnimeSamaSlugForTitle(item.title));
       if (!slug) {
         notFoundCount++;
         details.push({ title: item.title, status: 'not_found_on_anime_sama' });
