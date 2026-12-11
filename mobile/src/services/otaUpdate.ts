@@ -102,7 +102,7 @@ export interface ApkUpdateInfo {
   forceUpdate: boolean;
 }
 
-export const CURRENT_APK_VERSION = '1.0.6';
+export const CURRENT_APK_VERSION = '1.0.7';
 
 export function compareSemver(a: string, b: string): number {
   const pa = String(a || '0.0.0').replace(/^v/i, '').split('.').map((n) => parseInt(n, 10) || 0);

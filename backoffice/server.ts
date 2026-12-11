@@ -11241,19 +11241,23 @@ app.get(['/api/stream-url', '/api/resolve-stream'], async (req, res) => {
     return res.status(400).json({ success: false, error: 'Paramètre url manquant' });
   }
 
+  // LuluVid / LPlayGo / tnmr.org tokens are bound to the requester IP + User-Agent and the CDN throttles
+  // datacenter IPs: the VPS must NEVER resolve or proxy them. The phone resolves them locally.
+  if (/lplaygo\.|luluvid\.|lulustream\.|luplaylu\.|tnmr\.org/i.test(embedUrl)) {
+    return res.json({
+      success: false,
+      clientResolveRequired: true,
+      host: new URL(embedUrl).hostname,
+      error: 'Hébergeur à jeton lié à l\'IP : résolution côté appareil requise.'
+    });
+  }
+
   try {
     const result = await resolveStreamFromEmbed(embedUrl);
     const proxyPath = result.proxyUrl || `/api/proxy-stream?url=${encodeURIComponent(result.streamUrl)}`;
-    const isIpLockedCdn = /tnmr\.org|lplaygo\.|luluvid\.|lulustream\.|luplaylu\./i.test(result.streamUrl || '');
-    const proto = String(req.headers['x-forwarded-proto'] || req.protocol || 'http').split(',')[0].trim();
-    const reqHost = req.get('host');
-    const effectiveStreamUrl = (isIpLockedCdn && reqHost)
-      ? `${proto}://${reqHost}${proxyPath}`
-      : result.streamUrl;
     return res.json({
       success: true,
-      streamUrl: effectiveStreamUrl,
-      rawStreamUrl: result.streamUrl,
+      streamUrl: result.streamUrl,
       proxyUrl: proxyPath,
       type: result.type,
       host: result.host,

@@ -29,7 +29,11 @@ const DRAMAFRE_CDN_PLATFORMS = new Set([
 
 const localStreamCache = new Map<string, { result: ExtractedStreamResult; expiresAt: number }>();
 
-async function nativeGetText(url: string, headers: Record<string, string> = {}): Promise<string> {
+async function nativeGetText(
+  url: string,
+  headers: Record<string, string> = {},
+  timeoutMs: number = 6000
+): Promise<string> {
   if (Capacitor.isNativePlatform()) {
     const res = await CapacitorHttp.get({
       url,
@@ -38,8 +42,8 @@ async function nativeGetText(url: string, headers: Record<string, string> = {}):
         Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,application/json,*/*;q=0.8',
         ...headers,
       },
-      connectTimeout: 6000,
-      readTimeout: 6000,
+      connectTimeout: timeoutMs,
+      readTimeout: timeoutMs,
       responseType: 'text',
     });
     if (res.status >= 200 && res.status < 400) {
@@ -450,10 +454,27 @@ export async function extractStreamLocally(embedUrl: string): Promise<ExtractedS
     host.includes('streamwish')
   ) {
     try {
-      const html = await nativeGetText(embedUrl, { Referer: 'https://french-stream.net/' });
+      const isLuluFamily =
+        host.includes('lplaygo') || host.includes('luplaylu') || host.includes('lulustream') || host.includes('luluvid');
+      // LuluVid tokens are bound to (phone IP + User-Agent): always resolve here and always play with this exact UA.
+      const referers = isLuluFamily
+        ? ['https://french-stream.net/', 'https://w16.french-manga.net/', `${origin}/`]
+        : ['https://french-stream.net/'];
+      let html = '';
+      let unpackedMedia: { url: string; type: 'hls' | 'mp4' } | null = null;
+      outer: for (let attempt = 0; attempt < (isLuluFamily ? 2 : 1); attempt++) {
+        for (const ref of referers) {
+          try {
+            html = await nativeGetText(embedUrl, { Referer: ref }, isLuluFamily ? 10000 : 6000);
+            unpackedMedia = extractM3u8OrMp4FromScripts(html);
+            if (unpackedMedia) break outer;
+          } catch {
+            // try next referer / attempt
+          }
+        }
+      }
       const hostHeaders = { Referer: `${origin}/`, 'User-Agent': DEFAULT_UA };
 
-      const unpackedMedia = extractM3u8OrMp4FromScripts(html);
       if (unpackedMedia) {
         const result: ExtractedStreamResult = {
           streamUrl: unpackedMedia.url,

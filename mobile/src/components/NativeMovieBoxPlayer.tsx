@@ -5,6 +5,11 @@ import { MediaItem, ServerSource, Episode, AdConfig } from '../types';
 import { getBaseApiUrl } from '../services/api';
 import { setNativeOrientation } from '../services/otaUpdate';
 import { extractStreamLocally } from '../services/nativeStreamExtractor';
+
+// Hosts whose stream tokens are bound to the device IP + User-Agent (and whose CDN throttles datacenter IPs):
+// they must be resolved AND played from the phone, never through the VPS resolver/proxy.
+const isClientOnlyHostUrl = (u?: string): boolean =>
+  /lplaygo\.|luluvid\.|lulustream\.|luplaylu\.|tnmr\.org/i.test(String(u || ''));
 import {
   registerNativeStreamHeaders,
   clearNativeStreamHeaders,
@@ -177,7 +182,12 @@ export const NativeMovieBoxPlayer: React.FC<NativeMovieBoxPlayerProps> = ({
         await registerNativeStreamHeaders(localRes.streamUrl, localRes.headers);
         if (isCancelled) return;
         setStreamHeaders(localRes.headers);
-        setProxyFallbackUrl(`${base}/api/proxy-stream?url=${encodeURIComponent(localRes.streamUrl)}`);
+        // Never fall back to the VPS proxy for IP/UA-locked hosts (would 403 or crawl)
+        setProxyFallbackUrl(
+          isClientOnlyHostUrl(localRes.streamUrl) || isClientOnlyHostUrl(targetUrl)
+            ? ''
+            : `${base}/api/proxy-stream?url=${encodeURIComponent(localRes.streamUrl)}`
+        );
         setPlayerMode('native');
         setResolvedStreamUrl(localRes.streamUrl);
         setEmbedSourceUrl('');
@@ -186,6 +196,20 @@ export const NativeMovieBoxPlayer: React.FC<NativeMovieBoxPlayerProps> = ({
       }
 
       await clearNativeStreamHeaders();
+
+      // IP-locked host that could not be resolved on the phone: silently switch to the next server
+      if (isClientOnlyHostUrl(targetUrl)) {
+        if (isCancelled) return;
+        const idx = allServers.findIndex(s => s.id === currentServer.id);
+        if (idx !== -1 && idx + 1 < allServers.length) {
+          setCurrentServer(allServers[idx + 1]);
+        } else {
+          setIsResolvingStream(false);
+          setIsBuffering(false);
+          setIsPlaying(false);
+        }
+        return;
+      }
 
       // 2. Edge / Backend stream-url resolver (still plays direct streamUrl first, proxy only as last resort)
       try {
