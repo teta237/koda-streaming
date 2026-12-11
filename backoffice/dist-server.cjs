@@ -54410,7 +54410,7 @@ function isExtractablePlayableUrl(url) {
   if (!low || !low.startsWith("http")) return false;
   if (isServerUrlDown(low)) return false;
   if (low.includes(".m3u8") || low.includes(".mp4") || low.includes(".webm")) return true;
-  if (low.includes("fsvid.") || low.includes("lplaygo.") || low.includes("lulustream.") || low.includes("luluvid.") || low.includes("sendvid.") || low.includes("filelions.") || low.includes("streamwish.") || low.includes("dramafren.org") || low.includes("flextv.cc") || low.includes("mydramawave.com") || low.includes("dailymotion.com") || low.includes("dai.ly") || low.includes("youtube.com") || low.includes("youtu.be")) {
+  if (low.includes("fsvid.") || low.includes("lplaygo.") || low.includes("luplaylu.") || low.includes("lulustream.") || low.includes("luluvid.") || low.includes("sendvid.") || low.includes("filelions.") || low.includes("streamwish.") || low.includes("dramafren.org") || low.includes("flextv.cc") || low.includes("mydramawave.com") || low.includes("dailymotion.com") || low.includes("dai.ly") || low.includes("youtube.com") || low.includes("youtu.be")) {
     return true;
   }
   if (low.includes("vidzy.")) {
@@ -54426,10 +54426,10 @@ function prioritizeWorkingServers(servers = [], filterDown = false) {
     const u = String(s?.directUrl || s?.embedUrl || "").toLowerCase();
     const h = String(s?.host || "").toLowerCase();
     if (u.includes(".m3u8") || u.includes(".mp4")) return 1e3;
-    if (h.includes("dramawave") || h.includes("dramapops") || h.includes("flextv") || h.includes("dailymotion") || h.includes("youtube")) return 960;
-    if (h.includes("vidzy") || u.includes("vidzy.")) return STREAM_HOST_HEALTH["vidzy.org"]?.healthy ? 950 : 10;
-    if (h.includes("fsvid") || u.includes("fsvid.")) return 940;
-    if (h.includes("lplaygo") || u.includes("lplaygo.") || h.includes("lulustream") || u.includes("lulustream.") || h.includes("luluvid") || u.includes("luluvid.") || h.includes("sendvid") || u.includes("sendvid.")) return 900;
+    if (h.includes("dramawave") || h.includes("dramapops") || h.includes("flextv") || h.includes("dailymotion") || h.includes("youtube")) return 990;
+    if (h.includes("fsvid") || u.includes("fsvid.")) return 980;
+    if (h.includes("lplaygo") || u.includes("lplaygo.") || h.includes("luplaylu") || u.includes("luplaylu.") || h.includes("lulustream") || u.includes("lulustream.") || h.includes("luluvid") || u.includes("luluvid.") || h.includes("sendvid") || u.includes("sendvid.")) return 970;
+    if (h.includes("vidzy") || u.includes("vidzy.")) return STREAM_HOST_HEALTH["vidzy.org"]?.healthy ? 500 : 10;
     if (h.includes("sibnet") || u.includes("sibnet.") || h.includes("voe") || u.includes("voe.") || h.includes("uqload") || u.includes("uqload.") || h.includes("vidara") || u.includes("vidara.")) return 700;
     if (u.includes("fsprotect.link")) return 5;
     if (u.startsWith("http")) return 500;
@@ -63551,21 +63551,18 @@ async function resolveStreamFromEmbed(embedUrl) {
     } catch {
     }
   }
-  if (host.includes("fsvid") || host.includes("luluvid") || host.includes("lplaygo") || host.includes("lulustream") || host.includes("sendvid")) {
+  if (host.includes("fsvid") || host.includes("luluvid") || host.includes("lplaygo") || host.includes("luplaylu") || host.includes("lulustream") || host.includes("sendvid")) {
     try {
-      const html = await new Promise((resolve, reject) => {
-        import_https.default.get(embedUrl, {
-          headers: {
-            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36",
-            "Referer": "https://french-stream.net/"
-          },
-          timeout: 4500
-        }, (res) => {
-          let d = "";
-          res.on("data", (c) => d += c);
-          res.on("end", () => resolve(d));
-        }).on("error", reject);
+      const chromeUa = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36";
+      const resp = await fetch(embedUrl, {
+        redirect: "follow",
+        signal: AbortSignal.timeout(8e3),
+        headers: {
+          "User-Agent": chromeUa,
+          "Referer": host.includes("lplaygo") || host.includes("luplaylu") || host.includes("luluvid") ? "https://w16.french-manga.net/" : "https://french-stream.net/"
+        }
       });
+      const html = await resp.text();
       const scriptRegex = /<script[^>]*>([\s\S]*?)<\/script>/gi;
       let sMatch;
       while ((sMatch = scriptRegex.exec(html)) !== null) {
@@ -63663,7 +63660,7 @@ app.get(["/api/proxy-stream", "/proxy-stream"], async (req, res) => {
     const hostLower = parsed.hostname.toLowerCase();
     const customReferer = hostLower.includes("vidzy") ? "https://vidzy.org/" : hostLower.includes("fsvid") ? "https://fsvid.lol/" : `${parsed.protocol}//${parsed.hostname}/`;
     const forwardHeaders = {
-      "User-Agent": "Mozilla/5.0",
+      "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36",
       "Referer": customReferer,
       "Accept": "*/*"
     };

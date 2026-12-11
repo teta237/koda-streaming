@@ -438,10 +438,11 @@ export async function extractStreamLocally(embedUrl: string): Promise<ExtractedS
     }
   }
 
-  // 6. FSVID / LPLAYGO / LULUSTREAM / LULUVID / SENDVID / FILELIONS / STREAMWISH
+  // 6. FSVID / LPLAYGO / LUPLAYLU / LULUSTREAM / LULUVID / SENDVID / FILELIONS / STREAMWISH
   if (
     host.includes('fsvid') ||
     host.includes('lplaygo') ||
+    host.includes('luplaylu') ||
     host.includes('lulustream') ||
     host.includes('luluvid') ||
     host.includes('sendvid') ||

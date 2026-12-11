@@ -943,6 +943,7 @@ function isExtractablePlayableUrl(url: string): boolean {
   if (
     low.includes('fsvid.') ||
     low.includes('lplaygo.') ||
+    low.includes('luplaylu.') ||
     low.includes('lulustream.') ||
     low.includes('luluvid.') ||
     low.includes('sendvid.') ||
@@ -975,10 +976,10 @@ function prioritizeWorkingServers(servers: any[] = [], filterDown: boolean = fal
     const u = String(s?.directUrl || s?.embedUrl || '').toLowerCase();
     const h = String(s?.host || '').toLowerCase();
     if (u.includes('.m3u8') || u.includes('.mp4')) return 1000;
-    if (h.includes('dramawave') || h.includes('dramapops') || h.includes('flextv') || h.includes('dailymotion') || h.includes('youtube')) return 960;
-    if (h.includes('vidzy') || u.includes('vidzy.')) return STREAM_HOST_HEALTH['vidzy.org']?.healthy ? 950 : 10;
-    if (h.includes('fsvid') || u.includes('fsvid.')) return 940;
-    if (h.includes('lplaygo') || u.includes('lplaygo.') || h.includes('lulustream') || u.includes('lulustream.') || h.includes('luluvid') || u.includes('luluvid.') || h.includes('sendvid') || u.includes('sendvid.')) return 900;
+    if (h.includes('dramawave') || h.includes('dramapops') || h.includes('flextv') || h.includes('dailymotion') || h.includes('youtube')) return 990;
+    if (h.includes('fsvid') || u.includes('fsvid.')) return 980;
+    if (h.includes('lplaygo') || u.includes('lplaygo.') || h.includes('luplaylu') || u.includes('luplaylu.') || h.includes('lulustream') || u.includes('lulustream.') || h.includes('luluvid') || u.includes('luluvid.') || h.includes('sendvid') || u.includes('sendvid.')) return 970;
+    if (h.includes('vidzy') || u.includes('vidzy.')) return STREAM_HOST_HEALTH['vidzy.org']?.healthy ? 500 : 10;
     if (h.includes('sibnet') || u.includes('sibnet.') || h.includes('voe') || u.includes('voe.') || h.includes('uqload') || u.includes('uqload.') || h.includes('vidara') || u.includes('vidara.')) return 700;
     if (u.includes('fsprotect.link')) return 5;
     if (u.startsWith('http')) return 500;
@@ -10879,22 +10880,21 @@ async function resolveStreamFromEmbed(embedUrl: string): Promise<{ streamUrl: st
     } catch {}
   }
 
-  // FSVID / LULUVID / LPLAYGO / LULUSTREAM / SENDVID
-  if (host.includes('fsvid') || host.includes('luluvid') || host.includes('lplaygo') || host.includes('lulustream') || host.includes('sendvid')) {
+  // FSVID / LULUVID / LPLAYGO / LUPLAYLU / LULUSTREAM / SENDVID (using fetch with redirect:'follow' & full Chrome UA)
+  if (host.includes('fsvid') || host.includes('luluvid') || host.includes('lplaygo') || host.includes('luplaylu') || host.includes('lulustream') || host.includes('sendvid')) {
     try {
-      const html = await new Promise<string>((resolve, reject) => {
-        https.get(embedUrl, {
-          headers: {
-            'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36',
-            'Referer': 'https://french-stream.net/'
-          },
-          timeout: 4500
-        }, (res) => {
-          let d = '';
-          res.on('data', c => d += c);
-          res.on('end', () => resolve(d));
-        }).on('error', reject);
+      const chromeUa = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36';
+      const resp = await fetch(embedUrl, {
+        redirect: 'follow',
+        signal: AbortSignal.timeout(8000),
+        headers: {
+          'User-Agent': chromeUa,
+          'Referer': host.includes('lplaygo') || host.includes('luplaylu') || host.includes('luluvid')
+            ? 'https://w16.french-manga.net/'
+            : 'https://french-stream.net/'
+        }
       });
+      const html = await resp.text();
 
       // 1. Unpack eval scripts (FSVid / LuluVid standard)
       const scriptRegex = /<script[^>]*>([\s\S]*?)<\/script>/gi;
@@ -11014,7 +11014,7 @@ app.get(['/api/proxy-stream', '/proxy-stream'], async (req, res) => {
       : `${parsed.protocol}//${parsed.hostname}/`;
 
     const forwardHeaders: Record<string, any> = {
-      'User-Agent': 'Mozilla/5.0',
+      'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
       'Referer': customReferer,
       'Accept': '*/*'
     };
