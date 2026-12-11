@@ -13605,6 +13605,55 @@ app.post('/api/anime-sama/search', async (req, res) => {
       };
     });
 
+    // Live search on anime-sama.to/catalogue/?search=... when user types a query
+    if (cleanQ.length >= 2) {
+      try {
+        const asUa = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36';
+        const liveRes = await fetch(`https://anime-sama.to/catalogue/?search=${encodeURIComponent(cleanQ)}`, {
+          headers: { 'User-Agent': asUa, 'Referer': 'https://anime-sama.to/catalogue/' },
+          signal: AbortSignal.timeout(6000)
+        });
+        if (liveRes.ok) {
+          const liveHtml = await liveRes.text();
+          const seenSlugs = new Set(enrichedResults.map((x: any) => x.slug));
+          const cardRe = /<a[^>]+href=["']https?:\/\/anime-sama\.to\/catalogue\/([a-z0-9-]+)\/?["'][^>]*>([\s\S]*?)<\/a>/gi;
+          let cm;
+          while ((cm = cardRe.exec(liveHtml)) !== null) {
+            const cSlug = cm[1].toLowerCase();
+            if (!cSlug || cSlug === 'catalogue' || seenSlugs.has(cSlug)) continue;
+            seenSlugs.add(cSlug);
+            const inner = cm[2] || '';
+            const tMatch = inner.match(/<h[12][^>]*>([\s\S]*?)<\/h[12]>/i) || inner.match(/alt=["']([^"']+)["']/i);
+            const cTitle = (tMatch ? tMatch[1].replace(/<[^>]+>/g, '').trim() : '') || cSlug.split('-').map((w: string) => w.charAt(0).toUpperCase() + w.slice(1)).join(' ');
+            const imgMatch = inner.match(/<img[^>]+src=["']([^"']+)["']/i);
+            const cPoster = imgMatch ? imgMatch[1] : `https://raw.githubusercontent.com/Anime-Sama/IMG/img/contenu/${cSlug}.jpg`;
+            const existingMatch = findExistingMedia({ title: cTitle, url: `https://anime-sama.to/catalogue/${cSlug}/` }, currentCatalog);
+            const official = findOfficialCover(cTitle);
+            enrichedResults.push({
+              id: `as-${cSlug}`,
+              slug: cSlug,
+              title: cTitle,
+              originalTitle: cTitle,
+              year: 2025,
+              type: 'series',
+              studio: 'Anime-Sama',
+              genres: ['Animation', 'Anime'],
+              languages: ['VOSTFR', 'VF'],
+              totalSeasons: 1,
+              totalEpisodes: 24,
+              synopsis: `Animé disponible sur Anime-Sama (${cTitle}).`,
+              animeSamaUrl: `https://anime-sama.to/catalogue/${cSlug}/`,
+              poster: official ? official.poster : cPoster,
+              backdrop: official ? official.backdrop : cPoster,
+              alreadyImported: Boolean(existingMatch),
+              existingCatalogTitle: existingMatch?.title,
+              existingCatalogId: existingMatch?.id
+            } as any);
+          }
+        }
+      } catch {}
+    }
+
     res.json({
       success: true,
       query: cleanQ,

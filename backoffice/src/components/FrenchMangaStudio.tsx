@@ -118,6 +118,9 @@ export const FrenchMangaStudio: React.FC<FrenchMangaStudioProps> = ({
   onTestPlayer,
   showToast
 }) => {
+  // Selected Anime Scraping Source ('anime-sama' | 'french-manga')
+  const [animeSource, setAnimeSource] = useState<'anime-sama' | 'french-manga'>('anime-sama');
+
   // Modes: 'category' | 'keywords' | 'direct'
   const [browseMode, setBrowseMode] = useState<'category' | 'keywords' | 'direct'>('category');
 
@@ -132,8 +135,8 @@ export const FrenchMangaStudio: React.FC<FrenchMangaStudioProps> = ({
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [isSearching, setIsSearching] = useState<boolean>(false);
 
-  // Direct Scrape Input (URL or newsId, e.g. https://w16.french-manga.net/index.php?newsid=1499021)
-  const [directUrl, setDirectUrl] = useState<string>('https://w16.french-manga.net/index.php?newsid=1499021');
+  // Direct Scrape Input (URL or newsId, e.g. https://anime-sama.to/catalogue/solo-leveling/ or https://w16.french-manga.net/index.php?newsid=1499021)
+  const [directUrl, setDirectUrl] = useState<string>('https://anime-sama.to/catalogue/solo-leveling/');
   const [isDirectScraping, setIsDirectScraping] = useState<boolean>(false);
 
   // Mass Selection State
@@ -251,9 +254,59 @@ export const FrenchMangaStudio: React.FC<FrenchMangaStudioProps> = ({
     return items;
   }, [items, unimportedItems, duplicateItems, catalogFilter]);
 
-  // Fetch category items from French-Manga live engine
-  const fetchCategoryItems = useCallback(async (tabId: string, page: number, pagesOverride?: number) => {
+  const mapAnimeSamaResults = useCallback((rawList: any[]): FrenchMangaItem[] => {
+    return (rawList || []).map((a: any) => ({
+      id: a.id || `as-${a.slug}`,
+      newsId: a.slug || a.id,
+      title: a.title,
+      rawTitle: a.originalTitle || a.title,
+      year: a.year || 2025,
+      poster: a.poster,
+      url: a.animeSamaUrl || `https://anime-sama.to/catalogue/${a.slug}/`,
+      version: Array.isArray(a.languages) ? a.languages.join(' • ') : 'VOSTFR • VF',
+      eps: `${a.totalEpisodes || 24} éps`,
+      sourceSite: 'anime-sama',
+      alreadyImported: Boolean(a.alreadyImported),
+      existingCatalogTitle: a.existingCatalogTitle,
+      existingCatalogId: a.existingCatalogId,
+    }));
+  }, []);
+
+  // Fetch category items from selected anime source (Anime-Sama or French-Manga)
+  const fetchCategoryItems = useCallback(async (tabId: string, page: number, pagesOverride?: number, sourceOverride?: 'anime-sama' | 'french-manga') => {
+    const activeSrc = sourceOverride || animeSource;
     const tabObj = CATEGORY_TABS.find(t => t.id === tabId);
+
+    if (activeSrc === 'anime-sama') {
+      setIsLoading(true);
+      try {
+        const genreMap: Record<string, string> = {
+          popular: 'all', shonen: 'shonen', seinen: 'seinen', isekai: 'isekai',
+          action: 'action', magic: 'fantastique', romance: 'romance', comedie: 'comédie',
+          drame: 'drame', films: 'films'
+        };
+        const langMap: Record<string, string> = { vf: 'VF', vostfr: 'VOSTFR' };
+        const res = await fetch('/api/anime-sama/search', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            query: '',
+            genre: genreMap[tabId] || 'all',
+            language: langMap[tabId] || 'all',
+          })
+        });
+        const data = await res.json();
+        if (data.success && Array.isArray(data.results)) {
+          setItems(mapAnimeSamaResults(data.results));
+        }
+      } catch {
+        setItems(DEFAULT_POPULAR_ANIMES);
+      } finally {
+        setIsLoading(false);
+      }
+      return;
+    }
+
     if (!tabObj || !tabObj.path) {
       setItems(DEFAULT_POPULAR_ANIMES);
       return;
@@ -282,7 +335,23 @@ export const FrenchMangaStudio: React.FC<FrenchMangaStudioProps> = ({
     } finally {
       setIsLoading(false);
     }
-  }, [pagesToLoad]);
+  }, [pagesToLoad, animeSource, mapAnimeSamaResults]);
+
+  const handleSwitchAnimeSource = (nextSource: 'anime-sama' | 'french-manga') => {
+    setAnimeSource(nextSource);
+    setSelectedIds(new Set());
+    setCurrentPage(1);
+    setDirectUrl(
+      nextSource === 'anime-sama'
+        ? 'https://anime-sama.to/catalogue/solo-leveling/'
+        : 'https://w16.french-manga.net/index.php?newsid=1499021'
+    );
+    if (searchQuery.trim()) {
+      handleSearch(searchQuery, 1, nextSource);
+    } else {
+      fetchCategoryItems(activeTab, 1, undefined, nextSource);
+    }
+  };
 
   // Handle Tab Switch
   const handleTabChange = (tabId: string) => {
@@ -306,46 +375,60 @@ export const FrenchMangaStudio: React.FC<FrenchMangaStudioProps> = ({
     window.scrollTo({ top: 200, behavior: 'smooth' });
   };
 
-  // Perform search on French-Manga live engine
-  const handleSearch = async (q: string, page: number = 1) => {
+  // Perform search on selected anime source
+  const handleSearch = async (q: string, page: number = 1, sourceOverride?: 'anime-sama' | 'french-manga') => {
+    const activeSrc = sourceOverride || animeSource;
     const term = q.trim();
     if (!term) {
-      fetchCategoryItems(activeTab, 1);
+      fetchCategoryItems(activeTab, 1, undefined, activeSrc);
       return;
     }
 
     setIsSearching(true);
     try {
-      const res = await fetch('/api/french-manga/search', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ query: term, page, excludeImported: true })
-      });
-      const data = await res.json();
-      if (data.success && Array.isArray(data.results)) {
-        setItems(data.results);
+      if (activeSrc === 'anime-sama') {
+        const res = await fetch('/api/anime-sama/search', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ query: term })
+        });
+        const data = await res.json();
+        if (data.success && Array.isArray(data.results)) {
+          setItems(mapAnimeSamaResults(data.results));
+        }
+      } else {
+        const res = await fetch('/api/french-manga/search', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ query: term, page, excludeImported: true })
+        });
+        const data = await res.json();
+        if (data.success && Array.isArray(data.results)) {
+          setItems(data.results);
+        }
       }
     } catch {
-      showToast('Erreur lors de la recherche sur French-Manga', 'error');
+      showToast(`Erreur lors de la recherche sur ${activeSrc === 'anime-sama' ? 'Anime-Sama' : 'French-Manga'}`, 'error');
     } finally {
       setIsSearching(false);
     }
   };
 
-  // Direct URL Scraping (e.g. https://w16.french-manga.net/index.php?newsid=1499021)
+  // Direct URL Scraping
   const handleDirectScrape = async () => {
     const raw = directUrl.trim();
     if (!raw) {
-      showToast('Veuillez saisir une URL https://w16.french-manga.net/... ou un ID d\'animé', 'error');
+      showToast('Veuillez saisir une URL ou un identifiant d\'animé', 'error');
       return;
     }
 
+    const useAnimeSama = raw.includes('anime-sama.') || (!raw.includes('french-manga') && !/^\d+$/.test(raw) && animeSource === 'anime-sama');
     setIsDirectScraping(true);
     try {
-      const res = await fetch('/api/french-manga/inspect', {
+      const res = await fetch(useAnimeSama ? '/api/anime-sama/inspect' : '/api/french-manga/inspect', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ url: raw })
+        body: JSON.stringify(useAnimeSama ? { url: raw, slug: raw } : { url: raw })
       });
       const data = await res.json();
       if (data.success && data.mediaItem) {
@@ -369,16 +452,17 @@ export const FrenchMangaStudio: React.FC<FrenchMangaStudioProps> = ({
 
   // Inspect Single Item from List
   const handleInspectItem = async (item: FrenchMangaItem) => {
+    const isAs = item.sourceSite === 'anime-sama' || item.url.includes('anime-sama.') || animeSource === 'anime-sama';
     setIsInspectLoading(true);
     setInspectModalOpen(true);
     setInspectingItem(null);
-    setInspectLogs([`[Inspect] Chargement de "${item.title}" depuis https://w16.french-manga.net...`]);
+    setInspectLogs([`[Inspect] Chargement de "${item.title}" depuis ${isAs ? 'Anime-Sama' : 'French-Manga'}...`]);
 
     try {
-      const res = await fetch('/api/french-manga/inspect', {
+      const res = await fetch(isAs ? '/api/anime-sama/inspect' : '/api/french-manga/inspect', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ url: item.url, newsId: item.newsId, title: item.title })
+        body: JSON.stringify(isAs ? { url: item.url, slug: item.newsId, title: item.title } : { url: item.url, newsId: item.newsId, title: item.title })
       });
       const data = await res.json();
       if (data.success && data.mediaItem) {
@@ -400,14 +484,15 @@ export const FrenchMangaStudio: React.FC<FrenchMangaStudioProps> = ({
 
   // Single 1-Click Grab
   const handleSingleGrab = async (item: FrenchMangaItem) => {
-    showToast(`⏳ Extraction de "${item.title}" avec tous ses épisodes et serveurs embeds...`, 'info');
+    const isAs = item.sourceSite === 'anime-sama' || item.url.includes('anime-sama.') || animeSource === 'anime-sama';
+    showToast(`⏳ Extraction de "${item.title}" depuis ${isAs ? 'Anime-Sama' : 'French-Manga'}...`, 'info');
     try {
-      const res = await fetch('/api/french-manga/grab', {
+      const res = await fetch(isAs ? '/api/anime-sama/grab' : '/api/french-manga/grab', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           url: item.url,
-          newsId: item.newsId,
+          ...(isAs ? { slug: item.newsId } : { newsId: item.newsId }),
           title: item.title,
           publishImmediately,
           notifyOnImport
@@ -480,12 +565,13 @@ export const FrenchMangaStudio: React.FC<FrenchMangaStudioProps> = ({
       } : null);
 
       try {
-        const res = await fetch('/api/french-manga/grab', {
+        const isAs = it.sourceSite === 'anime-sama' || it.url.includes('anime-sama.') || animeSource === 'anime-sama';
+        const res = await fetch(isAs ? '/api/anime-sama/grab' : '/api/french-manga/grab', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             url: it.url,
-            newsId: it.newsId,
+            ...(isAs ? { slug: it.newsId } : { newsId: it.newsId }),
             title: it.title,
             publishImmediately,
             notifyOnImport
@@ -550,13 +636,13 @@ export const FrenchMangaStudio: React.FC<FrenchMangaStudioProps> = ({
 
           <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3 shrink-0">
             <a
-              href="https://w16.french-manga.net/"
+              href={animeSource === 'anime-sama' ? 'https://anime-sama.to/catalogue/' : 'https://w16.french-manga.net/'}
               target="_blank"
               rel="noreferrer"
               className="flex items-center justify-center gap-2 px-4 py-2.5 rounded-2xl bg-zinc-800/80 hover:bg-zinc-700 text-zinc-200 text-xs font-bold border border-zinc-700/80 transition-all cursor-pointer"
             >
               <ExternalLink className="w-4 h-4 text-orange-400" />
-              <span>Ouvrir French-Manga</span>
+              <span>Ouvrir {animeSource === 'anime-sama' ? 'Anime-Sama' : 'French-Manga'}</span>
             </a>
 
             <button
@@ -565,6 +651,38 @@ export const FrenchMangaStudio: React.FC<FrenchMangaStudioProps> = ({
             >
               <RefreshCw className="w-4 h-4" />
               <span>Actualiser le Catalogue</span>
+            </button>
+          </div>
+        </div>
+
+        {/* Sélecteur de Source Animé : Anime-Sama vs French-Manga */}
+        <div className="mt-5 p-3 rounded-2xl bg-black/40 border border-zinc-800/90 flex flex-wrap items-center justify-between gap-3">
+          <div className="text-xs font-bold text-zinc-300 flex items-center gap-2">
+            <span className="text-indigo-400">⚡ Source de scraping Animés :</span>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => handleSwitchAnimeSource('anime-sama')}
+              className={`px-4 py-2 rounded-xl text-xs font-black transition-all cursor-pointer flex items-center gap-2 ${
+                animeSource === 'anime-sama'
+                  ? 'bg-gradient-to-r from-indigo-600 to-violet-600 text-white shadow-lg shadow-indigo-600/30 border border-indigo-400/40'
+                  : 'bg-zinc-900 text-zinc-400 hover:text-white border border-zinc-800'
+              }`}
+            >
+              <span>🔥 Anime-Sama (anime-sama.to)</span>
+              <span className="px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300 text-[10px]">Recommandé</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => handleSwitchAnimeSource('french-manga')}
+              className={`px-4 py-2 rounded-xl text-xs font-black transition-all cursor-pointer flex items-center gap-2 ${
+                animeSource === 'french-manga'
+                  ? 'bg-gradient-to-r from-orange-600 to-red-600 text-white shadow-lg shadow-orange-600/30 border border-orange-400/40'
+                  : 'bg-zinc-900 text-zinc-400 hover:text-white border border-zinc-800'
+              }`}
+            >
+              <span>🎌 French-Manga (w16.french-manga.net)</span>
             </button>
           </div>
         </div>
