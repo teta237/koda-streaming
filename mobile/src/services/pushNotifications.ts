@@ -1,6 +1,7 @@
 import { Capacitor } from '@capacitor/core';
 import { PushNotifications } from '@capacitor/push-notifications';
 import { getBaseApiUrl } from './api';
+import { CURRENT_APK_VERSION } from './otaUpdate';
 
 export interface PushPayload {
   id?: string;
@@ -52,7 +53,7 @@ export async function initNativePushNotifications(
         await fetch(`${base}/api/mobile/register-push-token`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ token: token.value })
+          body: JSON.stringify({ token: token.value, appVersion: CURRENT_APK_VERSION })
         });
       } catch {}
     });

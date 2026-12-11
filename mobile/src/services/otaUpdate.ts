@@ -102,7 +102,20 @@ export interface ApkUpdateInfo {
   forceUpdate: boolean;
 }
 
-export const CURRENT_APK_VERSION = '1.0.4';
+export const CURRENT_APK_VERSION = '1.0.5';
+
+export function compareSemver(a: string, b: string): number {
+  const pa = String(a || '0.0.0').replace(/^v/i, '').split('.').map((n) => parseInt(n, 10) || 0);
+  const pb = String(b || '0.0.0').replace(/^v/i, '').split('.').map((n) => parseInt(n, 10) || 0);
+  const len = Math.max(pa.length, pb.length, 3);
+  for (let i = 0; i < len; i++) {
+    const da = pa[i] || 0;
+    const db = pb[i] || 0;
+    if (da > db) return 1;
+    if (da < db) return -1;
+  }
+  return 0;
+}
 
 export async function checkApkUpdate(forceCheck = false): Promise<ApkUpdateInfo | null> {
   try {
@@ -114,8 +127,14 @@ export async function checkApkUpdate(forceCheck = false): Promise<ApkUpdateInfo 
     if (!cfg || !cfg.latestAppVersion || !cfg.updateUrl) return null;
 
     const latest = String(cfg.latestAppVersion).trim();
-    const installed = localStorage.getItem('koda_apk_version') || CURRENT_APK_VERSION;
-    if (!forceCheck && latest === installed) return null;
+    const saved = localStorage.getItem('koda_apk_version') || '';
+    // Always take the highest between compiled CURRENT_APK_VERSION and saved version (prevents stale localStorage loop after APK upgrade!)
+    const installed = compareSemver(CURRENT_APK_VERSION, saved) >= 0 ? CURRENT_APK_VERSION : saved;
+    if (saved !== installed) {
+      try { localStorage.setItem('koda_apk_version', installed); } catch {}
+    }
+    if (!forceCheck && compareSemver(latest, installed) <= 0) return null;
+    if (forceCheck && compareSemver(latest, installed) <= 0) return null;
 
     const apkUrl = cfg.updateUrl.startsWith('http')
       ? cfg.updateUrl

@@ -9944,6 +9944,34 @@ app.get('/api/mobile/ota/check', (req, res) => {
   });
 });
 
+const PUSH_TOKEN_VERSIONS_PATH = path.resolve('push_token_versions.json');
+function readPushTokenVersions(): Record<string, string> {
+  try {
+    if (fs.existsSync(PUSH_TOKEN_VERSIONS_PATH)) {
+      const parsed = JSON.parse(fs.readFileSync(PUSH_TOKEN_VERSIONS_PATH, 'utf8'));
+      if (parsed && typeof parsed === 'object') return parsed;
+    }
+  } catch {}
+  return {};
+}
+function writePushTokenVersions(map: Record<string, string>) {
+  try {
+    fs.writeFileSync(PUSH_TOKEN_VERSIONS_PATH, JSON.stringify(map, null, 2), 'utf8');
+  } catch {}
+}
+function compareSemver(a: string, b: string): number {
+  const pa = String(a || '0.0.0').replace(/^v/i, '').split('.').map((n) => parseInt(n, 10) || 0);
+  const pb = String(b || '0.0.0').replace(/^v/i, '').split('.').map((n) => parseInt(n, 10) || 0);
+  const len = Math.max(pa.length, pb.length, 3);
+  for (let i = 0; i < len; i++) {
+    const da = pa[i] || 0;
+    const db = pb[i] || 0;
+    if (da > db) return 1;
+    if (da < db) return -1;
+  }
+  return 0;
+}
+
 async function dispatchSystemPushToMobiles(payload: {
   title: string;
   body: string;
@@ -9951,6 +9979,7 @@ async function dispatchSystemPushToMobiles(payload: {
   targetUrl?: string;
   targetTab?: string;
   imageUrl?: string;
+  targetVersion?: string;
 }) {
   try {
     const newPush = {
@@ -9962,6 +9991,7 @@ async function dispatchSystemPushToMobiles(payload: {
       targetMediaId: '',
       targetUrl: payload.targetUrl || '',
       targetTab: payload.targetTab || '',
+      targetVersion: payload.targetVersion || '',
       audience: 'all',
       priority: 'high',
       sentAt: new Date().toISOString(),
@@ -9973,7 +10003,21 @@ async function dispatchSystemPushToMobiles(payload: {
     } catch {}
     broadcastMobileSync('push_notification', newPush);
 
-    const deviceTokens = readPushTokens();
+    const allDeviceTokens = readPushTokens();
+    const tokenVersions = readPushTokenVersions();
+    const deviceTokens =
+      payload.actionType === 'apk_update' && payload.targetVersion
+        ? allDeviceTokens.filter((tok) => {
+            const devVer = tokenVersions[tok];
+            if (!devVer) return true; // unknown version -> send
+            return compareSemver(payload.targetVersion!, devVer) > 0;
+          })
+        : allDeviceTokens;
+    if (payload.actionType === 'apk_update' && payload.targetVersion) {
+      console.log(
+        `[System Push] apk_update v${payload.targetVersion}: ${deviceTokens.length}/${allDeviceTokens.length} appareils ciblés (${allDeviceTokens.length - deviceTokens.length} déjà à jour ignorés)`
+      );
+    }
     const saPath = path.resolve(process.env.FIREBASE_SERVICE_ACCOUNT_PATH || 'firebase-service-account.json');
     const saEnvJson = process.env.FIREBASE_SERVICE_ACCOUNT_JSON || '';
     if (deviceTokens.length > 0 && (saEnvJson || fs.existsSync(saPath))) {
@@ -10138,6 +10182,7 @@ app.post('/api/mobile/apk/finalize', (req, res) => {
       body: `${updatedConfig.updateChangelog} — Touchez pour installer.`,
       actionType: 'apk_update',
       targetUrl: '/api/mobile/apk/download',
+      targetVersion: updatedConfig.latestAppVersion,
     }).catch(() => {});
 
     return res.json({
@@ -10207,10 +10252,10 @@ app.get('/api/mobile/apk/download', (req, res) => {
   fs.createReadStream(APK_STORAGE_PATH).pipe(res);
 });
 
-// 1b. POST register native Android/iOS FCM push token
+// 1b. POST register native Android/iOS FCM push token (with installed appVersion)
 app.post('/api/mobile/register-push-token', (req, res) => {
   try {
-    const { token } = req.body || {};
+    const { token, appVersion } = req.body || {};
     if (!token || typeof token !== 'string') {
       return res.status(400).json({ success: false, error: 'Token FCM requis' });
     }
@@ -10219,6 +10264,14 @@ app.post('/api/mobile/register-push-token', (req, res) => {
       tokens.push(token);
       writePushTokens(tokens);
       safeFirestoreSet('config', 'push_tokens', { tokens });
+    }
+    if (appVersion && typeof appVersion === 'string') {
+      const versions = readPushTokenVersions();
+      const cleanVer = appVersion.trim();
+      if (versions[token] !== cleanVer) {
+        versions[token] = cleanVer;
+        writePushTokenVersions(versions);
+      }
     }
     return res.json({ success: true, totalTokens: tokens.length });
   } catch (err: any) {
