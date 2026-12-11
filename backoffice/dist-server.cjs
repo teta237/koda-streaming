@@ -63926,8 +63926,8 @@ app.get(["/api/proxy-stream", "/proxy-stream"], async (req, res) => {
     }
     const isM3u8 = parsed.pathname && parsed.pathname.endsWith(".m3u8") || req.query.type === "hls";
     const controller = new AbortController();
-    req.on("close", () => {
-      if (!res.writableEnded) controller.abort();
+    res.on("close", () => {
+      if (!res.writableFinished) controller.abort();
     });
     const proxyRes = await fetch(rawTarget, {
       method: "GET",
