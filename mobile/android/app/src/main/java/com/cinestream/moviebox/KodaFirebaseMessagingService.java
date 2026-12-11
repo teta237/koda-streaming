@@ -34,7 +34,7 @@ public class KodaFirebaseMessagingService extends FirebaseMessagingService {
     public void onNewToken(@NonNull String token) {
         super.onNewToken(token);
         try {
-            PushNotificationsPlugin.sendToken(token);
+            PushNotificationsPlugin.onNewToken(token);
         } catch (Throwable ignored) {}
     }
 
