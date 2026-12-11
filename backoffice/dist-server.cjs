@@ -63802,12 +63802,14 @@ async function resolveStreamFromEmbed(embedUrl) {
   if (host.includes("fsvid") || host.includes("luluvid") || host.includes("lplaygo") || host.includes("luplaylu") || host.includes("lulustream") || host.includes("sendvid")) {
     try {
       const chromeUa = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36";
+      const isLuluHost = host.includes("lplaygo") || host.includes("luplaylu") || host.includes("luluvid") || host.includes("lulustream");
+      const luluReferer = isLuluHost ? "https://lplaygo.com/" : "https://fsvid.lol/";
       const resp = await fetch(embedUrl, {
         redirect: "follow",
-        signal: AbortSignal.timeout(8e3),
+        signal: AbortSignal.timeout(15e3),
         headers: {
           "User-Agent": chromeUa,
-          "Referer": host.includes("lplaygo") || host.includes("luplaylu") || host.includes("luluvid") ? "https://w16.french-manga.net/" : "https://french-stream.net/"
+          "Referer": isLuluHost ? "https://w16.french-manga.net/" : "https://french-stream.net/"
         }
       });
       const html = await resp.text();
@@ -63824,7 +63826,7 @@ async function resolveStreamFromEmbed(embedUrl) {
             const stream = m3u8Match[1];
             const result = {
               streamUrl: stream,
-              proxyUrl: `/api/proxy-stream?url=${encodeURIComponent(stream)}`,
+              proxyUrl: `/api/proxy-stream?url=${encodeURIComponent(stream)}&referer=${encodeURIComponent(luluReferer)}&type=hls`,
               type: "hls",
               host,
               expiresAt: now + 36e5 * 2
@@ -63840,7 +63842,7 @@ async function resolveStreamFromEmbed(embedUrl) {
         const isHls = directUrl.includes(".m3u8");
         const result = {
           streamUrl: directUrl,
-          proxyUrl: `/api/proxy-stream?url=${encodeURIComponent(directUrl)}`,
+          proxyUrl: `/api/proxy-stream?url=${encodeURIComponent(directUrl)}&referer=${encodeURIComponent(luluReferer)}${isHls ? "&type=hls" : ""}`,
           type: isHls ? "hls" : "mp4",
           host,
           expiresAt: now + 36e5 * 2
@@ -63857,9 +63859,8 @@ async function resolveStreamFromEmbed(embedUrl) {
     proxyUrl: `/api/proxy-stream?url=${encodeURIComponent(fallbackUrl)}`,
     type: "mp4",
     host: host || "vidzy",
-    expiresAt: now + 36e5 * 24
+    expiresAt: now + 15e3
   };
-  streamResolutionCache.set(embedUrl, fallbackResult);
   return fallbackResult;
 }
 app.get(["/api/stream-url", "/api/resolve-stream"], async (req, res) => {
@@ -63869,10 +63870,16 @@ app.get(["/api/stream-url", "/api/resolve-stream"], async (req, res) => {
   }
   try {
     const result = await resolveStreamFromEmbed(embedUrl);
+    const proxyPath = result.proxyUrl || `/api/proxy-stream?url=${encodeURIComponent(result.streamUrl)}`;
+    const isIpLockedCdn = /tnmr\.org|lplaygo\.|luluvid\.|lulustream\.|luplaylu\./i.test(result.streamUrl || "");
+    const proto = String(req.headers["x-forwarded-proto"] || req.protocol || "http").split(",")[0].trim();
+    const reqHost = req.get("host");
+    const effectiveStreamUrl = isIpLockedCdn && reqHost ? `${proto}://${reqHost}${proxyPath}` : result.streamUrl;
     return res.json({
       success: true,
-      streamUrl: result.streamUrl,
-      proxyUrl: result.proxyUrl || `/api/proxy-stream?url=${encodeURIComponent(result.streamUrl)}`,
+      streamUrl: effectiveStreamUrl,
+      rawStreamUrl: result.streamUrl,
+      proxyUrl: proxyPath,
       type: result.type,
       host: result.host,
       isEmbedOnly: Boolean(result.isEmbedOnly)
@@ -63906,7 +63913,9 @@ app.get(["/api/proxy-stream", "/proxy-stream"], async (req, res) => {
     const parsed = new URL(rawTarget);
     const client = parsed.protocol === "http:" ? import_http.default : import_https.default;
     const hostLower = parsed.hostname.toLowerCase();
-    const customReferer = hostLower.includes("vidzy") ? "https://vidzy.org/" : hostLower.includes("fsvid") ? "https://fsvid.lol/" : `${parsed.protocol}//${parsed.hostname}/`;
+    const queryReferer = typeof req.query.referer === "string" && req.query.referer.startsWith("http") ? req.query.referer : "";
+    const customReferer = queryReferer ? queryReferer : hostLower.includes("tnmr.org") || hostLower.includes("lplaygo") || hostLower.includes("luluvid") || hostLower.includes("lulustream") || hostLower.includes("luplaylu") ? "https://lplaygo.com/" : hostLower.includes("vidzy") ? "https://vidzy.org/" : hostLower.includes("fsvid") ? "https://fsvid.lol/" : `${parsed.protocol}//${parsed.hostname}/`;
+    const refSuffix = `&referer=${encodeURIComponent(customReferer)}`;
     const forwardHeaders = {
       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36",
       "Referer": customReferer,
@@ -63938,7 +63947,7 @@ app.get(["/api/proxy-stream", "/proxy-stream"], async (req, res) => {
                 return trimmed.replace(/URI="([^"]+)"/, (_, uri) => {
                   try {
                     const abs = new URL(uri, rawTarget).href;
-                    return `URI="/api/proxy-stream?url=${encodeURIComponent(abs)}"`;
+                    return `URI="/api/proxy-stream?url=${encodeURIComponent(abs)}${refSuffix}"`;
                   } catch {
                     return `URI="${uri}"`;
                   }
@@ -63951,7 +63960,7 @@ app.get(["/api/proxy-stream", "/proxy-stream"], async (req, res) => {
               if (!abs.search && parsed.search) {
                 abs.search = parsed.search;
               }
-              return `/api/proxy-stream?url=${encodeURIComponent(abs.href)}`;
+              return `/api/proxy-stream?url=${encodeURIComponent(abs.href)}${refSuffix}`;
             } catch {
               return trimmed;
             }
