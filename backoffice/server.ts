@@ -11321,96 +11321,92 @@ app.get(['/api/proxy-stream', '/proxy-stream'], async (req, res) => {
       forwardHeaders['Range'] = req.headers.range;
     }
 
-    const options = {
-      hostname: parsed.hostname,
-      port: parsed.port || (parsed.protocol === 'http:' ? 80 : 443),
-      path: parsed.pathname + parsed.search,
-      method: 'GET',
-      headers: forwardHeaders
-    };
-
-    const isM3u8 = (parsed.pathname && parsed.pathname.endsWith('.m3u8')) || 
+    const isM3u8 = (parsed.pathname && parsed.pathname.endsWith('.m3u8')) ||
                    (req.query.type === 'hls');
 
-    const proxyReq = client.request(options, (proxyRes) => {
-      const contentType = proxyRes.headers['content-type'] || '';
-      const isPlaylist = isM3u8 || contentType.includes('mpegurl') || contentType.includes('application/x-mpegURL');
+    const controller = new AbortController();
+    req.on('close', () => {
+      if (!res.writableEnded) controller.abort();
+    });
 
-      if (isPlaylist) {
-        let manifestData = '';
-        proxyRes.on('data', (chunk) => manifestData += chunk);
-        proxyRes.on('end', () => {
-          const lines = manifestData.split('\n');
-          const rewritten = lines.map(line => {
-            const trimmed = line.trim();
-            if (!trimmed || trimmed.startsWith('#')) {
-              if (trimmed.includes('URI="')) {
-                return trimmed.replace(/URI="([^"]+)"/, (_, uri) => {
-                  try {
-                    const abs = new URL(uri, rawTarget).href;
-                    return `URI="/api/proxy-stream?url=${encodeURIComponent(abs)}${refSuffix}"`;
-                  } catch {
-                    return `URI="${uri}"`;
-                  }
-                });
-              }
-              return line;
-            }
-            try {
-              const abs = new URL(trimmed, rawTarget);
-              if (!abs.search && parsed.search) {
-                abs.search = parsed.search;
-              }
-              return `/api/proxy-stream?url=${encodeURIComponent(abs.href)}${refSuffix}`;
-            } catch {
-              return trimmed;
-            }
-          }).join('\n');
+    const proxyRes = await fetch(rawTarget, {
+      method: 'GET',
+      headers: forwardHeaders,
+      redirect: 'follow',
+      signal: controller.signal,
+    });
 
-          const responseHeaders: Record<string, any> = {
-            'Access-Control-Allow-Origin': '*',
-            'Access-Control-Allow-Headers': '*',
-            'Content-Type': 'application/vnd.apple.mpegurl',
-            'Content-Length': Buffer.byteLength(rewritten)
-          };
-          res.writeHead(proxyRes.statusCode || 200, responseHeaders);
-          res.end(rewritten);
-        });
-        return;
-      }
+    const finalTarget = proxyRes.url || rawTarget;
+    const finalParsed = new URL(finalTarget);
+    const contentType = proxyRes.headers.get('content-type') || '';
+    const isPlaylist =
+      proxyRes.ok &&
+      (isM3u8 || contentType.includes('mpegurl') || contentType.includes('application/x-mpegURL'));
+
+    if (isPlaylist) {
+      const manifestData = await proxyRes.text();
+      const lines = manifestData.split('\n');
+      const rewritten = lines.map(line => {
+        const trimmed = line.trim();
+        if (!trimmed || trimmed.startsWith('#')) {
+          if (trimmed.includes('URI="')) {
+            return trimmed.replace(/URI="([^"]+)"/, (_, uri) => {
+              try {
+                const abs = new URL(uri, finalTarget).href;
+                return `URI="/api/proxy-stream?url=${encodeURIComponent(abs)}${refSuffix}"`;
+              } catch {
+                return `URI="${uri}"`;
+              }
+            });
+          }
+          return line;
+        }
+        try {
+          const abs = new URL(trimmed, finalTarget);
+          if (!abs.search && finalParsed.search) {
+            abs.search = finalParsed.search;
+          }
+          return `/api/proxy-stream?url=${encodeURIComponent(abs.href)}${refSuffix}`;
+        } catch {
+          return trimmed;
+        }
+      }).join('\n');
 
       const responseHeaders: Record<string, any> = {
         'Access-Control-Allow-Origin': '*',
         'Access-Control-Allow-Headers': '*',
-        'Accept-Ranges': 'bytes'
+        'Content-Type': 'application/vnd.apple.mpegurl',
+        'Content-Length': Buffer.byteLength(rewritten)
       };
+      res.writeHead(proxyRes.status || 200, responseHeaders);
+      res.end(rewritten);
+      return;
+    }
 
-      if (proxyRes.headers['content-type']) {
-        responseHeaders['Content-Type'] = proxyRes.headers['content-type'];
-      }
-      if (proxyRes.headers['content-length']) {
-        responseHeaders['Content-Length'] = proxyRes.headers['content-length'];
-      }
-      if (proxyRes.headers['content-range']) {
-        responseHeaders['Content-Range'] = proxyRes.headers['content-range'];
-      }
+    const responseHeaders: Record<string, any> = {
+      'Access-Control-Allow-Origin': '*',
+      'Access-Control-Allow-Headers': '*',
+      'Accept-Ranges': 'bytes'
+    };
 
-      res.writeHead(proxyRes.statusCode || 200, responseHeaders);
-      proxyRes.pipe(res);
-    });
+    const ct = proxyRes.headers.get('content-type');
+    const cl = proxyRes.headers.get('content-length');
+    const cr = proxyRes.headers.get('content-range');
+    if (ct) responseHeaders['Content-Type'] = ct;
+    if (cl) responseHeaders['Content-Length'] = cl;
+    if (cr) responseHeaders['Content-Range'] = cr;
 
-    proxyReq.on('error', (err) => {
-      console.warn('[ProxyStream Error]', err.message);
-      if (!res.headersSent) {
-        res.status(502).json({ error: 'Proxy stream error: ' + err.message });
-      }
-    });
-
-    req.on('close', () => {
-      proxyReq.destroy();
-    });
-
-    proxyReq.end();
+    res.writeHead(proxyRes.status || 200, responseHeaders);
+    if (proxyRes.body) {
+      const { Readable } = await import('stream');
+      const nodeStream = Readable.fromWeb(proxyRes.body as any);
+      nodeStream.on('error', () => {
+        if (!res.writableEnded) res.end();
+      });
+      nodeStream.pipe(res);
+    } else {
+      res.end();
+    }
   } catch (err: any) {
     if (!res.headersSent) {
       res.status(500).json({ error: 'Proxy error: ' + err.message });
