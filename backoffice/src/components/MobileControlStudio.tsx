@@ -88,11 +88,49 @@ export const MobileControlStudio: React.FC<MobileControlStudioProps> = ({ showTo
   const [otaNotes, setOtaNotes] = useState('Nouvelles fonctionnalités, améliorations visuelles et corrections.');
   const [isPublishingOta, setIsPublishingOta] = useState(false);
   const [apkFile, setApkFile] = useState<File | null>(null);
-  const [apkVersion, setApkVersion] = useState('1.0.1');
-  const [apkChangelog, setApkChangelog] = useState('Nouvelle version Koda disponible : améliorations lecteur, saisons et performances.');
+  const [apkDirectUrl, setApkDirectUrl] = useState('');
+  const [apkVersion, setApkVersion] = useState('1.0.6');
+  const [apkChangelog, setApkChangelog] = useState('Nouvelle version Koda disponible : notifications style DramaBox, lecteur et performances.');
   const [apkForceUpdate, setApkForceUpdate] = useState(true);
   const [isUploadingApk, setIsUploadingApk] = useState(false);
   const [apkUploadProgress, setApkUploadProgress] = useState(0);
+  const [apkUploadStatus, setApkUploadStatus] = useState('');
+
+  const handleUploadApkFromUrl = async () => {
+    if (!apkDirectUrl.trim() || !/^https?:\/\//i.test(apkDirectUrl.trim())) {
+      showToast('⚠️ Collez un lien direct http(s):// vers le fichier .apk');
+      return;
+    }
+    setIsUploadingApk(true);
+    setApkUploadProgress(35);
+    setApkUploadStatus('Téléchargement direct de l\'APK par le serveur VPS...');
+    try {
+      const res = await fetch('/api/mobile/apk/publish-url', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          apkUrl: apkDirectUrl.trim(),
+          version: apkVersion,
+          changelog: apkChangelog,
+          forceUpdate: apkForceUpdate,
+        }),
+      });
+      const data = await res.json();
+      if (data.success) {
+        setApkUploadProgress(100);
+        setApkUploadStatus('APK publié !');
+        showToast(`🚀 APK v${data.version} publié (${Math.round(data.sizeBytes / 1024 / 1024)} Mo) !`);
+        setApkDirectUrl('');
+        fetchData();
+      } else {
+        showToast('❌ Erreur publication par lien : ' + (data.error || 'Échec'));
+      }
+    } catch (e: any) {
+      showToast('❌ Erreur publication par lien : ' + e.message);
+    } finally {
+      setIsUploadingApk(false);
+    }
+  };
 
   const handleUploadApk = async () => {
     if (!apkFile) {
@@ -100,21 +138,36 @@ export const MobileControlStudio: React.FC<MobileControlStudioProps> = ({ showTo
       return;
     }
     setIsUploadingApk(true);
-    setApkUploadProgress(0);
+    setApkUploadProgress(1);
+    setApkUploadStatus('Initialisation de l\'envoi...');
     try {
-      const CHUNK_SIZE = 512 * 1024; // 512 KB chunks with automatic 5x retry + exact byte offset
+      // 1. Cleanly initialize .part file on VPS so parallel chunks never truncate each other
+      const initRes = await fetch('/api/mobile/apk/init', { method: 'POST' });
+      if (!initRes.ok) {
+        throw new Error(`Échec initialisation serveur (HTTP ${initRes.status})`);
+      }
+
+      // 2. Small 64 KB chunks with 6 parallel workers (avoids TCP stalls on high-latency links!)
+      const CHUNK_SIZE = 64 * 1024;
+      const CONCURRENCY = 6;
       const totalChunks = Math.ceil(apkFile.size / CHUNK_SIZE);
-      for (let i = 0; i < totalChunks; i++) {
+      let completedChunks = 0;
+      let uploadedBytes = 0;
+      let nextChunkIndex = 0;
+      const startedAt = Date.now();
+      let fatalError: any = null;
+
+      const uploadSingleChunk = async (i: number) => {
         const start = i * CHUNK_SIZE;
         const end = Math.min(apkFile.size, start + CHUNK_SIZE);
         const chunk = apkFile.slice(start, end);
 
         let lastErr: any = null;
-        let uploaded = false;
-        for (let attempt = 1; attempt <= 5; attempt++) {
+        for (let attempt = 1; attempt <= 6; attempt++) {
+          if (fatalError) return;
           try {
             const controller = new AbortController();
-            const timer = setTimeout(() => controller.abort(), 45000);
+            const timer = setTimeout(() => controller.abort(), 60000);
             const chunkRes = await fetch('/api/mobile/apk/upload-chunk', {
               method: 'POST',
               headers: {
@@ -128,21 +181,43 @@ export const MobileControlStudio: React.FC<MobileControlStudioProps> = ({ showTo
             clearTimeout(timer);
             const chunkData = await chunkRes.json().catch(() => ({}));
             if (chunkRes.ok && chunkData.success) {
-              uploaded = true;
-              break;
+              completedChunks++;
+              uploadedBytes += (end - start);
+              const pct = Math.min(99, Math.max(1, Math.round((completedChunks / totalChunks) * 100)));
+              const elapsedSec = Math.max(0.5, (Date.now() - startedAt) / 1000);
+              const speedKbps = Math.round(uploadedBytes / 1024 / elapsedSec);
+              const mbSent = (uploadedBytes / 1024 / 1024).toFixed(1);
+              const mbTotal = (apkFile.size / 1024 / 1024).toFixed(1);
+              setApkUploadProgress(pct);
+              setApkUploadStatus(`${mbSent} / ${mbTotal} Mo • ${speedKbps} Ko/s • bloc ${completedChunks}/${totalChunks}`);
+              return;
             }
             lastErr = new Error(chunkData.error || `HTTP ${chunkRes.status} sur bloc ${i + 1}/${totalChunks}`);
           } catch (err: any) {
             lastErr = err;
           }
-          await new Promise((r) => setTimeout(r, attempt * 1000));
+          await new Promise((r) => setTimeout(r, Math.min(4000, attempt * 700)));
         }
-        if (!uploaded) {
-          throw lastErr || new Error(`Échec envoi bloc ${i + 1}/${totalChunks}`);
-        }
-        setApkUploadProgress(Math.round(((i + 1) / totalChunks) * 100));
-      }
+        throw lastErr || new Error(`Échec envoi bloc ${i + 1}/${totalChunks}`);
+      };
 
+      const worker = async () => {
+        while (!fatalError) {
+          const i = nextChunkIndex++;
+          if (i >= totalChunks) break;
+          try {
+            await uploadSingleChunk(i);
+          } catch (err) {
+            fatalError = err;
+            throw err;
+          }
+        }
+      };
+
+      await Promise.all(Array.from({ length: Math.min(CONCURRENCY, totalChunks) }, () => worker()));
+      if (fatalError) throw fatalError;
+
+      setApkUploadStatus('Finalisation et notification des téléphones...');
       const finRes = await fetch('/api/mobile/apk/finalize', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -154,6 +229,8 @@ export const MobileControlStudio: React.FC<MobileControlStudioProps> = ({ showTo
       });
       const data = await finRes.json();
       if (data.success) {
+        setApkUploadProgress(100);
+        setApkUploadStatus('APK publié avec succès !');
         showToast(`🚀 APK v${data.version} publié (${Math.round(data.sizeBytes / 1024 / 1024)} Mo) ! Tous les téléphones vont recevoir la mise à jour.`);
         fetchData();
       } else {
@@ -161,6 +238,7 @@ export const MobileControlStudio: React.FC<MobileControlStudioProps> = ({ showTo
       }
     } catch (e: any) {
       showToast('❌ Erreur upload APK : ' + e.message);
+      setApkUploadStatus('Échec : ' + e.message);
     } finally {
       setIsUploadingApk(false);
     }
@@ -875,6 +953,43 @@ export const MobileControlStudio: React.FC<MobileControlStudioProps> = ({ showTo
                 <Download className="w-4 h-4" />
                 <span>{isUploadingApk ? `Envoi de l'APK (${apkUploadProgress}%)...` : 'Publier l\'APK vers tous les téléphones'}</span>
               </button>
+            </div>
+
+            {(isUploadingApk || apkUploadStatus) && (
+              <div className="space-y-1.5 pt-2">
+                <div className="w-full h-2.5 bg-zinc-900 rounded-full overflow-hidden border border-zinc-800">
+                  <div
+                    className="h-full bg-gradient-to-r from-sky-500 to-emerald-400 transition-all duration-300"
+                    style={{ width: `${Math.max(0, Math.min(100, apkUploadProgress))}%` }}
+                  />
+                </div>
+                <div className="flex items-center justify-between text-[11px] text-sky-300 font-mono">
+                  <span>{apkUploadStatus}</span>
+                  <span className="font-bold">{apkUploadProgress}%</span>
+                </div>
+              </div>
+            )}
+
+            <div className="pt-3 border-t border-sky-500/20 space-y-2">
+              <label className="block text-[11px] font-bold text-sky-300/90">
+                ⚡ Alternative ultra-rapide (2s) : Coller un lien direct vers l'APK (GitHub / Cloud) pour téléchargement direct par le VPS :
+              </label>
+              <div className="flex flex-col sm:flex-row gap-2">
+                <input
+                  type="url"
+                  value={apkDirectUrl}
+                  onChange={(e) => setApkDirectUrl(e.target.value)}
+                  placeholder="https://.../koda-v1.0.6.apk"
+                  className="flex-1 bg-black/60 border border-zinc-700 rounded-xl px-3 py-2 text-white text-xs font-mono"
+                />
+                <button
+                  onClick={handleUploadApkFromUrl}
+                  disabled={isUploadingApk || !apkDirectUrl.trim()}
+                  className="px-4 py-2 rounded-xl bg-sky-500/20 hover:bg-sky-500/30 border border-sky-400/40 text-sky-200 font-bold text-xs cursor-pointer disabled:opacity-50 whitespace-nowrap"
+                >
+                  Publier depuis ce lien
+                </button>
+              </div>
             </div>
           </div>
 

@@ -605,7 +605,7 @@ function mergeSeasonsByNumber(existingSeasons: any[] = [], incomingSeasons: any[
 }
 
 // Upsert items into catalog with strict anti-redundancy protection & multi-season merge
-function upsertCatalogItems(newItems: any[]): any[] {
+function upsertCatalogItems(newItems: any[], notifyOnImport = false): any[] {
   const currentCatalog = readCatalogDb();
   let updatedCatalog = [...currentCatalog];
   const newlyAdded: any[] = [];
@@ -667,7 +667,7 @@ function upsertCatalogItems(newItems: any[]): any[] {
   }
 
   writeCatalogDb(updatedCatalog);
-  if (newlyAdded.length > 0) {
+  if (notifyOnImport === true && newlyAdded.length > 0) {
     queueCatalogImportNotification(newlyAdded);
   }
   return updatedCatalog;
@@ -1805,7 +1805,8 @@ app.post('/api/catalog/upsert', (req, res) => {
           }))
         : it.seasons
     }));
-    const updated = upsertCatalogItems(toUpsert);
+    const notifyOnImport = req.body?.notifyOnImport === true || req.headers['x-notify-on-import'] === 'true';
+    const updated = upsertCatalogItems(toUpsert, notifyOnImport);
     if (!firestoreQuotaExceeded && !isQuotaExceededToday()) {
       syncBatchToFirestore(toUpsert);
     }
@@ -3214,7 +3215,7 @@ app.post('/api/multi-grab', async (req, res) => {
         if (!grabbedItem.backdrop || grabbedItem.backdrop.includes('unsplash')) grabbedItem.backdrop = official.backdrop;
       }
 
-      upsertCatalogItems([grabbedItem]);
+      upsertCatalogItems([grabbedItem], req.body?.notifyOnImport === true || req.headers['x-notify-on-import'] === 'true');
       return res.json({
         success: true,
         item: grabbedItem,
@@ -3304,7 +3305,7 @@ app.post('/api/multi-grab', async (req, res) => {
       publishedAt: autoPublish === true ? new Date().toISOString() : undefined
     };
 
-    upsertCatalogItems([resilientItem]);
+    upsertCatalogItems([resilientItem], req.body?.notifyOnImport === true || req.headers['x-notify-on-import'] === 'true');
 
     return res.json({
       success: true,
@@ -8486,7 +8487,9 @@ app.post('/api/dramas/bulk-import', async (req, res) => {
         ...latestCatalog.filter(m => !importedIds.has(m.id) && !importedTitles.has(m.title.toLowerCase()))
       ];
       writeCatalogDb(updated);
-      queueCatalogImportNotification(persistedDramas);
+      if (req.body?.notifyOnImport === true || req.headers['x-notify-on-import'] === 'true') {
+        queueCatalogImportNotification(persistedDramas);
+      }
     }
 
     return res.json({
@@ -8702,7 +8705,7 @@ app.post('/api/dramas/import', async (req, res) => {
     const alreadyHad = latestCatalog.some(m => m.id === dramaId || (m.title || '').toLowerCase() === newDrama.title.toLowerCase());
     const updated = [newDrama, ...latestCatalog.filter(m => m.id !== dramaId && m.title.toLowerCase() !== newDrama.title.toLowerCase())];
     writeCatalogDb(updated);
-    if (!alreadyHad) {
+    if (!alreadyHad && (req.body?.notifyOnImport === true || req.headers['x-notify-on-import'] === 'true')) {
       queueCatalogImportNotification([newDrama]);
     }
 
@@ -10262,9 +10265,19 @@ app.post('/api/mobile/ota/publish', async (req, res) => {
   }
 });
 
-// 1c. Upload & Publish Native Android APK directly from Back-Office (Chunked + Direct)
+// 1c. Upload & Publish Native Android APK directly from Back-Office (Parallel Chunked + Direct + URL)
 const APK_STORAGE_PATH = path.resolve('public/koda-latest.apk');
 const APK_PART_PATH = path.resolve('public/koda-latest.apk.part');
+
+app.post('/api/mobile/apk/init', (_req, res) => {
+  try {
+    fs.mkdirSync(path.dirname(APK_PART_PATH), { recursive: true });
+    fs.writeFileSync(APK_PART_PATH, Buffer.alloc(0));
+    return res.json({ success: true });
+  } catch (err: any) {
+    return res.status(500).json({ success: false, error: err.message });
+  }
+});
 
 app.post('/api/mobile/apk/upload-chunk', express.raw({ type: '*/*', limit: '5mb' }), (req, res) => {
   try {
@@ -10276,19 +10289,80 @@ app.post('/api/mobile/apk/upload-chunk', express.raw({ type: '*/*', limit: '5mb'
       return res.status(400).json({ success: false, error: 'Chunk vide.' });
     }
     fs.mkdirSync(path.dirname(APK_PART_PATH), { recursive: true });
-    if (chunkIndex === 0 && (!hasOffset || chunkOffset === 0)) {
-      fs.writeFileSync(APK_PART_PATH, buf);
-    } else if (hasOffset && Number.isFinite(chunkOffset) && chunkOffset >= 0) {
-      const fd = fs.openSync(APK_PART_PATH, fs.existsSync(APK_PART_PATH) ? 'r+' : 'w+');
+    if (hasOffset && Number.isFinite(chunkOffset) && chunkOffset >= 0) {
+      if (!fs.existsSync(APK_PART_PATH)) {
+        fs.writeFileSync(APK_PART_PATH, Buffer.alloc(0));
+      }
+      const fd = fs.openSync(APK_PART_PATH, 'r+');
       try {
         fs.writeSync(fd, buf, 0, buf.length, chunkOffset);
       } finally {
         fs.closeSync(fd);
       }
+    } else if (chunkIndex === 0) {
+      fs.writeFileSync(APK_PART_PATH, buf);
     } else {
       fs.appendFileSync(APK_PART_PATH, buf);
     }
     return res.json({ success: true, chunkIndex, offset: chunkOffset, bytes: buf.length });
+  } catch (err: any) {
+    return res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+app.post('/api/mobile/apk/publish-url', async (req, res) => {
+  try {
+    const { apkUrl, version = '1.0.6', changelog = 'Nouvelle mise à jour Koda disponible.', forceUpdate = false } = req.body || {};
+    if (!apkUrl || !/^https?:\/\//i.test(String(apkUrl).trim())) {
+      return res.status(400).json({ success: false, error: 'URL directe .apk invalide (doit commencer par http:// ou https://).' });
+    }
+    const resp = await fetch(String(apkUrl).trim(), {
+      redirect: 'follow',
+      headers: { 'User-Agent': 'Koda-VPS-Updater/1.0' },
+    });
+    if (!resp.ok) {
+      return res.status(502).json({ success: false, error: `Impossible de télécharger l'APK (HTTP ${resp.status}).` });
+    }
+    const arrBuf = await resp.arrayBuffer();
+    const buf = Buffer.from(arrBuf);
+    if (buf.length < 100000) {
+      return res.status(400).json({ success: false, error: 'Le fichier téléchargé est trop petit pour être un APK valide.' });
+    }
+    fs.mkdirSync(path.dirname(APK_STORAGE_PATH), { recursive: true });
+    fs.writeFileSync(APK_STORAGE_PATH, buf);
+
+    const currentConfig = readAppConfig();
+    const updatedConfig = {
+      ...currentConfig,
+      latestAppVersion: String(version).trim(),
+      minAppVersion: forceUpdate ? String(version).trim() : (currentConfig.minAppVersion || '1.0.0'),
+      forceUpdate: Boolean(forceUpdate),
+      updateUrl: '/api/mobile/apk/download',
+      updateChangelog: String(changelog),
+      apkPublishedAt: new Date().toISOString(),
+    };
+    writeAppConfig(updatedConfig);
+    broadcastMobileSync('apk_update_available', {
+      version: updatedConfig.latestAppVersion,
+      forceUpdate: updatedConfig.forceUpdate,
+      changelog: updatedConfig.updateChangelog,
+      updateUrl: '/api/mobile/apk/download',
+    });
+    dispatchSystemPushToMobiles({
+      title: `🚀 Mise à jour Koda v${updatedConfig.latestAppVersion} disponible !`,
+      body: `${updatedConfig.updateChangelog} — Touchez pour installer.`,
+      actionType: 'apk_update',
+      targetUrl: '/api/mobile/apk/download',
+      targetVersion: updatedConfig.latestAppVersion,
+    }).catch(() => {});
+
+    return res.json({
+      success: true,
+      version: updatedConfig.latestAppVersion,
+      forceUpdate: updatedConfig.forceUpdate,
+      sizeBytes: buf.length,
+      downloadUrl: '/api/mobile/apk/download',
+    });
   } catch (err: any) {
     return res.status(500).json({ success: false, error: err.message });
   }
@@ -12063,7 +12137,7 @@ app.post('/api/grab', async (req, res) => {
     }
 
     // Upsert into persistent database
-    upsertCatalogItems([item]);
+    upsertCatalogItems([item], req.body?.notifyOnImport === true || req.headers['x-notify-on-import'] === 'true');
 
     return res.json({
       success: true,
@@ -12614,7 +12688,7 @@ app.post('/api/grab-batch', async (req, res) => {
   // Atomically persist non-redundant items into disk database
   let updatedCatalog = readCatalogDb();
   if (importedItems.length > 0) {
-    updatedCatalog = upsertCatalogItems(importedItems);
+    updatedCatalog = upsertCatalogItems(importedItems, req.body?.notifyOnImport === true || req.headers['x-notify-on-import'] === 'true');
   }
 
   logs.push(`[Sauvegarde BD] ${importedItems.length} nouveaux médias importés. ${skippedDuplicates.length} doublons évités.`);
@@ -13233,7 +13307,7 @@ app.post('/api/anime-sama/grab', async (req, res) => {
     itemToSave.isPublished = publishImmediately === true;
     itemToSave.publishedAt = publishImmediately === true ? new Date().toISOString() : undefined;
 
-    const updatedCatalog = upsertCatalogItems([itemToSave]);
+    const updatedCatalog = upsertCatalogItems([itemToSave], req.body?.notifyOnImport === true || req.headers['x-notify-on-import'] === 'true');
     const savedItem = findExistingMedia(itemToSave, updatedCatalog) || itemToSave;
 
     logs.push(
@@ -13933,7 +14007,7 @@ app.post('/api/french-manga/grab', async (req, res) => {
     itemToSave.isPublished = publishImmediately === true;
     itemToSave.publishedAt = publishImmediately === true ? new Date().toISOString() : undefined;
 
-    const updatedCatalog = upsertCatalogItems([itemToSave]);
+    const updatedCatalog = upsertCatalogItems([itemToSave], req.body?.notifyOnImport === true || req.headers['x-notify-on-import'] === 'true');
     const savedItem = findExistingMedia(itemToSave, updatedCatalog) || itemToSave;
     logs.push(
       preExisting
@@ -13991,7 +14065,7 @@ app.post('/api/french-manga/batch-grab', async (req, res) => {
     }
 
     if (importedItems.length > 0) {
-      upsertCatalogItems(importedItems);
+      upsertCatalogItems(importedItems, req.body?.notifyOnImport === true || req.headers['x-notify-on-import'] === 'true');
       logs.push(`[Sauvegarde] ${importedItems.length} animé(s) enregistrés et synchronisés sur Mobile & Front-Office.`);
     }
 

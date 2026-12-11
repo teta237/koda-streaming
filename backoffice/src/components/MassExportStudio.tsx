@@ -215,6 +215,7 @@ export const MassExportStudio: React.FC<MassExportStudioProps> = ({
 
   // Publication destination choice
   const [publishImmediately, setPublishImmediately] = useState<boolean>(true);
+  const [notifyOnImport, setNotifyOnImport] = useState<boolean>(false);
 
   // Batch import execution states
   const [isImporting, setIsImporting] = useState(false);
@@ -339,6 +340,7 @@ export const MassExportStudio: React.FC<MassExportStudioProps> = ({
         body: JSON.stringify({
           items: [updatedSeries],
           publishImmediately,
+          notifyOnImport,
         }),
       });
 
@@ -536,6 +538,7 @@ export const MassExportStudio: React.FC<MassExportStudioProps> = ({
         body: JSON.stringify({
           items: selectedItems,
           publishImmediately,
+          notifyOnImport,
         }),
       });
 
@@ -1825,8 +1828,18 @@ export const MassExportStudio: React.FC<MassExportStudioProps> = ({
               </div>
             </div>
 
-            {/* Validation CTA */}
-            <div className="flex items-center gap-3">
+            {/* Validation CTA + Opt-in Auto Push Checkbox */}
+            <div className="flex flex-wrap items-center gap-3">
+              <label className="flex items-center gap-2 px-3 py-2 rounded-xl bg-zinc-900 border border-rose-500/40 text-xs text-rose-200 font-bold cursor-pointer select-none hover:bg-zinc-800 transition-all">
+                <input
+                  type="checkbox"
+                  checked={notifyOnImport}
+                  onChange={(e) => setNotifyOnImport(e.target.checked)}
+                  className="accent-rose-500 w-4 h-4 cursor-pointer"
+                />
+                <span>🔔 Envoyer la notification push automatique</span>
+              </label>
+
               <button
                 onClick={handleStartBatchImport}
                 disabled={selectedIds.size === 0 || isImporting}

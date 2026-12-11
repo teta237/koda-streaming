@@ -92,6 +92,7 @@ export const DramasShortsStudio: React.FC<DramasShortsStudioProps> = ({
   const [selectedLimit, setSelectedLimit] = useState<number>(20);
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [hideAlreadyImported, setHideAlreadyImported] = useState<boolean>(true);
+  const [notifyOnImport, setNotifyOnImport] = useState<boolean>(false);
   const [isUrlScraping, setIsUrlScraping] = useState<boolean>(false);
   const [urlScrapeInput, setUrlScrapeInput] = useState<string>('');
   const [scrapedUrlResult, setScrapedUrlResult] = useState<ScrapedDrama | null>(null);
@@ -362,7 +363,7 @@ export const DramasShortsStudio: React.FC<DramasShortsStudioProps> = ({
         const res = await fetch('/api/dramas/bulk-import', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ dramas: chunk }),
+          body: JSON.stringify({ dramas: chunk, notifyOnImport }),
         });
         const data = await res.json().catch(() => ({}));
         if (!res.ok || !data.success) {
@@ -412,6 +413,7 @@ export const DramasShortsStudio: React.FC<DramasShortsStudioProps> = ({
           episodesCount: drama.episodesCount || 75,
           rating: 9.6,
           year: 2026,
+          notifyOnImport,
         }),
       });
       const result = await res.json();
@@ -665,6 +667,16 @@ export const DramasShortsStudio: React.FC<DramasShortsStudioProps> = ({
                     className="accent-emerald-500 w-3.5 h-3.5 cursor-pointer"
                   />
                   <span>🛡️ Ignorer les vidéos déjà importées</span>
+                </label>
+
+                <label className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-black/40 border border-rose-500/40 text-xs text-rose-200 font-bold cursor-pointer select-none hover:bg-black/60 transition-all">
+                  <input
+                    type="checkbox"
+                    checked={notifyOnImport}
+                    onChange={(e) => setNotifyOnImport(e.target.checked)}
+                    className="accent-rose-500 w-3.5 h-3.5 cursor-pointer"
+                  />
+                  <span>🔔 Envoyer la notification push automatique</span>
                 </label>
               </div>
 

@@ -139,6 +139,7 @@ export const FrenchMangaStudio: React.FC<FrenchMangaStudioProps> = ({
   // Mass Selection State
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [publishImmediately, setPublishImmediately] = useState<boolean>(true);
+  const [notifyOnImport, setNotifyOnImport] = useState<boolean>(false);
 
   // Batch Import Progress State
   const [isBatchImporting, setIsBatchImporting] = useState<boolean>(false);
@@ -364,7 +365,8 @@ export const FrenchMangaStudio: React.FC<FrenchMangaStudioProps> = ({
           url: item.url,
           newsId: item.newsId,
           title: item.title,
-          publishImmediately
+          publishImmediately,
+          notifyOnImport
         })
       });
       const data = await res.json();
@@ -441,7 +443,8 @@ export const FrenchMangaStudio: React.FC<FrenchMangaStudioProps> = ({
             url: it.url,
             newsId: it.newsId,
             title: it.title,
-            publishImmediately
+            publishImmediately,
+            notifyOnImport
           })
         });
         const data = await res.json();
@@ -728,6 +731,16 @@ export const FrenchMangaStudio: React.FC<FrenchMangaStudioProps> = ({
               className="rounded bg-zinc-800 border-zinc-700 text-emerald-500 focus:ring-0 w-4 h-4 cursor-pointer"
             />
             <span className="font-semibold">Publier immédiatement</span>
+          </label>
+
+          <label className="flex items-center gap-2 text-xs text-rose-200 cursor-pointer select-none bg-zinc-900 px-3 py-2 rounded-xl border border-rose-500/40">
+            <input
+              type="checkbox"
+              checked={notifyOnImport}
+              onChange={(e) => setNotifyOnImport(e.target.checked)}
+              className="rounded accent-rose-500 w-4 h-4 cursor-pointer"
+            />
+            <span className="font-bold">🔔 Envoyer la notification push automatique</span>
           </label>
 
           <button

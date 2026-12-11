@@ -76,6 +76,7 @@ export const WebStreamingRadarStudio: React.FC<WebStreamingRadarStudioProps> = (
     logs: []
   });
   const [showBatchModal, setShowBatchModal] = useState(false);
+  const [notifyOnImport, setNotifyOnImport] = useState(false);
 
   // Deep Multi-Source Live Extraction & Scraping Inspector Modal
   const [inspectModalItem, setInspectModalItem] = useState<RadarMediaItem | null>(null);
@@ -561,7 +562,7 @@ export const WebStreamingRadarStudio: React.FC<WebStreamingRadarStudioProps> = (
       const res = await fetch('/api/catalog/upsert', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ item: itemToSave })
+        body: JSON.stringify({ item: itemToSave, notifyOnImport })
       });
 
       const data = await res.json();
@@ -614,7 +615,8 @@ export const WebStreamingRadarStudio: React.FC<WebStreamingRadarStudioProps> = (
           body: JSON.stringify({
             title: radarIt.title,
             url: radarIt.defaultSearchQuery,
-            autoPublish: true
+            autoPublish: true,
+            notifyOnImport
           })
         });
 
@@ -921,7 +923,17 @@ export const WebStreamingRadarStudio: React.FC<WebStreamingRadarStudioProps> = (
           </span>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <label className="flex items-center gap-2 px-3 py-2 rounded-xl bg-zinc-900 border border-rose-500/40 text-xs text-rose-200 font-bold cursor-pointer select-none">
+            <input
+              type="checkbox"
+              checked={notifyOnImport}
+              onChange={(e) => setNotifyOnImport(e.target.checked)}
+              className="accent-rose-500 w-3.5 h-3.5 cursor-pointer"
+            />
+            <span>🔔 Envoyer la notification push automatique</span>
+          </label>
+
           {selectedIds.size > 0 && (
             <button
               onClick={handleExecuteBatchImport}
