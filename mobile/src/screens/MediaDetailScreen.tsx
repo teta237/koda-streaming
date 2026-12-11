@@ -436,8 +436,7 @@ export const MediaDetailScreen: React.FC<MediaDetailScreenProps> = ({
     const scoreCandidate = (u: string) => {
       const l = u.toLowerCase();
       if (l.includes('.m3u8') || l.includes('.mp4')) return 0;
-      if (l.includes('fsvid.') || l.includes('lplaygo.') || l.includes('lulustream.')) return 1;
-      if (l.includes('vidzy.')) return 3;
+      if (l.includes('fsvid.') || l.includes('vidzy.') || l.includes('lplaygo.') || l.includes('lulustream.')) return 1;
       if (l.includes('fsprotect.')) return 4;
       return 2;
     };
@@ -564,9 +563,10 @@ export const MediaDetailScreen: React.FC<MediaDetailScreenProps> = ({
     };
   }, [media.id, selectedEpisode?.id, selectedLanguage, isHydrated, hydratedMedia]);
 
-  // Silent automatic failover to Native ExoPlayer or next backup server on playback/HLS error
+  // Silent automatic failover to Native ExoPlayer (ONLY after user clicked Play!) or next backup server
   const switchToNextBackupServer = async (): Promise<boolean> => {
     if (
+      hasStartedRef.current &&
       Capacitor.isNativePlatform() &&
       resolvedStreamUrl &&
       !resolvedStreamUrl.includes('/api/proxy-stream') &&

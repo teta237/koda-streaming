@@ -76,6 +76,19 @@ function decodeVidzy(s: string, hostname: string = 'vidzy.cc'): string {
 
 function unpackPackedJs(code: string): string {
   try {
+    const m = code.match(/eval\(function\(p,a,c,k,e,[dr]\)\{[\s\S]*?\}\('([\s\S]*?)',\s*(\d+),\s*(\d+),\s*'([\s\S]*?)'\.split\(['"]\|['"]\)/);
+    if (m) {
+      const p = m[1];
+      const a = parseInt(m[2], 10);
+      let c = parseInt(m[3], 10);
+      const ks = m[4].split('|');
+      const enc = (n: number): string =>
+        (n < a ? '' : enc(Math.floor(n / a))) +
+        ((n = n % a) > 35 ? String.fromCharCode(n + 29) : n.toString(36));
+      const dict: Record<string, string> = {};
+      while (c--) dict[enc(c)] = ks[c] || enc(c);
+      return p.replace(/\b\w+\b/g, (w) => dict[w] || w);
+    }
     const trimmed = code.trim();
     if (trimmed.startsWith('eval(')) {
       const fn = new Function('return ' + trimmed.replace(/^eval\(/, '(').replace(/;\s*$/, ''));
@@ -93,10 +106,12 @@ function extractM3u8OrMp4FromScripts(html: string): { url: string; type: 'hls' |
   let sMatch: RegExpExecArray | null;
   while ((sMatch = scriptRegex.exec(html)) !== null) {
     const body = sMatch[1].trim();
-    if (!body.startsWith('eval(')) continue;
-    const unpacked = unpackPackedJs(body);
+    const evalIdx = body.indexOf('eval(function(p,a,c,k,e');
+    const candidateBody = evalIdx >= 0 ? body.slice(evalIdx) : (body.startsWith('eval(') ? body : '');
+    if (!candidateBody) continue;
+    const unpacked = unpackPackedJs(candidateBody);
     const m3u8Match =
-      unpacked.match(/sources:\s*\[\{\s*src:\s*["'](https?:\/\/[^"']+\.m3u8[^"']*)["']/i) ||
+      unpacked.match(/sources:\s*\[\{\s*(?:src|file):\s*["'](https?:\/\/[^"']+\.m3u8[^"']*)["']/i) ||
       unpacked.match(/["'](https?:\/\/[^\s"'<>]+\/hls2\/[^\s"'<>]+master\.m3u8[^\s"'<>]*)["']/i) ||
       unpacked.match(/["'](https?:\/\/[^"']+\.m3u8[^"']*)["']/i);
     if (m3u8Match) {

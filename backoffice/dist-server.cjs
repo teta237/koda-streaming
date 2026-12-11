@@ -63322,8 +63322,10 @@ async function resolveStreamFromEmbed(embedUrl) {
       let sMatch;
       while ((sMatch = scriptRegex.exec(html)) !== null) {
         const sBody = sMatch[1].trim();
-        if (sBody.startsWith("eval(")) {
-          const unpacked = unpackPackedJs(sBody);
+        const evalIdx = sBody.indexOf("eval(function(p,a,c,k,e");
+        const evalCode = evalIdx >= 0 ? sBody.slice(evalIdx) : sBody.startsWith("eval(") ? sBody : "";
+        if (evalCode) {
+          const unpacked = unpackPackedJs(evalCode);
           const m3uMatch = unpacked.match(/sources:\s*\[\{\s*src:\s*["'](https?:\/\/[^"']+\.m3u8[^"']*)["']/i) || unpacked.match(/["'](https?:\/\/[^"']+\.m3u8[^"']*)["']/i);
           if (m3uMatch) {
             const stream = m3uMatch[1];
@@ -63449,8 +63451,10 @@ async function resolveStreamFromEmbed(embedUrl) {
       let sMatch;
       while ((sMatch = scriptRegex.exec(html)) !== null) {
         const sBody = sMatch[1].trim();
-        if (sBody.startsWith("eval(")) {
-          const unpacked = unpackPackedJs(sBody);
+        const evalIdx = sBody.indexOf("eval(function(p,a,c,k,e");
+        const evalCode = evalIdx >= 0 ? sBody.slice(evalIdx) : sBody.startsWith("eval(") ? sBody : "";
+        if (evalCode) {
+          const unpacked = unpackPackedJs(evalCode);
           const m3u8Match = unpacked.match(/sources:\s*\[\{\s*(?:src|file):\s*["'](https?:\/\/[^"']+\.m3u8[^"']*)["']/i) || unpacked.match(/["'](https?:\/\/[^\s"'<>]+\/hls2\/[^\s"'<>]+master\.m3u8[^\s"'<>]*)["']/i);
           if (m3u8Match) {
             const stream = m3u8Match[1];
