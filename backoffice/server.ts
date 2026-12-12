@@ -1297,7 +1297,7 @@ app.get('/catalog/raw', (req, res, next) => {
 });
 
 // Proxy for external images / posters to prevent CORS or CORB (ERR_BLOCKED_BY_ORB)
-app.get(['/api/proxy-image', '/proxy-image'], (req, res) => {
+app.get(['/api/proxy-image', '/proxy-image'], async (req, res) => {
   const imageUrl = req.query.url as string;
   if (!imageUrl) {
     return res.status(400).send('Image URL required');
@@ -1305,29 +1305,30 @@ app.get(['/api/proxy-image', '/proxy-image'], (req, res) => {
 
   try {
     const parsed = new URL(imageUrl);
-    const client = parsed.protocol === 'http:' ? http : https;
-
-    const proxyReq = client.get(imageUrl, {
+    const resp = await fetch(imageUrl, {
+      redirect: 'follow',
+      signal: AbortSignal.timeout(8000),
       headers: {
-        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36',
+        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
         'Referer': `${parsed.protocol}//${parsed.hostname}/`,
         'Accept': 'image/avif,image/webp,image/apng,image/svg+xml,image/*,*/*;q=0.8'
-      },
-      timeout: 6000
-    }, (proxyRes) => {
-      res.setHeader('Access-Control-Allow-Origin', '*');
-      res.setHeader('Cache-Control', 'public, max-age=86400');
-      if (proxyRes.headers['content-type']) {
-        res.setHeader('Content-Type', proxyRes.headers['content-type']);
       }
-      proxyRes.pipe(res);
     });
 
-    proxyReq.on('error', () => {
-      res.status(502).send('Error fetching image');
-    });
+    res.setHeader('Access-Control-Allow-Origin', '*');
+    if (!resp.ok) {
+      return res.status(resp.status).send('Image not found');
+    }
+    const ct = resp.headers.get('content-type') || 'image/jpeg';
+    if (!ct.startsWith('image/')) {
+      return res.status(404).send('Not an image');
+    }
+    const buf = Buffer.from(await resp.arrayBuffer());
+    res.setHeader('Cache-Control', 'public, max-age=86400');
+    res.setHeader('Content-Type', ct);
+    return res.status(200).send(buf);
   } catch {
-    res.status(400).send('Invalid image URL');
+    return res.status(502).send('Error fetching image');
   }
 });
 
@@ -12929,26 +12930,27 @@ async function scrapeAnimeSamaLiveItem(urlOrSlug: string, publishImmediately: bo
     title = slug.split('-').map(w => w.charAt(0).toUpperCase() + w.slice(1)).join(' ');
   }
 
-  // 2. Extract Posters & Covers directly from Anime-Sama HTML
+  // 2. Extract Posters & Covers directly from Anime-Sama HTML (prioritizing the exact left poster TMDB/IMG card)
   let poster = '';
   let backdrop = '';
   if (catHtml) {
+    const tmdbPoster = catHtml.match(/<img[^>]+src=["'](https:\/\/image\.tmdb\.org\/t\/p\/[^"']+)["']/i);
     const rawGhImg = catHtml.match(/https:\/\/raw\.githubusercontent\.com\/Anime-Sama\/IMG\/img\/contenu\/[^"'\s<>]+\.(?:jpg|jpeg|png|webp)/i);
     const grandImg = catHtml.match(/\/img\/grandes\/[^"'\s<>]+\.(?:webp|jpg|jpeg|png)/i);
     const ogImg = catHtml.match(/<meta[^>]+property=["']og:image["'][^>]+content=["']([^"']+)["']/i);
-    const imgOeuvre = catHtml.match(/<img[^>]+id=["']imgOeuvre["'][^>]+src=["']([^"']+)["']/i) ||
-                      catHtml.match(/<img[^>]+class=["'][^"']*card-image[^"']*["'][^>]+src=["']([^"']+)["']/i);
-    if (rawGhImg) poster = rawGhImg[0];
+    const imgOeuvre = catHtml.match(/<img[^>]+id=["']imgOeuvre["'][^>]+src=["']([^"']+)["']/i);
+    if (tmdbPoster) poster = tmdbPoster[1];
+    else if (rawGhImg) poster = rawGhImg[0];
     else if (ogImg && !ogImg[1].includes('logo')) poster = ogImg[1];
     else if (imgOeuvre) poster = imgOeuvre[1];
     if (grandImg) backdrop = `https://anime-sama.to${grandImg[0]}`;
   }
   if (!poster) {
-    poster = `https://raw.githubusercontent.com/Anime-Sama/IMG/img/contenu/${slug}.jpg`;
+    poster = `https://cdn.jsdelivr.net/gh/Anime-Sama/IMG@img/contenu/thumb/${slug}.webp`;
   }
 
   const official = findOfficialCover(title);
-  if (official && !poster.includes('raw.githubusercontent.com/Anime-Sama')) {
+  if (!poster && official) {
     poster = official.poster;
   }
   if (!backdrop) {
@@ -13685,11 +13687,12 @@ app.post('/api/anime-sama/search', async (req, res) => {
     const enrichedResults = results.map(a => {
       const existingMatch = findExistingMedia({ title: a.title, url: a.animeSamaUrl }, currentCatalog);
       const official = findOfficialCover(a.title);
+      const thumbPoster = `https://cdn.jsdelivr.net/gh/Anime-Sama/IMG@img/contenu/thumb/${a.slug}.webp`;
       return {
         ...a,
         animeSamaUrl: `https://anime-sama.to/catalogue/${a.slug}/`,
-        poster: official ? official.poster : a.poster,
-        backdrop: official ? official.backdrop : a.backdrop,
+        poster: thumbPoster || (official ? official.poster : a.poster),
+        backdrop: official ? official.backdrop : `https://anime-sama.to/img/grandes/${a.slug}-1280.webp`,
         alreadyImported: Boolean(existingMatch),
         existingCatalogTitle: existingMatch?.title,
         existingCatalogId: existingMatch?.id

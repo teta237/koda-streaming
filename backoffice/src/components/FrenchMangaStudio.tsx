@@ -1081,10 +1081,13 @@ export const FrenchMangaStudio: React.FC<FrenchMangaStudioProps> = ({
                           const step = img.dataset.fallbackStep || '0';
                           if (step === '0' && item.newsId) {
                             img.dataset.fallbackStep = '1';
-                            img.src = `/api/proxy-image?url=${encodeURIComponent(`https://raw.githubusercontent.com/Anime-Sama/IMG/img/contenu/${item.newsId}0.jpg`)}`;
+                            img.src = `/api/proxy-image?url=${encodeURIComponent(`https://cdn.jsdelivr.net/gh/Anime-Sama/IMG@img/contenu/thumb/${item.newsId}0.webp`)}`;
                           } else if (step === '1' && item.newsId) {
                             img.dataset.fallbackStep = '2';
                             img.src = `/api/proxy-image?url=${encodeURIComponent(`https://raw.githubusercontent.com/Anime-Sama/IMG/img/contenu/${item.newsId}.jpg`)}`;
+                          } else if (step === '2' && item.newsId) {
+                            img.dataset.fallbackStep = '3';
+                            img.src = `/api/proxy-image?url=${encodeURIComponent(`https://raw.githubusercontent.com/Anime-Sama/IMG/img/contenu/${item.newsId}0.jpg`)}`;
                           } else {
                             img.style.opacity = '0.2';
                           }
