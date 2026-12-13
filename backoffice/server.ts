@@ -6,6 +6,10 @@ import http from 'http';
 import fs from 'fs';
 import zlib from 'zlib';
 import crypto from 'crypto';
+import dns from 'dns';
+
+// Prefer IPv4 first on dual-stack VPS hosts to avoid 10-15s IPv6 Happy Eyeballs stalls
+dns.setDefaultResultOrder('ipv4first');
 import { initializeApp, getApps } from 'firebase/app';
 import { getFirestore, collection, doc, setDoc, getDoc, getDocs, deleteDoc, writeBatch } from 'firebase/firestore';
 import { findOfficialCover } from './src/utils/realCovers';
@@ -17716,7 +17720,7 @@ app.post('/api/adult/admin/scrape-categories', async (_req, res) => {
   try {
     const resp = await fetch('https://www.xvideos.com/c/Amateur-65', {
       headers: { 'User-Agent': XV_UA, 'Accept-Language': 'fr-FR,fr;q=0.9,en;q=0.8' },
-      signal: AbortSignal.timeout(15000),
+      signal: AbortSignal.timeout(20000),
     });
     if (!resp.ok) {
       throw new Error(`HTTP ${resp.status}`);
@@ -17787,7 +17791,7 @@ app.post('/api/adult/admin/scrape-videos', async (req, res) => {
       try {
         const r = await fetch(target, {
           headers: { 'User-Agent': XV_UA, 'Accept-Language': 'fr-FR,fr;q=0.9,en;q=0.8' },
-          signal: AbortSignal.timeout(15000),
+          signal: AbortSignal.timeout(20000),
         });
         if (!r.ok) continue;
         const html = await r.text();
