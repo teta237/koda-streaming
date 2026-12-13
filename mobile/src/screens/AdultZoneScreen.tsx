@@ -16,18 +16,30 @@ import {
   fetchAdultCategories,
   fetchAdultVideos,
   changeAdultPin,
+  getAdultEmbedUrl,
+  resolveAdultThumbUrl,
 } from '../services/api';
 import { prefetchAdultStream } from '../services/nativeStreamExtractor';
 import { MediaItem } from '../types';
 
 export function getAdultEmbedFrameUrl(v: AdultVideoItem): string {
-  if (v.embedUrl && v.embedUrl.includes('/embedframe/')) return v.embedUrl;
-  const eid = v.eid || (v.sourceUrl || '').match(/\/video\.([a-z0-9]+)\//i)?.[1];
-  return eid ? `https://www.xvideos.com/embedframe/${eid}` : v.sourceUrl;
+  return getAdultEmbedUrl(v);
+}
+
+function isPreviewUrlFresh(previewUrl?: string): boolean {
+  if (!previewUrl) return false;
+  const m = previewUrl.match(/[?&](?:validto|exp)=(\d+)/i);
+  if (!m) return true;
+  return Number(m[1]) > Math.floor(Date.now() / 1000) + 15;
 }
 
 export function adultVideoToMediaItem(video: AdultVideoItem): MediaItem {
   const iframeUrl = getAdultEmbedFrameUrl(video);
+  const thumb = resolveAdultThumbUrl(video.thumbnail);
+  const isPh =
+    video.source === 'pornhub' ||
+    video.id.startsWith('ph-') ||
+    /pornhub\.com/i.test(video.sourceUrl || video.embedUrl || '');
   return {
     id: video.id,
     title: video.title,
@@ -42,14 +54,14 @@ export function adultVideoToMediaItem(video: AdultVideoItem): MediaItem {
     ageLimit: '18+',
     synopsis: `${video.categoryLabel} • Lecture directe`,
     genres: [video.categoryLabel, 'AdultZone'],
-    poster: video.thumbnail,
-    backdrop: video.thumbnail,
+    poster: thumb,
+    backdrop: thumb,
     directVideoUrl: iframeUrl,
     servers: [
       {
-        id: `${video.id}-xv`,
-        name: `Serveur 1 [XVideos ${video.quality || 'HD'}]`,
-        host: 'xvideos',
+        id: isPh ? `${video.id}-ph` : `${video.id}-xv`,
+        name: isPh ? `Serveur 1 [Pornhub ${video.quality || 'HD'}]` : `Serveur 1 [XVideos ${video.quality || 'HD'}]`,
+        host: isPh ? 'pornhub' : 'xvideos',
         quality: (video.quality as any) || '1080p FHD',
         embedUrl: iframeUrl,
         status: 'online',
@@ -352,15 +364,17 @@ export const AdultZoneScreen: React.FC<AdultZoneScreenProps> = ({
             </div>
           ) : (
             <div className="grid grid-cols-2 gap-2.5">
-              {categories.map((cat) => (
+              {categories.map((cat) => {
+                const catThumb = resolveAdultThumbUrl(cat.thumbnail);
+                return (
                 <div
                   key={cat.slug}
                   onClick={() => handleSelectCategory(cat)}
                   className="relative aspect-[4/3.1] rounded-xl overflow-hidden bg-[#141418] cursor-pointer active:scale-[0.98] transition-transform group"
                 >
-                  {cat.thumbnail ? (
+                  {catThumb ? (
                     <img
-                      src={cat.thumbnail}
+                      src={catThumb}
                       alt={cat.label}
                       loading="lazy"
                       decoding="async"
@@ -385,7 +399,8 @@ export const AdultZoneScreen: React.FC<AdultZoneScreenProps> = ({
                     </span>
                   </div>
                 </div>
-              ))}
+                );
+              })}
             </div>
           )}
         </div>
@@ -407,13 +422,15 @@ export const AdultZoneScreen: React.FC<AdultZoneScreenProps> = ({
             <div className="grid grid-cols-2 gap-3">
               {displayedVideos.map((v) => {
                 const fav = isAdultFav(v.id);
-                const isPreviewActive = activePreviewId === v.id && Boolean(v.previewMp4);
+                const videoThumb = resolveAdultThumbUrl(v.thumbnail);
+                const previewAvailable = isPreviewUrlFresh(v.previewMp4);
+                const isPreviewActive = activePreviewId === v.id && previewAvailable;
                 return (
                   <div
                     key={v.id}
                     onMouseEnter={() => {
                       prefetchAdultStream(getAdultEmbedFrameUrl(v));
-                      if (v.previewMp4) setActivePreviewId(v.id);
+                      if (previewAvailable) setActivePreviewId(v.id);
                     }}
                     onMouseLeave={() => {
                       clearPreviewTimer();
@@ -424,7 +441,7 @@ export const AdultZoneScreen: React.FC<AdultZoneScreenProps> = ({
                       const touch = e.touches?.[0];
                       touchStartRef.current = touch ? { x: touch.clientX, y: touch.clientY } : null;
                       clearPreviewTimer();
-                      if (v.previewMp4) {
+                      if (previewAvailable) {
                         previewTimerRef.current = setTimeout(() => {
                           setActivePreviewId(v.id);
                         }, 120);
@@ -446,9 +463,9 @@ export const AdultZoneScreen: React.FC<AdultZoneScreenProps> = ({
                     className="flex flex-col rounded-xl overflow-hidden bg-[#141418] cursor-pointer active:scale-[0.98] transition-transform group"
                   >
                     <div className="relative aspect-[16/10] w-full overflow-hidden bg-black">
-                      {v.thumbnail ? (
+                      {videoThumb ? (
                         <img
-                          src={v.thumbnail}
+                          src={videoThumb}
                           alt={v.title}
                           loading="lazy"
                           decoding="async"
@@ -465,7 +482,7 @@ export const AdultZoneScreen: React.FC<AdultZoneScreenProps> = ({
                         </div>
                       )}
 
-                      {isPreviewActive && (
+                      {isPreviewActive && v.previewMp4 && (
                         <video
                           key={`${v.id}-preview`}
                           src={v.previewMp4}
@@ -474,6 +491,7 @@ export const AdultZoneScreen: React.FC<AdultZoneScreenProps> = ({
                           loop
                           playsInline
                           preload="metadata"
+                          onError={() => setActivePreviewId((cur) => (cur === v.id ? null : cur))}
                           className="absolute inset-0 w-full h-full object-cover z-[1] pointer-events-none"
                         />
                       )}
@@ -501,7 +519,7 @@ export const AdultZoneScreen: React.FC<AdultZoneScreenProps> = ({
                           <Play className="w-2 h-2 fill-current" />
                           Aperçu
                         </span>
-                      ) : v.previewMp4 ? (
+                      ) : previewAvailable ? (
                         <span className="hidden group-hover:inline-flex absolute bottom-1.5 right-1.5 z-10 px-1.5 py-0.5 rounded bg-black/65 text-white/80 text-[8.5px] font-bold">
                           MP4
                         </span>

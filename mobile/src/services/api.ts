@@ -932,7 +932,37 @@ export interface AdultVideoItem {
   categories?: string[];
   sourceUrl: string;
   embedUrl: string;
+  source?: 'xvideos' | 'pornhub';
   addedAt?: string;
+}
+
+export function resolveAdultThumbUrl(thumbUrl?: string): string {
+  const clean = String(thumbUrl || '').trim();
+  if (!clean) return '';
+  if (clean.startsWith('/api/')) {
+    const base = getBaseApiUrl();
+    return base ? `${base}${clean}` : clean;
+  }
+  return clean;
+}
+
+export function getAdultEmbedUrl(
+  v: Pick<AdultVideoItem, 'eid' | 'source' | 'embedUrl' | 'sourceUrl'>
+): string {
+  const rawEmbed = String(v.embedUrl || '');
+  const rawSrc = String(v.sourceUrl || '');
+  const isPh = v.source === 'pornhub' || /pornhub\.com/i.test(rawEmbed) || /pornhub\.com/i.test(rawSrc);
+  if (isPh) {
+    if (rawEmbed.includes('pornhub.com/embed/')) return rawEmbed;
+    const vkey =
+      v.eid ||
+      rawSrc.match(/[?&]viewkey=([a-zA-Z0-9]+)/i)?.[1] ||
+      rawEmbed.match(/pornhub\.com\/embed\/([a-zA-Z0-9]+)/i)?.[1];
+    return vkey ? `https://www.pornhub.com/embed/${vkey}` : rawSrc || rawEmbed;
+  }
+  if (rawEmbed && rawEmbed.includes('/embedframe/')) return rawEmbed;
+  const eid = v.eid || rawSrc.match(/\/video\.([a-z0-9]+)\//i)?.[1];
+  return eid ? `https://www.xvideos.com/embedframe/${eid}` : rawSrc;
 }
 
 export function getAdultPinKey(userId?: string): string {
@@ -1026,12 +1056,14 @@ export async function fetchAdultCategories(): Promise<AdultCategoryItem[]> {
 
 export async function fetchAdultVideos(opts: {
   category?: string;
+  source?: 'all' | 'xvideos' | 'pornhub';
   q?: string;
   page?: number;
   limit?: number;
 }): Promise<{ videos: AdultVideoItem[]; page: number; totalPages: number; hasNextPage: boolean; total: number }> {
   const qs = new URLSearchParams();
   if (opts.category) qs.set('category', opts.category);
+  if (opts.source && opts.source !== 'all') qs.set('source', opts.source);
   if (opts.q) qs.set('q', opts.q);
   qs.set('page', String(opts.page || 1));
   qs.set('limit', String(opts.limit || 30));

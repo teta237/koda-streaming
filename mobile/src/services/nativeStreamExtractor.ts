@@ -149,9 +149,38 @@ function extractM3u8OrMp4FromScripts(html: string): { url: string; type: 'hls' |
   return null;
 }
 
+function extractBalancedJsonArray(str: string, startIdx: number): string | null {
+  if (startIdx < 0 || str[startIdx] !== '[') return null;
+  let depth = 0;
+  let inStr = false;
+  let esc = false;
+  for (let i = startIdx; i < str.length; i++) {
+    const ch = str[i];
+    if (inStr) {
+      if (esc) esc = false;
+      else if (ch === '\\') esc = true;
+      else if (ch === '"') inStr = false;
+    } else {
+      if (ch === '"') inStr = true;
+      else if (ch === '[') depth++;
+      else if (ch === ']') {
+        depth--;
+        if (depth === 0) return str.slice(startIdx, i + 1);
+      }
+    }
+  }
+  return null;
+}
+
 export function prefetchAdultStream(embedUrl: string): void {
   if (!Capacitor.isNativePlatform()) return;
-  if (!embedUrl || !/xvideos\.com\/(?:embedframe|video)/i.test(embedUrl)) return;
+  if (
+    !embedUrl ||
+    (!/xvideos\.com\/(?:embedframe|video)/i.test(embedUrl) &&
+      !/pornhub\.com\/(?:embed\/|view_video\.php)/i.test(embedUrl))
+  ) {
+    return;
+  }
   extractStreamLocally(embedUrl).catch(() => {});
 }
 
@@ -265,6 +294,117 @@ async function extractStreamLocallyUncached(embedUrl: string): Promise<Extracted
             localStreamCache.set(iframeUrl, { result, expiresAt: now + 1800000 });
           }
           return result;
+        }
+      }
+    } catch {
+      // fall through on web CORS
+    }
+  }
+
+  // 0c. Pornhub client-side extraction via phone IP (zero VPS bandwidth, phncdn.com HLS + MP4 fallback)
+  if (/pornhub\.com\/(?:embed\/|view_video\.php)/i.test(embedUrl)) {
+    try {
+      const vkey =
+        embedUrl.match(/[?&]viewkey=([a-zA-Z0-9]+)/i)?.[1] ||
+        embedUrl.match(/pornhub\.com\/embed\/([a-zA-Z0-9]+)/i)?.[1] ||
+        '';
+      if (vkey) {
+        const phHeaders = {
+          Cookie: 'accessAgeDisclaimerPH=1; age_verified=1',
+          Referer: 'https://www.pornhub.com/',
+          'Accept-Language': 'fr-FR,fr;q=0.9,en;q=0.8',
+        };
+        const candidates = [
+          `https://www.pornhub.com/embed/${vkey}`,
+          `https://www.pornhub.com/view_video.php?viewkey=${vkey}`,
+        ];
+        for (const candidate of candidates) {
+          const pageHtml = await nativeGetText(candidate, phHeaders, 11000).catch(() => '');
+          if (!pageHtml) continue;
+          const mdMarker = pageHtml.indexOf('"mediaDefinitions":[');
+          const arrStart =
+            mdMarker >= 0
+              ? mdMarker + '"mediaDefinitions":'.length
+              : (() => {
+                  const idx = pageHtml.indexOf('mediaDefinitions');
+                  return idx >= 0 ? pageHtml.indexOf('[', idx) : -1;
+                })();
+          const arrJson = arrStart >= 0 ? extractBalancedJsonArray(pageHtml, arrStart) : null;
+          if (!arrJson) continue;
+
+          const defs: Array<{
+            format?: string;
+            videoUrl?: string;
+            quality?: string | number | any[];
+            height?: number;
+            defaultQuality?: boolean;
+            remote?: boolean;
+          }> = JSON.parse(arrJson);
+
+          const hlsList = defs.filter(
+            (d) =>
+              d &&
+              !d.remote &&
+              typeof d.videoUrl === 'string' &&
+              d.videoUrl.startsWith('http') &&
+              (d.format === 'hls' || d.videoUrl.includes('.m3u8'))
+          );
+          let chosenHls = '';
+          if (hlsList.length > 0) {
+            const qVal = (d: (typeof hlsList)[number]) =>
+              parseInt(String(Array.isArray(d.quality) ? d.height || '0' : d.quality || d.height || '0'), 10) || 0;
+            const picked =
+              hlsList.find((d) => d.defaultQuality && qVal(d) >= 480) ||
+              hlsList.filter((d) => qVal(d) <= 720).sort((a, b) => qVal(b) - qVal(a))[0] ||
+              hlsList.sort((a, b) => qVal(b) - qVal(a))[0];
+            chosenHls = picked?.videoUrl || '';
+          }
+
+          let chosenMp4 =
+            defs.find(
+              (d) => d && !d.remote && d.format === 'mp4' && typeof d.videoUrl === 'string' && d.videoUrl.startsWith('http')
+            )?.videoUrl || '';
+
+          if (!chosenMp4) {
+            const remoteDef = defs.find(
+              (d) => d && d.remote && typeof d.videoUrl === 'string' && d.videoUrl.startsWith('http')
+            );
+            if (remoteDef?.videoUrl) {
+              try {
+                const rawJson = await nativeGetText(remoteDef.videoUrl, { ...phHeaders, Referer: candidate }, 6000);
+                const rArr = JSON.parse(rawJson);
+                if (Array.isArray(rArr) && rArr.length > 0) {
+                  const mp4Item =
+                    rArr.find((x: any) => x?.defaultQuality && x?.videoUrl) ||
+                    rArr.find((x: any) => typeof x?.videoUrl === 'string' && x.videoUrl.startsWith('http'));
+                  if (mp4Item?.videoUrl) chosenMp4 = mp4Item.videoUrl;
+                }
+              } catch {}
+            }
+          }
+
+          const chosen = chosenHls || chosenMp4;
+          if (chosen) {
+            const result: ExtractedStreamResult = {
+              streamUrl: chosen,
+              fallbackUrl: chosenHls && chosenMp4 ? chosenMp4 : undefined,
+              type: chosenHls && chosen === chosenHls ? 'hls' : 'mp4',
+              host: 'pornhub',
+              headers: {
+                Referer: 'https://www.pornhub.com/',
+                'User-Agent': DEFAULT_UA,
+              },
+              requiresHeaders: true,
+              resolvedLocally: true,
+            };
+            localStreamCache.set(embedUrl, { result, expiresAt: now + 900000 });
+            localStreamCache.set(`https://www.pornhub.com/embed/${vkey}`, { result, expiresAt: now + 900000 });
+            localStreamCache.set(`https://www.pornhub.com/view_video.php?viewkey=${vkey}`, {
+              result,
+              expiresAt: now + 900000,
+            });
+            return result;
+          }
         }
       }
     } catch {

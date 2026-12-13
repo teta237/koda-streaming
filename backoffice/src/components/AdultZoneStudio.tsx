@@ -42,6 +42,7 @@ interface AdultVideo {
   categories?: string[];
   sourceUrl: string;
   embedUrl: string;
+  source?: 'xvideos' | 'pornhub';
   addedAt?: string;
   alreadyImported?: boolean;
 }
@@ -52,9 +53,11 @@ interface AdultZoneStudioProps {
 
 export const AdultZoneStudio: React.FC<AdultZoneStudioProps> = ({ showToast }) => {
   const [subTab, setSubTab] = useState<'scraper' | 'catalog'>('scraper');
+  const [activeSource, setActiveSource] = useState<'xvideos' | 'pornhub'>('xvideos');
   const [enabled, setEnabled] = useState<boolean>(true);
   const [blurThumbnails, setBlurThumbnails] = useState<boolean>(true);
   const [categories, setCategories] = useState<AdultCategory[]>([]);
+  const [pornhubCategories, setPornhubCategories] = useState<AdultCategory[]>([]);
   const [catalogVideos, setCatalogVideos] = useState<AdultVideo[]>([]);
   const [loadingOverview, setLoadingOverview] = useState<boolean>(true);
 
@@ -73,6 +76,7 @@ export const AdultZoneStudio: React.FC<AdultZoneStudioProps> = ({ showToast }) =
 
   // Catalog Management State
   const [catalogCatFilter, setCatalogCatFilter] = useState<string>('all');
+  const [catalogSourceFilter, setCatalogSourceFilter] = useState<'all' | 'xvideos' | 'pornhub'>('all');
   const [catalogSearch, setCatalogSearch] = useState<string>('');
   const [selectedCatalogIds, setSelectedCatalogIds] = useState<Set<string>>(new Set());
 
@@ -82,9 +86,22 @@ export const AdultZoneStudio: React.FC<AdultZoneStudioProps> = ({ showToast }) =
     loading: boolean;
     streamUrl?: string;
     proxyUrl?: string;
+    mp4ProxyUrl?: string;
     type?: 'hls' | 'mp4';
     error?: string;
   } | null>(null);
+
+  const activeCategories = activeSource === 'pornhub' ? pornhubCategories : categories;
+
+  const sourceStats = useMemo(() => {
+    let ph = 0;
+    let xv = 0;
+    for (const v of catalogVideos) {
+      if (v.source === 'pornhub' || /pornhub\.com/i.test(v.sourceUrl || '')) ph += 1;
+      else xv += 1;
+    }
+    return { xv, ph };
+  }, [catalogVideos]);
 
   const loadOverview = async (autoSelectFirst = false) => {
     setLoadingOverview(true);
@@ -94,9 +111,11 @@ export const AdultZoneStudio: React.FC<AdultZoneStudioProps> = ({ showToast }) =
       if (data.success) {
         setEnabled(data.config?.enabled !== false);
         setCategories(data.categories || []);
+        setPornhubCategories(data.pornhubCategories || []);
         setCatalogVideos(data.videos || []);
-        if (autoSelectFirst && !selectedCat && data.categories?.length > 0) {
-          setSelectedCat(data.categories[0]);
+        if (autoSelectFirst && !selectedCat) {
+          const list = activeSource === 'pornhub' ? data.pornhubCategories : data.categories;
+          if (list?.length > 0) setSelectedCat(list[0]);
         }
       }
     } catch (err: any) {
@@ -109,6 +128,18 @@ export const AdultZoneStudio: React.FC<AdultZoneStudioProps> = ({ showToast }) =
   useEffect(() => {
     loadOverview(true);
   }, []);
+
+  const handleSwitchSource = (src: 'xvideos' | 'pornhub') => {
+    if (src === activeSource) return;
+    setActiveSource(src);
+    setScrapedResults([]);
+    setSelectedScrapeUrls(new Set());
+    setScrapePage(0);
+    setHasNextPage(false);
+    setSearchQuery('');
+    const list = src === 'pornhub' ? pornhubCategories : categories;
+    setSelectedCat(list[0] || null);
+  };
 
   const handleToggleEnabled = async () => {
     const next = !enabled;
@@ -133,17 +164,30 @@ export const AdultZoneStudio: React.FC<AdultZoneStudioProps> = ({ showToast }) =
 
   const handleSyncCategories = async () => {
     setIsSyncingCats(true);
+    const src = activeSource;
     try {
       const res = await fetch('/api/adult/admin/scrape-categories', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         credentials: 'include',
-        body: '{}',
+        body: JSON.stringify({ source: src }),
       });
       const d = await res.json();
       if (d.success) {
-        setCategories(d.categories || []);
-        showToast(`✅ ${d.count || d.categories?.length || 0} catégories XVideos synchronisées !`);
+        if (src === 'pornhub' && d.pornhubCategories) {
+          setPornhubCategories(d.pornhubCategories);
+          if (!selectedCat && d.pornhubCategories.length > 0) {
+            setSelectedCat(d.pornhubCategories[0]);
+          }
+        } else if (d.categories) {
+          setCategories(d.categories);
+          if (!selectedCat && d.categories.length > 0) {
+            setSelectedCat(d.categories[0]);
+          }
+        }
+        showToast(
+          `✅ ${d.count || 0} catégories ${src === 'pornhub' ? 'Pornhub' : 'XVideos'} synchronisées !`
+        );
       } else {
         showToast(`⚠️ ${d.error || 'Erreur synchro catégories'}`);
       }
@@ -157,13 +201,20 @@ export const AdultZoneStudio: React.FC<AdultZoneStudioProps> = ({ showToast }) =
   const runScrape = async (cat: AdultCategory | null, q: string, pageNum: number) => {
     setIsScraping(true);
     setSelectedScrapeUrls(new Set());
+    const src = activeSource;
+    const defaultCat =
+      src === 'pornhub'
+        ? { slug: 'amateur', label: 'Amateur', path: '/video?c=3', thumbnail: '' }
+        : { slug: 'amateur', label: 'Amateur', path: '/c/Amateur-65', thumbnail: '' };
+    const list = src === 'pornhub' ? pornhubCategories : categories;
     try {
-      const activeCat = cat || selectedCat || categories[0] || { slug: 'amateur', label: 'Amateur', path: '/c/Amateur-65', thumbnail: '' };
+      const activeCat = cat || selectedCat || list[0] || defaultCat;
       const res = await fetch('/api/adult/admin/scrape-videos', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         credentials: 'include',
         body: JSON.stringify({
+          source: src,
           categoryPath: activeCat.path,
           categorySlug: activeCat.slug,
           categoryLabel: activeCat.label,
@@ -191,7 +242,12 @@ export const AdultZoneStudio: React.FC<AdultZoneStudioProps> = ({ showToast }) =
     if (!clean) return;
     setIsScraping(true);
     try {
-      const activeCat = selectedCat || categories[0] || { slug: 'amateur', label: 'Amateur', path: '/c/Amateur-65', thumbnail: '' };
+      const activeCat =
+        selectedCat ||
+        activeCategories[0] ||
+        (activeSource === 'pornhub'
+          ? { slug: 'amateur', label: 'Amateur', path: '/video?c=3', thumbnail: '' }
+          : { slug: 'amateur', label: 'Amateur', path: '/c/Amateur-65', thumbnail: '' });
       const res = await fetch('/api/adult/admin/scrape-url', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -206,7 +262,8 @@ export const AdultZoneStudio: React.FC<AdultZoneStudioProps> = ({ showToast }) =
       if (d.success && d.video) {
         setScrapedResults((prev) => [d.video, ...prev.filter((p) => p.sourceUrl !== d.video.sourceUrl)]);
         setDirectUrlInput('');
-        showToast(`✅ Vidéo XVideos détectée (${d.streamInfo?.type?.toUpperCase() || 'STREAM'})`);
+        const srcName = d.video.source === 'pornhub' ? 'Pornhub' : 'XVideos';
+        showToast(`✅ Vidéo ${srcName} détectée (${d.streamInfo?.type?.toUpperCase() || 'STREAM'})`);
       } else {
         showToast(`⚠️ ${d.error || 'Lien invalide'}`);
       }
@@ -221,7 +278,7 @@ export const AdultZoneStudio: React.FC<AdultZoneStudioProps> = ({ showToast }) =
     if (list.length === 0) return;
     setIsImporting(true);
     try {
-      const activeCat = selectedCat || categories[0] || { slug: 'amateur', label: 'Amateur', path: '/c/Amateur-65', thumbnail: '' };
+      const activeCat = selectedCat || activeCategories[0] || { slug: 'amateur', label: 'Amateur', path: '/c/Amateur-65', thumbnail: '' };
       const res = await fetch('/api/adult/admin/import', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -241,6 +298,7 @@ export const AdultZoneStudio: React.FC<AdultZoneStudioProps> = ({ showToast }) =
         );
         setSelectedScrapeUrls(new Set());
         if (d.categories) setCategories(d.categories);
+        if (d.pornhubCategories) setPornhubCategories(d.pornhubCategories);
         showToast(`✅ ${d.importedCount} nouvelle(s) vidéo(s) importée(s) dans AdultZone (${d.totalAdultVideos} total) !`);
         loadOverview(false);
       } else {
@@ -254,8 +312,9 @@ export const AdultZoneStudio: React.FC<AdultZoneStudioProps> = ({ showToast }) =
   };
 
   const handleAutoScrape3Pages = async () => {
-    const activeCat = selectedCat || categories[0];
+    const activeCat = selectedCat || activeCategories[0];
     if (!activeCat) return;
+    const src = activeSource;
     setIsAutoScraping(true);
     let totalImported = 0;
     try {
@@ -265,6 +324,7 @@ export const AdultZoneStudio: React.FC<AdultZoneStudioProps> = ({ showToast }) =
           headers: { 'Content-Type': 'application/json' },
           credentials: 'include',
           body: JSON.stringify({
+            source: src,
             categoryPath: activeCat.path,
             categorySlug: activeCat.slug,
             categoryLabel: activeCat.label,
@@ -290,7 +350,7 @@ export const AdultZoneStudio: React.FC<AdultZoneStudioProps> = ({ showToast }) =
           }
         }
       }
-      showToast(`🚀 Auto-Scraping ${activeCat.label} terminé : +${totalImported} vidéos ajoutées !`);
+      showToast(`🚀 Auto-Scraping ${src === 'pornhub' ? 'Pornhub' : 'XVideos'} (${activeCat.label}) terminé : +${totalImported} vidéos ajoutées !`);
       await loadOverview(false);
       await runScrape(activeCat, '', 0);
     } catch (e: any) {
@@ -350,6 +410,7 @@ export const AdultZoneStudio: React.FC<AdultZoneStudioProps> = ({ showToast }) =
           loading: false,
           streamUrl: d.streamUrl,
           proxyUrl: d.proxyUrl,
+          mp4ProxyUrl: d.mp4ProxyUrl,
           type: d.type,
         });
       } else {
@@ -367,6 +428,11 @@ export const AdultZoneStudio: React.FC<AdultZoneStudioProps> = ({ showToast }) =
   const filteredCatalog = useMemo(() => {
     const q = catalogSearch.trim().toLowerCase();
     return catalogVideos.filter((v) => {
+      if (catalogSourceFilter !== 'all') {
+        const vSrc: 'xvideos' | 'pornhub' =
+          v.source === 'pornhub' || /pornhub\.com/i.test(v.sourceUrl || '') ? 'pornhub' : 'xvideos';
+        if (vSrc !== catalogSourceFilter) return false;
+      }
       if (catalogCatFilter !== 'all') {
         const hasCat =
           v.categorySlug?.toLowerCase() === catalogCatFilter.toLowerCase() ||
@@ -378,7 +444,7 @@ export const AdultZoneStudio: React.FC<AdultZoneStudioProps> = ({ showToast }) =
       }
       return true;
     });
-  }, [catalogVideos, catalogCatFilter, catalogSearch]);
+  }, [catalogVideos, catalogSourceFilter, catalogCatFilter, catalogSearch]);
 
   const toggleScrapeSelect = (url: string) => {
     setSelectedScrapeUrls((prev) => {
@@ -400,14 +466,15 @@ export const AdultZoneStudio: React.FC<AdultZoneStudioProps> = ({ showToast }) =
           <div>
             <div className="flex items-center gap-2 flex-wrap">
               <h1 className="font-bebas text-3xl tracking-wide text-white leading-none">
-                ADULT ZONE (18+) • SCRAPER XVIDEOS
+                ADULT ZONE (18+) • XVIDEOS & PORNHUB
               </h1>
               <span className="px-2 py-0.5 rounded-full text-[10px] font-black bg-rose-600/25 text-rose-300 border border-rose-500/40">
                 BASE ISOLÉE
               </span>
             </div>
             <p className="text-xs text-zinc-400 mt-1">
-              {catalogVideos.length} vidéos publiées • {categories.filter((c) => (c.videoCount || 0) > 0).length}/{categories.length} catégories actives • Lecture directe sur téléphone par PIN 18+
+              {catalogVideos.length} vidéos publiées (XV: {sourceStats.xv} • PH: {sourceStats.ph}) •{' '}
+              {categories.filter((c) => (c.videoCount || 0) > 0).length}/{categories.length} catégories actives • Lecture directe sur téléphone par PIN 18+
             </p>
           </div>
         </div>
@@ -450,7 +517,7 @@ export const AdultZoneStudio: React.FC<AdultZoneStudioProps> = ({ showToast }) =
           }`}
         >
           <Sparkles className="w-4 h-4" />
-          <span>Scraper XVideos.com</span>
+          <span>Scraper Multi-Sources</span>
         </button>
 
         <button
@@ -469,8 +536,41 @@ export const AdultZoneStudio: React.FC<AdultZoneStudioProps> = ({ showToast }) =
       {/* SUBTAB 1: SCRAPER */}
       {subTab === 'scraper' && (
         <div className="space-y-5">
-          {/* Search + URL Scanner + Categories Sync */}
+          {/* Source Switcher + Search + URL Scanner + Categories Sync */}
           <div className="bg-[#12141d] border border-zinc-800 rounded-2xl p-4 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-zinc-800/80">
+              <div className="flex items-center gap-2 flex-wrap">
+                <span className="text-[11px] font-black text-zinc-400 uppercase tracking-wider mr-1">
+                  Source :
+                </span>
+                <button
+                  type="button"
+                  onClick={() => handleSwitchSource('xvideos')}
+                  className={`px-3.5 py-2 rounded-xl text-xs font-black border cursor-pointer transition-all ${
+                    activeSource === 'xvideos'
+                      ? 'bg-rose-600 text-white border-rose-400 shadow-lg shadow-rose-950/40'
+                      : 'bg-zinc-900 text-zinc-400 border-zinc-800 hover:text-white'
+                  }`}
+                >
+                  XVideos.com ({sourceStats.xv})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleSwitchSource('pornhub')}
+                  className={`px-3.5 py-2 rounded-xl text-xs font-black border cursor-pointer transition-all ${
+                    activeSource === 'pornhub'
+                      ? 'bg-amber-500 text-black border-amber-300 shadow-lg shadow-amber-950/40'
+                      : 'bg-zinc-900 text-zinc-400 border-zinc-800 hover:text-white'
+                  }`}
+                >
+                  Pornhub.com ({sourceStats.ph})
+                </button>
+              </div>
+              <span className="text-[11px] text-zinc-400">
+                Lecture directe côté téléphone (IP client, sans proxy VPS)
+              </span>
+            </div>
+
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-3">
               {/* Keyword search */}
               <div className="lg:col-span-5 flex gap-2">
@@ -483,14 +583,18 @@ export const AdultZoneStudio: React.FC<AdultZoneStudioProps> = ({ showToast }) =
                     onKeyDown={(e) => {
                       if (e.key === 'Enter') runScrape(selectedCat, searchQuery, 0);
                     }}
-                    placeholder="Mot-clé XVideos (ex: amateur, massage...)"
+                    placeholder={`Mot-clé ${activeSource === 'pornhub' ? 'Pornhub' : 'XVideos'} (ex: amateur, massage...)`}
                     className="w-full py-2.5 bg-transparent text-xs text-white focus:outline-none"
                   />
                 </div>
                 <button
                   onClick={() => runScrape(selectedCat, searchQuery, 0)}
                   disabled={isScraping}
-                  className="px-4 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-xs font-black cursor-pointer disabled:opacity-50"
+                  className={`px-4 py-2.5 rounded-xl text-xs font-black cursor-pointer disabled:opacity-50 ${
+                    activeSource === 'pornhub'
+                      ? 'bg-amber-500 hover:bg-amber-400 text-black'
+                      : 'bg-rose-600 hover:bg-rose-500 text-white'
+                  }`}
                 >
                   Chercher
                 </button>
@@ -504,7 +608,7 @@ export const AdultZoneStudio: React.FC<AdultZoneStudioProps> = ({ showToast }) =
                     type="text"
                     value={directUrlInput}
                     onChange={(e) => setDirectUrlInput(e.target.value)}
-                    placeholder="Coller un lien direct https://www.xvideos.com/video..."
+                    placeholder="Coller un lien XVideos ou Pornhub (view_video.php / embed)..."
                     className="w-full py-2.5 bg-transparent text-xs text-white focus:outline-none"
                   />
                 </div>
@@ -533,10 +637,10 @@ export const AdultZoneStudio: React.FC<AdultZoneStudioProps> = ({ showToast }) =
             {/* Category Pills */}
             <div className="space-y-2">
               <div className="text-[11px] font-bold text-zinc-400 uppercase tracking-wider">
-                Explorer par Catégories XVideos ({categories.length})
+                Explorer par Catégories {activeSource === 'pornhub' ? 'Pornhub' : 'XVideos'} ({activeCategories.length})
               </div>
               <div className="flex items-center gap-2 overflow-x-auto pb-2 no-scrollbar">
-                {categories.map((cat) => {
+                {activeCategories.map((cat) => {
                   const isActive = selectedCat?.slug === cat.slug;
                   return (
                     <button
@@ -548,13 +652,15 @@ export const AdultZoneStudio: React.FC<AdultZoneStudioProps> = ({ showToast }) =
                       }}
                       className={`px-3 py-1.5 rounded-xl text-xs font-bold whitespace-nowrap border flex items-center gap-1.5 cursor-pointer transition-all shrink-0 ${
                         isActive
-                          ? 'bg-rose-600 text-white border-rose-500 shadow'
+                          ? activeSource === 'pornhub'
+                            ? 'bg-amber-500 text-black border-amber-400 shadow'
+                            : 'bg-rose-600 text-white border-rose-500 shadow'
                           : 'bg-zinc-900 text-zinc-300 border-zinc-800 hover:border-zinc-700'
                       }`}
                     >
                       <span>{cat.label}</span>
                       {(cat.videoCount || 0) > 0 && (
-                        <span className="px-1.5 py-0.2 rounded-full bg-black/40 text-[10px] font-mono">
+                        <span className="px-1.5 py-0.2 rounded-full bg-black/40 text-[10px] font-mono text-white">
                           {cat.videoCount}
                         </span>
                       )}
@@ -624,18 +730,20 @@ export const AdultZoneStudio: React.FC<AdultZoneStudioProps> = ({ showToast }) =
           {/* Scraped Grid */}
           {isScraping ? (
             <div className="py-16 text-center text-zinc-400 text-sm">
-              <RefreshCw className="w-7 h-7 animate-spin mx-auto mb-2 text-rose-400" />
-              Extraction XVideos en cours...
+              <RefreshCw className={`w-7 h-7 animate-spin mx-auto mb-2 ${activeSource === 'pornhub' ? 'text-amber-400' : 'text-rose-400'}`} />
+              Extraction {activeSource === 'pornhub' ? 'Pornhub' : 'XVideos'} en cours...
             </div>
           ) : scrapedResults.length === 0 ? (
             <div className="bg-[#12141d] border border-zinc-800 rounded-2xl p-10 text-center text-zinc-400 text-xs">
-              Sélectionnez une catégorie ci-dessus ou lancez une recherche pour extraire des vidéos depuis XVideos.
+              Sélectionnez une catégorie ci-dessus ou lancez une recherche pour extraire des vidéos depuis{' '}
+              {activeSource === 'pornhub' ? 'Pornhub' : 'XVideos'}.
             </div>
           ) : (
             <>
               <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-3.5">
                 {scrapedResults.map((v) => {
                   const isSelected = selectedScrapeUrls.has(v.sourceUrl);
+                  const isPh = v.source === 'pornhub' || /pornhub\.com/i.test(v.sourceUrl || '');
                   return (
                     <div
                       key={v.sourceUrl}
@@ -659,12 +767,19 @@ export const AdultZoneStudio: React.FC<AdultZoneStudioProps> = ({ showToast }) =
                             [E]
                           </div>
                         )}
-                        <div className="absolute top-2 left-2">
+                        <div className="absolute top-2 left-2 flex items-center gap-1">
                           {isSelected ? (
                             <CheckSquare className="w-4 h-4 text-rose-400 bg-black/70 rounded" />
                           ) : (
                             <Square className="w-4 h-4 text-white/80 bg-black/60 rounded" />
                           )}
+                          <span
+                            className={`px-1.5 py-0.5 rounded text-[9px] font-black leading-none ${
+                              isPh ? 'bg-amber-500 text-black' : 'bg-rose-600 text-white'
+                            }`}
+                          >
+                            {isPh ? 'PH' : 'XV'}
+                          </span>
                         </div>
                         <span className="absolute top-2 right-2 px-1.5 py-0.5 rounded bg-white text-black text-[9px] font-black">
                           {v.duration}
@@ -739,6 +854,15 @@ export const AdultZoneStudio: React.FC<AdultZoneStudioProps> = ({ showToast }) =
                 className="bg-zinc-950 border border-zinc-800 rounded-xl px-3 py-2 text-xs text-white focus:outline-none min-w-[210px]"
               />
               <select
+                value={catalogSourceFilter}
+                onChange={(e) => setCatalogSourceFilter(e.target.value as 'all' | 'xvideos' | 'pornhub')}
+                className="bg-zinc-950 border border-zinc-800 rounded-xl px-3 py-2 text-xs text-white focus:outline-none"
+              >
+                <option value="all">Toutes sources ({catalogVideos.length})</option>
+                <option value="xvideos">XVideos ({sourceStats.xv})</option>
+                <option value="pornhub">Pornhub ({sourceStats.ph})</option>
+              </select>
+              <select
                 value={catalogCatFilter}
                 onChange={(e) => setCatalogCatFilter(e.target.value)}
                 className="bg-zinc-950 border border-zinc-800 rounded-xl px-3 py-2 text-xs text-white focus:outline-none"
@@ -769,6 +893,7 @@ export const AdultZoneStudio: React.FC<AdultZoneStudioProps> = ({ showToast }) =
             <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-3">
               {filteredCatalog.slice(0, 120).map((v) => {
                 const isSel = selectedCatalogIds.has(v.id);
+                const isPh = v.source === 'pornhub' || /pornhub\.com/i.test(v.sourceUrl || '');
                 return (
                   <div
                     key={v.id}
@@ -795,6 +920,13 @@ export const AdultZoneStudio: React.FC<AdultZoneStudioProps> = ({ showToast }) =
                           className={`w-full h-full object-cover ${blurThumbnails ? 'blur-xl scale-110 opacity-70' : ''}`}
                         />
                       ) : null}
+                      <span
+                        className={`absolute top-1.5 left-1.5 px-1.5 py-0.5 rounded text-[9px] font-black leading-none ${
+                          isPh ? 'bg-amber-500 text-black' : 'bg-rose-600 text-white'
+                        }`}
+                      >
+                        {isPh ? 'PH' : 'XV'}
+                      </span>
                       <span className="absolute top-1.5 right-1.5 px-1.5 py-0.5 rounded bg-white text-black text-[9px] font-black">
                         {v.duration}
                       </span>
@@ -855,13 +987,17 @@ export const AdultZoneStudio: React.FC<AdultZoneStudioProps> = ({ showToast }) =
                   <div className="font-black">✅ Flux direct résolu ({testingVideo.type?.toUpperCase()})</div>
                   <div className="text-[10px] font-mono break-all text-zinc-300">{testingVideo.streamUrl}</div>
                 </div>
-                {testingVideo.proxyUrl && (
+                {(testingVideo.type === 'mp4' ? testingVideo.proxyUrl : testingVideo.mp4ProxyUrl) ? (
                   <video
                     controls
                     playsInline
-                    src={testingVideo.type === 'mp4' ? testingVideo.proxyUrl : undefined}
+                    src={testingVideo.type === 'mp4' ? testingVideo.proxyUrl : testingVideo.mp4ProxyUrl}
                     className="w-full rounded-xl bg-black aspect-video"
                   />
+                ) : (
+                  <div className="p-3 rounded-xl bg-zinc-900 border border-zinc-700 text-[11px] text-zinc-300">
+                    Flux HLS (.m3u8) direct vérifié avec en-têtes Referer. La lecture adaptative démarre instantanément sur l’application mobile Android.
+                  </div>
                 )}
               </div>
             )}

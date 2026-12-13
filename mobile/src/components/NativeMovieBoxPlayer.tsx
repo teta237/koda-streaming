@@ -2,7 +2,7 @@ import React, { useState, useEffect, useRef, useCallback } from 'react';
 import Hls from 'hls.js';
 import { Capacitor } from '@capacitor/core';
 import { MediaItem, ServerSource, Episode, AdConfig } from '../types';
-import { getBaseApiUrl, fetchAdultVideos } from '../services/api';
+import { getBaseApiUrl, fetchAdultVideos, getAdultEmbedUrl, resolveAdultThumbUrl } from '../services/api';
 import { setNativeOrientation } from '../services/otaUpdate';
 import { extractStreamLocally, prefetchAdultStream } from '../services/nativeStreamExtractor';
 
@@ -77,7 +77,10 @@ export const NativeMovieBoxPlayer: React.FC<NativeMovieBoxPlayerProps> = ({
   const [streamHeaders, setStreamHeaders] = useState<Record<string, string> | undefined>(undefined);
   const [proxyFallbackUrl, setProxyFallbackUrl] = useState<string>('');
   const [directMp4FallbackUrl, setDirectMp4FallbackUrl] = useState<string>('');
-  const isAdultVideo = media.category === 'adult' || media.id.startsWith('xv-');
+  const isAdultVideo = media.category === 'adult' || media.id.startsWith('xv-') || media.id.startsWith('ph-');
+  const isXvideosVideo =
+    media.id.startsWith('xv-') ||
+    /xvideos\.com/i.test(media.directVideoUrl || media.servers?.[0]?.embedUrl || '');
   const [fallbackAdultSimilar, setFallbackAdultSimilar] = useState<MediaItem[]>([]);
   const usedProxyFallbackRef = useRef<boolean>(false);
   const triedNativeExoRef = useRef<boolean>(false);
@@ -180,8 +183,8 @@ export const NativeMovieBoxPlayer: React.FC<NativeMovieBoxPlayerProps> = ({
     setCurrentServer(
       nextServers[0] || {
         id: `${media.id}-default`,
-        name: isAdultVideo ? 'Serveur 1 [XVideos HD]' : 'Serveur 1 [VIDZY VF]',
-        host: isAdultVideo ? 'xvideos' : 'vidzy',
+        name: isAdultVideo ? (isXvideosVideo ? 'Serveur 1 [XVideos HD]' : 'Serveur 1 [Pornhub HD]') : 'Serveur 1 [VIDZY VF]',
+        host: isAdultVideo ? (isXvideosVideo ? 'xvideos' : 'pornhub') : 'vidzy',
         quality: '1080p FHD',
         embedUrl: episode?.directVideoUrl || media.directVideoUrl || '',
         status: 'online',
@@ -204,12 +207,12 @@ export const NativeMovieBoxPlayer: React.FC<NativeMovieBoxPlayerProps> = ({
       .then((res) => {
         if (cancelled || !Array.isArray(res?.videos)) return;
         const mapped: MediaItem[] = res.videos.map((v) => {
-          const eid = v.eid || (v.sourceUrl || '').match(/\/video\.([a-z0-9]+)\//i)?.[1];
-          const iframeUrl = v.embedUrl?.includes('/embedframe/')
-            ? v.embedUrl
-            : eid
-              ? `https://www.xvideos.com/embedframe/${eid}`
-              : v.sourceUrl;
+          const iframeUrl = getAdultEmbedUrl(v);
+          const thumb = resolveAdultThumbUrl(v.thumbnail);
+          const isPh =
+            v.source === 'pornhub' ||
+            v.id.startsWith('ph-') ||
+            /pornhub\.com/i.test(v.sourceUrl || v.embedUrl || '');
           return {
             id: v.id,
             title: v.title,
@@ -224,14 +227,14 @@ export const NativeMovieBoxPlayer: React.FC<NativeMovieBoxPlayerProps> = ({
             ageLimit: '18+',
             synopsis: `${v.categoryLabel} • Lecture directe`,
             genres: [v.categoryLabel, 'AdultZone'],
-            poster: v.thumbnail,
-            backdrop: v.thumbnail,
+            poster: thumb,
+            backdrop: thumb,
             directVideoUrl: iframeUrl,
             servers: [
               {
-                id: `${v.id}-xv`,
-                name: `Serveur 1 [XVideos ${v.quality || 'HD'}]`,
-                host: 'xvideos',
+                id: isPh ? `${v.id}-ph` : `${v.id}-xv`,
+                name: isPh ? `Serveur 1 [Pornhub ${v.quality || 'HD'}]` : `Serveur 1 [XVideos ${v.quality || 'HD'}]`,
+                host: isPh ? 'pornhub' : 'xvideos',
                 quality: (v.quality as any) || '1080p FHD',
                 embedUrl: iframeUrl,
                 status: 'online',
@@ -295,12 +298,15 @@ export const NativeMovieBoxPlayer: React.FC<NativeMovieBoxPlayerProps> = ({
           setStreamHeaders(undefined);
         }
         setDirectMp4FallbackUrl(localRes.fallbackUrl || '');
-        // Never fall back to the VPS proxy for IP/UA-locked hosts or direct-CDN XVideos streams
-        setProxyFallbackUrl(
+        const noVpsProxy =
           isClientOnlyHostUrl(localRes.streamUrl) ||
           isClientOnlyHostUrl(targetUrl) ||
           isDirectCdnNoProxy(localRes.streamUrl) ||
-          isDirectCdnNoProxy(targetUrl)
+          isDirectCdnNoProxy(targetUrl) ||
+          (Capacitor.isNativePlatform() &&
+            (/pornhub\.com|phncdn\.com/i.test(localRes.streamUrl) || /pornhub\.com/i.test(targetUrl)));
+        setProxyFallbackUrl(
+          noVpsProxy
             ? ''
             : `${base}/api/proxy-stream?url=${encodeURIComponent(localRes.streamUrl)}`
         );
@@ -335,6 +341,7 @@ export const NativeMovieBoxPlayer: React.FC<NativeMovieBoxPlayerProps> = ({
         setIsResolvingStream(false);
 
         if (data.success && data.streamUrl) {
+          const isPh = data.host === 'pornhub' || /phncdn\.com|pornhub\.com/i.test(data.streamUrl) || /pornhub\.com/i.test(targetUrl);
           if (data.headers && !isDirectCdnNoProxy(data.streamUrl)) {
             await registerNativeStreamHeaders(data.streamUrl, data.headers);
             if (isCancelled) return;
@@ -342,14 +349,15 @@ export const NativeMovieBoxPlayer: React.FC<NativeMovieBoxPlayerProps> = ({
           }
           setDirectMp4FallbackUrl(typeof data.mp4Url === 'string' ? data.mp4Url : '');
           setPlayerMode('native');
-          const backupProxy =
-            isDirectCdnNoProxy(data.streamUrl) || isDirectCdnNoProxy(targetUrl)
-              ? ''
-              : data.proxyUrl
-                ? `${base}${data.proxyUrl}`
-                : `${base}/api/proxy-stream?url=${encodeURIComponent(data.streamUrl)}`;
-          setProxyFallbackUrl(backupProxy);
-          setResolvedStreamUrl(data.streamUrl);
+          const noVpsProxy =
+            isDirectCdnNoProxy(data.streamUrl) ||
+            isDirectCdnNoProxy(targetUrl) ||
+            (Capacitor.isNativePlatform() && isPh);
+          const resolvedProxy = data.proxyUrl
+            ? `${base}${data.proxyUrl}`
+            : `${base}/api/proxy-stream?url=${encodeURIComponent(data.streamUrl)}`;
+          setProxyFallbackUrl(noVpsProxy ? '' : resolvedProxy);
+          setResolvedStreamUrl(!Capacitor.isNativePlatform() && isPh && data.proxyUrl ? resolvedProxy : data.streamUrl);
           setEmbedSourceUrl('');
         } else {
           setPlayerMode('native');
@@ -758,10 +766,10 @@ export const NativeMovieBoxPlayer: React.FC<NativeMovieBoxPlayerProps> = ({
         if (e.target === e.currentTarget) handleTouchTap(e);
       }}
     >
-      {/* 🛡️ 1. PLAYBACK VIEWPORT: LECTEUR NATIF (+ RECADRAGE CENTRÉ TOP+BOT SUR ADULT ZONE POUR MASQUER LE BANDEAU HAUT) */}
+      {/* 🛡️ 1. PLAYBACK VIEWPORT: LECTEUR NATIF (+ RECADRAGE CENTRÉ TOP+BOT UNIQUEMENT POUR MASQUER LE BANDEAU HAUT XVIDEOS) */}
       <div
         className={
-          isAdultVideo
+          isXvideosVideo
             ? isFullscreen
               ? 'relative w-full h-full overflow-hidden bg-black flex items-center justify-center'
               : 'relative w-full aspect-[16/7.0] overflow-hidden bg-black flex items-center justify-center'
@@ -771,7 +779,7 @@ export const NativeMovieBoxPlayer: React.FC<NativeMovieBoxPlayerProps> = ({
         <video
           ref={videoRef}
           className={
-            isAdultVideo
+            isXvideosVideo
               ? isFullscreen
                 ? 'w-full h-full object-cover object-center scale-[1.18] transition-all duration-200 cursor-pointer'
                 : 'w-full h-full object-cover object-center scale-[1.22] transition-all duration-200 cursor-pointer'
