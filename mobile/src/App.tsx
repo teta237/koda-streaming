@@ -37,6 +37,7 @@ import { MyListScreen } from './screens/MyListScreen';
 import { DownloadsScreen } from './screens/DownloadsScreen';
 import { subscribeActiveDownloads } from './services/videoDownloader';
 import { getOfflineDownloads } from './services/downloadsDb';
+import { MediaOverviewScreen } from './screens/MediaOverviewScreen';
 import { MediaDetailScreen } from './screens/MediaDetailScreen';
 import { ShortDramaDetailScreen } from './screens/ShortDramaDetailScreen';
 import { DramaShortsScreen } from './screens/DramaShortsScreen';
@@ -85,6 +86,8 @@ export const App: React.FC = () => {
   const [isAccountDrawerOpen, setIsAccountDrawerOpen] = useState<boolean>(false);
   const mainRef = useRef<HTMLElement | null>(null);
   const [selectedMediaDetail, setSelectedMediaDetail] = useState<MediaItem | null>(null);
+  const [overviewMedia, setOverviewMedia] = useState<MediaItem | null>(null);
+  const [selectedPlatformId, setSelectedPlatformId] = useState<string | null>(null);
   const [selectedShortDetail, setSelectedShortDetail] = useState<MediaItem | null>(null);
   const [selectedShortDrama, setSelectedShortDrama] = useState<MediaItem | null>(null);
 
@@ -101,11 +104,20 @@ export const App: React.FC = () => {
     resetScroll();
     const raf = requestAnimationFrame(resetScroll);
     return () => cancelAnimationFrame(raf);
-  }, [activeTab, selectedMediaDetail?.id, selectedShortDetail?.id, selectedShortDrama?.id]);
+  }, [activeTab, selectedMediaDetail?.id, overviewMedia?.id, selectedPlatformId, selectedShortDetail?.id, selectedShortDrama?.id]);
   const [selectedShortEpisodeNum, setSelectedShortEpisodeNum] = useState<number>(1);
-  const [selectedPlatformId, setSelectedPlatformId] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [selectedCategoryFilter, setSelectedCategoryFilter] = useState<string>('all');
+
+  const openMediaOverview = (item: MediaItem) => {
+    if (isDramaShort(item)) {
+      setSelectedShortDetail(item);
+    } else {
+      setSelectedMediaDetail(null);
+      setResumeAutoPlay(false);
+      setOverviewMedia(item);
+    }
+  };
 
   const isDramaShort = (m: MediaItem) => {
     const t = (m.title || '').toLowerCase();
@@ -744,6 +756,11 @@ export const App: React.FC = () => {
       }
       if (selectedMediaDetail) {
         setSelectedMediaDetail(null);
+        setResumeAutoPlay(false);
+        return true;
+      }
+      if (overviewMedia) {
+        setOverviewMedia(null);
         return true;
       }
       if (selectedPlatformId) {
@@ -759,14 +776,15 @@ export const App: React.FC = () => {
     return () => {
       delete (window as any).__kodaHandleBack;
     };
-  }, [isAccountDrawerOpen, playingMedia, selectedShortDrama, selectedShortDetail, selectedMediaDetail, selectedPlatformId, activeTab]);
+  }, [isAccountDrawerOpen, playingMedia, selectedShortDrama, selectedShortDetail, selectedMediaDetail, overviewMedia, selectedPlatformId, activeTab]);
 
   // Always scroll to top when opening any movie, series, short, or switching tabs
   useEffect(() => {
+    if (mainRef.current) mainRef.current.scrollTop = 0;
     window.scrollTo(0, 0);
     document.documentElement.scrollTop = 0;
     document.body.scrollTop = 0;
-  }, [selectedMediaDetail?.id, selectedShortDetail?.id, selectedShortDrama?.id, selectedPlatformId, activeTab]);
+  }, [selectedMediaDetail?.id, overviewMedia?.id, selectedShortDetail?.id, selectedShortDrama?.id, selectedPlatformId, activeTab]);
 
   // Favorite toggle
   const isFavorite = (item: MediaItem) => favorites.some((f) => f.id === item.id);
@@ -936,13 +954,16 @@ export const App: React.FC = () => {
           isFavorite={isFavorite(selectedMediaDetail)}
           onToggleFavorite={handleToggleFavorite}
           onPlay={handlePlayMedia}
-          onBack={() => setSelectedMediaDetail(null)}
+          onBack={() => {
+            setSelectedMediaDetail(null);
+            setResumeAutoPlay(false);
+          }}
           onSelectRelated={(item) => {
             if (isDramaShort(item)) {
               setSelectedShortDetail(item);
               setSelectedMediaDetail(null);
             } else {
-              setSelectedMediaDetail(item);
+              openMediaOverview(item);
             }
           }}
           catalog={catalog}
@@ -950,16 +971,46 @@ export const App: React.FC = () => {
           isVip={isVip}
           onOpenVip={() => {
             setSelectedMediaDetail(null);
+            setOverviewMedia(null);
             setPreviousTab(activeTab);
             setActiveTab('vip');
           }}
           onOpenDownloads={() => {
             setSelectedMediaDetail(null);
+            setOverviewMedia(null);
             setActiveTab('downloads');
           }}
           adConfig={effectiveAdConfig}
           autoPlay={resumeAutoPlay}
           currentUsername={authUser?.username}
+        />
+      );
+    }
+
+    if (overviewMedia) {
+      return (
+        <MediaOverviewScreen
+          media={overviewMedia}
+          catalog={catalog}
+          isFavorite={isFavorite(overviewMedia)}
+          onToggleFavorite={handleToggleFavorite}
+          onBack={() => setOverviewMedia(null)}
+          onPlay={(enriched) => {
+            setResumeAutoPlay(true);
+            setSelectedMediaDetail(enriched);
+          }}
+          onSelectSimilar={(sim) => {
+            if (isDramaShort(sim)) {
+              setOverviewMedia(null);
+              setSelectedShortDetail(sim);
+            } else {
+              setOverviewMedia(sim);
+            }
+          }}
+          onOpenSearch={() => {
+            setOverviewMedia(null);
+            setActiveTab('movies');
+          }}
         />
       );
     }
@@ -970,8 +1021,7 @@ export const App: React.FC = () => {
           platformId={selectedPlatformId}
           catalog={catalog}
           onBack={() => setSelectedPlatformId(null)}
-          onSelectPlatform={(pid) => setSelectedPlatformId(pid)}
-          onSelectMedia={(item) => setSelectedMediaDetail(item)}
+          onSelectMedia={openMediaOverview}
         />
       );
     }
@@ -982,13 +1032,7 @@ export const App: React.FC = () => {
           <HomeScreen
             catalog={catalog}
             history={history}
-            onSelectMedia={(item) => {
-              if (isDramaShort(item)) {
-                setSelectedShortDetail(item);
-              } else {
-                setSelectedMediaDetail(item);
-              }
-            }}
+            onSelectMedia={openMediaOverview}
             onPlayDirect={(item) => handlePlayMedia(item)}
             onOpenShorts={(item) => {
               setSelectedShortDetail(item);
@@ -1053,7 +1097,7 @@ export const App: React.FC = () => {
         return (
           <ExploreScreen
             catalog={catalog.filter((m) => m.type === 'movie' && !isDramaShort(m))}
-            onSelectMedia={(item) => setSelectedMediaDetail(item)}
+            onSelectMedia={openMediaOverview}
             onPlayDirect={(item) => setSelectedMediaDetail(item)}
             onOpenVip={() => {
               setPreviousTab(activeTab);
@@ -1073,7 +1117,7 @@ export const App: React.FC = () => {
         return (
           <ExploreScreen
             catalog={catalog.filter((m) => m.type === 'series' && !isDramaShort(m))}
-            onSelectMedia={(item) => setSelectedMediaDetail(item)}
+            onSelectMedia={openMediaOverview}
             onPlayDirect={(item) => setSelectedMediaDetail(item)}
             onOpenVip={() => {
               setPreviousTab(activeTab);
@@ -1147,7 +1191,7 @@ export const App: React.FC = () => {
           <MyListScreen
             favorites={favorites}
             history={history}
-            onSelectMedia={(item) => setSelectedMediaDetail(item)}
+            onSelectMedia={openMediaOverview}
             onRemoveFavorite={(id) => handleToggleFavorite({ id } as any)}
             onClearHistory={() => {
               setHistory([]);
@@ -1166,7 +1210,7 @@ export const App: React.FC = () => {
       {/* PHONE SIMULATOR: TRUE DEEP BLACK #000000, NO BORDER */}
       <div className="w-full max-w-[430px] h-full sm:h-[900px] relative bg-black overflow-hidden flex flex-col sm:shadow-2xl">
         {/* Top Header for non-home screens (Home, Shorts, Movies, Series & Downloads embed their own header) */}
-        {activeTab !== 'home' && !selectedPlatformId && activeTab !== 'shorts' && activeTab !== 'movies' && activeTab !== 'tv' && activeTab !== 'downloads' && !selectedMediaDetail && (
+        {activeTab !== 'home' && !selectedPlatformId && !overviewMedia && activeTab !== 'shorts' && activeTab !== 'movies' && activeTab !== 'tv' && activeTab !== 'downloads' && !selectedMediaDetail && (
           <Header
             showSearch={false}
             onOpenSearch={() => {}}
@@ -1189,6 +1233,7 @@ export const App: React.FC = () => {
             activeTab={activeTab}
             onTabChange={(tab) => {
               setSelectedMediaDetail(null);
+              setOverviewMedia(null);
               setSelectedPlatformId(null);
               if ((tab === 'vip' || tab === 'downloads') && activeTab !== tab) {
                 setPreviousTab(activeTab);

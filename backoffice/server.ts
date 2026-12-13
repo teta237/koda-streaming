@@ -890,7 +890,328 @@ async function fetchPlatformHtml(url: string): Promise<string> {
   }
 }
 
-async function syncPlatformsCatalog(pages: number = 4) {
+const ACTOR_PHOTOS_CACHE_PATH = path.resolve('data/actor_photos_cache.json');
+const MEDIA_DETAILS_CACHE_PATH = path.resolve('data/media_details_cache.json');
+let _actorPhotosCache: Record<string, string> | null = null;
+let _mediaDetailsCache: Record<string, any> | null = null;
+let _actorCacheWriteTimer: NodeJS.Timeout | null = null;
+let _mediaCacheWriteTimer: NodeJS.Timeout | null = null;
+
+function readActorPhotosCache(): Record<string, string> {
+  if (_actorPhotosCache) return _actorPhotosCache;
+  try {
+    if (fs.existsSync(ACTOR_PHOTOS_CACHE_PATH)) {
+      const parsed = JSON.parse(fs.readFileSync(ACTOR_PHOTOS_CACHE_PATH, 'utf8'));
+      if (parsed && typeof parsed === 'object') {
+        _actorPhotosCache = parsed;
+        return _actorPhotosCache!;
+      }
+    }
+  } catch {}
+  _actorPhotosCache = {};
+  return _actorPhotosCache;
+}
+
+function scheduleWriteActorPhotosCache() {
+  if (_actorCacheWriteTimer) clearTimeout(_actorCacheWriteTimer);
+  _actorCacheWriteTimer = setTimeout(() => {
+    _actorCacheWriteTimer = null;
+    try {
+      fs.mkdirSync(path.dirname(ACTOR_PHOTOS_CACHE_PATH), { recursive: true });
+      fs.writeFileSync(ACTOR_PHOTOS_CACHE_PATH, JSON.stringify(_actorPhotosCache || {}), 'utf8');
+    } catch {}
+  }, 1500);
+}
+
+function readMediaDetailsCache(): Record<string, any> {
+  if (_mediaDetailsCache) return _mediaDetailsCache;
+  try {
+    if (fs.existsSync(MEDIA_DETAILS_CACHE_PATH)) {
+      const parsed = JSON.parse(fs.readFileSync(MEDIA_DETAILS_CACHE_PATH, 'utf8'));
+      if (parsed && typeof parsed === 'object') {
+        _mediaDetailsCache = parsed;
+        return _mediaDetailsCache!;
+      }
+    }
+  } catch {}
+  _mediaDetailsCache = {};
+  return _mediaDetailsCache;
+}
+
+function scheduleWriteMediaDetailsCache() {
+  if (_mediaCacheWriteTimer) clearTimeout(_mediaCacheWriteTimer);
+  _mediaCacheWriteTimer = setTimeout(() => {
+    _mediaCacheWriteTimer = null;
+    try {
+      fs.mkdirSync(path.dirname(MEDIA_DETAILS_CACHE_PATH), { recursive: true });
+      fs.writeFileSync(MEDIA_DETAILS_CACHE_PATH, JSON.stringify(_mediaDetailsCache || {}), 'utf8');
+    } catch {}
+  }, 1500);
+}
+
+function mapJustWatchPackageToPlatform(clearName: string, technicalName?: string): string {
+  const c = String(clearName || '').toLowerCase().trim();
+  const t = String(technicalName || '').toLowerCase().trim();
+  // Exclude third-party reseller channels (e.g. "Paramount+ Amazon Channel", "HBO Max Apple TV Channel")
+  if (/\bchannel\b|\baddon\b/i.test(c)) return '';
+  if (t === 'nfx' || (/netflix/i.test(c) && !/kids/i.test(c))) return 'netflix';
+  if (t === 'dnp' || /disney\s*(?:\+|plus)/i.test(c)) return 'disney';
+  if (t === 'amp' || t === 'prv' || /^(?:amazon\s*)?prime\s*video/i.test(c)) return 'prime';
+  if (t === 'atp' || /^apple\s*tv(?:\s*(?:\+|plus))?$/i.test(c)) return 'apple';
+  if (t === 'pmp' || (/paramount/i.test(c) && !/amazon|apple/i.test(c))) return 'paramount';
+  if (t === 'mxx' || t === 'hbm' || /^(?:hbo\s*)?max(?:\s*(?:on|premium|basic))?$/i.test(c)) return 'hbo';
+  if (t === 'hlu' || /^hulu\b/i.test(c)) return 'hulu';
+  if (t === 'stz' || /\bstarz\b|lionsgate\+/i.test(c)) return 'starz';
+  return '';
+}
+
+interface JustWatchTitleMeta {
+  platforms: string[];
+  imdbScore?: number;
+  runtimeMinutes?: number;
+  ageCertification?: string;
+  director?: string;
+  writers?: string;
+  actors: Array<{ name: string; character: string }>;
+  trailerKey?: string;
+  shortDescription?: string;
+}
+
+async function fetchJustWatchCountryMeta(
+  country: 'FR' | 'US',
+  title: string,
+  year?: number,
+  isSeries?: boolean
+): Promise<JustWatchTitleMeta | null> {
+  const cleanTitle = stripSeasonFromTitle(String(title || ''))
+    .replace(/\((?:19|20)\d{2}\)/g, '')
+    .replace(/\s*[-:]\s*(?:intégrale|film|vf|vostfr).*$/i, '')
+    .trim();
+  if (!cleanTitle || cleanTitle.length < 2) return null;
+
+  const query = `query($q: String!, $c: Country!) {
+    popularTitles(country: $c, first: 5, filter: { searchQuery: $q }) {
+      edges {
+        node {
+          objectType
+          content(country: $c, language: "fr") {
+            title
+            originalTitle
+            originalReleaseYear
+            runtime
+            ageCertification
+            shortDescription
+            scoring { imdbScore tmdbScore }
+            credits { role name characterName }
+            clips { externalId provider name }
+          }
+          offers(country: $c, platform: WEB) {
+            monetizationType
+            package { clearName technicalName }
+          }
+        }
+      }
+    }
+  }`;
+
+  try {
+    const res = await fetch('https://apis.justwatch.com/graphql', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36',
+      },
+      body: JSON.stringify({ query, variables: { q: cleanTitle, c: country } }),
+      signal: AbortSignal.timeout(7000),
+    });
+    if (!res.ok) return null;
+    const json: any = await res.json();
+    const edges: any[] = json?.data?.popularTitles?.edges || [];
+    if (edges.length === 0) return null;
+
+    const normTarget = normalizeMediaTitle(cleanTitle);
+    const desiredType = isSeries === true ? 'SHOW' : isSeries === false ? 'MOVIE' : null;
+    let bestNode: any = null;
+    let bestScore = -1;
+
+    for (const edge of edges) {
+      const node = edge?.node;
+      const content = node?.content;
+      if (!content) continue;
+      const nTitle = normalizeMediaTitle(String(content.title || ''));
+      const nOrig = normalizeMediaTitle(String(content.originalTitle || ''));
+      let score = 0;
+      if (nTitle === normTarget || nOrig === normTarget) score += 100;
+      else if (nTitle.includes(normTarget) || normTarget.includes(nTitle) || (nOrig && (nOrig.includes(normTarget) || normTarget.includes(nOrig)))) score += 50;
+      else continue;
+
+      if (desiredType && node.objectType === desiredType) score += 25;
+      else if (desiredType && node.objectType !== desiredType) score -= 15;
+
+      const relYear = Number(content.originalReleaseYear || 0);
+      if (year && relYear) {
+        if (relYear === year) score += 20;
+        else if (Math.abs(relYear - year) <= 2) score += 10;
+        else score -= 10;
+      }
+      if (score > bestScore) {
+        bestScore = score;
+        bestNode = node;
+      }
+    }
+
+    if (!bestNode) return null;
+    const c = bestNode.content || {};
+    const offers: any[] = bestNode.offers || [];
+    const platforms: string[] = [];
+    for (const o of offers) {
+      const mt = String(o?.monetizationType || '').toUpperCase();
+      if (mt !== 'FLATRATE' && mt !== 'FREE' && mt !== 'ADS') continue;
+      const pid = mapJustWatchPackageToPlatform(o?.package?.clearName, o?.package?.technicalName);
+      if (pid && !platforms.includes(pid)) platforms.push(pid);
+    }
+
+    const credits: any[] = Array.isArray(c.credits) ? c.credits : [];
+    const directors = [...new Set(credits.filter((x) => x.role === 'DIRECTOR' && x.name).map((x) => String(x.name).trim()))].slice(0, 3);
+    const writers = [...new Set(credits.filter((x) => (x.role === 'WRITER' || x.role === 'SCREENPLAY' || x.role === 'CREATOR') && x.name).map((x) => String(x.name).trim()))].slice(0, 3);
+    const actors = credits
+      .filter((x) => x.role === 'ACTOR' && x.name)
+      .slice(0, 12)
+      .map((x) => ({
+        name: String(x.name).trim(),
+        character: String(x.characterName || '').trim(),
+      }));
+
+    const clips: any[] = Array.isArray(c.clips) ? c.clips : [];
+    const ytClip = clips.find((cl) => String(cl?.provider || '').toUpperCase() === 'YOUTUBE' && cl?.externalId) || clips[0];
+    const imdbRaw = Number(c?.scoring?.imdbScore || c?.scoring?.tmdbScore || 0);
+
+    return {
+      platforms,
+      imdbScore: imdbRaw > 0 ? Number(imdbRaw.toFixed(1)) : undefined,
+      runtimeMinutes: Number(c.runtime || 0) > 0 ? Number(c.runtime) : undefined,
+      ageCertification: c.ageCertification ? String(c.ageCertification).trim() : undefined,
+      director: directors.length > 0 ? directors.join(', ') : undefined,
+      writers: writers.length > 0 ? writers.join(', ') : undefined,
+      actors,
+      trailerKey: ytClip?.externalId ? String(ytClip.externalId).trim() : undefined,
+      shortDescription: c.shortDescription ? String(c.shortDescription).trim() : undefined,
+    };
+  } catch {
+    return null;
+  }
+}
+
+async function fetchJustWatchTitleMeta(
+  title: string,
+  year?: number,
+  isSeries?: boolean,
+  mergeUs: boolean = false
+): Promise<JustWatchTitleMeta | null> {
+  const fr = await fetchJustWatchCountryMeta('FR', title, year, isSeries);
+  if (!mergeUs && fr && fr.platforms.length > 0) return fr;
+  const needUs = !fr || fr.platforms.length === 0 || (mergeUs && (!fr.trailerKey || fr.actors.length === 0 || !fr.writers));
+  if (!needUs) return fr;
+
+  const us = await fetchJustWatchCountryMeta('US', title, year, isSeries);
+  if (!fr) return us;
+  if (!us) return fr;
+
+  const mergedPlats = [...new Set([...fr.platforms, ...us.platforms])];
+  return {
+    platforms: mergedPlats,
+    imdbScore: fr.imdbScore || us.imdbScore,
+    runtimeMinutes: fr.runtimeMinutes || us.runtimeMinutes,
+    ageCertification: fr.ageCertification || us.ageCertification,
+    director: fr.director || us.director,
+    writers: fr.writers || us.writers,
+    actors: fr.actors.length > 0 ? fr.actors : us.actors,
+    trailerKey: fr.trailerKey || us.trailerKey,
+    shortDescription: fr.shortDescription || us.shortDescription,
+  };
+}
+
+async function resolveActorPhotoUrl(actorName: string): Promise<string> {
+  const cleanName = String(actorName || '').trim();
+  if (!cleanName || cleanName.length < 3 || /^(?:acteur\s*principal|second\s*r[oô]le|distribution\s*principale|n\/a)$/i.test(cleanName)) {
+    return '';
+  }
+  const cache = readActorPhotosCache();
+  const key = cleanName.toLowerCase();
+  if (key in cache) return cache[key] || '';
+
+  try {
+    const slug = cleanName
+      .toLowerCase()
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .replace(/[^a-z0-9]+/g, '_')
+      .replace(/^_+|_+$/g, '');
+    if (!slug) {
+      cache[key] = '';
+      scheduleWriteActorPhotosCache();
+      return '';
+    }
+    const url = `https://v3.sg.media-imdb.com/suggestion/${encodeURIComponent(slug[0])}/${encodeURIComponent(slug)}.json`;
+    const r = await fetch(url, {
+      headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36' },
+      signal: AbortSignal.timeout(4500),
+    });
+    if (!r.ok) return '';
+    const d: any = await r.json();
+    const list: any[] = Array.isArray(d?.d) ? d.d : [];
+    const person = list.find((x) => String(x?.id || '').startsWith('nm') && x?.i?.imageUrl);
+    let photo = person?.i?.imageUrl ? String(person.i.imageUrl) : '';
+    if (photo) {
+      photo = photo.replace(/\._V1_.*\.(jpg|jpeg|png|webp)$/i, '._V1_UX300_.$1');
+    }
+    cache[key] = photo;
+    scheduleWriteActorPhotosCache();
+    return photo;
+  } catch {
+    return '';
+  }
+}
+
+async function fetchTvMazeFallbackCast(title: string): Promise<{
+  actors: Array<{ name: string; character: string; photoUrl: string }>;
+  platform?: string;
+} | null> {
+  const cleanTitle = stripSeasonFromTitle(String(title || '')).trim();
+  if (!cleanTitle) return null;
+  try {
+    const r = await fetch(
+      `https://api.tvmaze.com/singlesearch/shows?q=${encodeURIComponent(cleanTitle)}&embed=cast`,
+      { signal: AbortSignal.timeout(4000) }
+    );
+    if (!r.ok) return null;
+    const d: any = await r.json();
+    const chName = String(d?.webChannel?.name || d?.network?.name || '');
+    const pid = mapJustWatchPackageToPlatform(chName);
+    const rawCast: any[] = Array.isArray(d?._embedded?.cast) ? d._embedded.cast : [];
+    const seen = new Set<string>();
+    const actors: Array<{ name: string; character: string; photoUrl: string }> = [];
+    for (const c of rawCast) {
+      const name = String(c?.person?.name || '').trim();
+      if (!name || seen.has(name.toLowerCase())) continue;
+      seen.add(name.toLowerCase());
+      actors.push({
+        name,
+        character: String(c?.character?.name || '').trim(),
+        photoUrl: String(c?.person?.image?.medium || c?.person?.image?.original || '').trim(),
+      });
+      if (actors.length >= 10) break;
+    }
+    return { actors, platform: pid || undefined };
+  } catch {
+    return null;
+  }
+}
+
+async function syncPlatformsCatalog(
+  pages: number = 6,
+  opts?: { enrichAllViaJustWatch?: boolean; forceReclassify?: boolean }
+) {
   const maxPages = Math.min(6, Math.max(1, pages));
   const store = readPlatformIndex();
   const countsByPlatform: Record<string, number> = {};
@@ -942,10 +1263,74 @@ async function syncPlatformsCatalog(pages: number = 4) {
     })
   );
 
+  const catalog = readCatalogDb();
+  const shouldEnrichJustWatch = opts?.enrichAllViaJustWatch !== false;
+  const forceReclassify = opts?.forceReclassify === true;
+  let justWatchEnrichedCount = 0;
+
+  if (shouldEnrichJustWatch) {
+    const candidates = catalog.filter((item) => {
+      if (!item || item.category === 'drama-short' || item.isShortDrama || item.type === 'short-drama' || item.category === 'anime') {
+        return false;
+      }
+      if (forceReclassify) return true;
+      const existingPlats = detectPlatformsForItem(item);
+      return existingPlats.length === 0;
+    });
+
+    let jwIdx = 0;
+    const jwWorkers = Math.min(6, Math.max(1, candidates.length));
+    await Promise.all(
+      Array.from({ length: jwWorkers }, async () => {
+        while (jwIdx < candidates.length) {
+          const item = candidates[jwIdx++];
+          if (!item) continue;
+          const jw = await fetchJustWatchTitleMeta(
+            String(item.title || item.originalTitle || ''),
+            typeof item.year === 'number' ? item.year : undefined,
+            item.type === 'series',
+            false
+          );
+          if (!jw) continue;
+          const nid = String(item.newsId || (String(item.id || '').startsWith('fs-') ? String(item.id).slice(3) : '')).trim();
+          const baseTitle = stripSeasonFromTitle(String(item.title || '')) || String(item.title || '');
+          for (const pid of jw.platforms) {
+            recordHit(pid, nid, baseTitle);
+          }
+          if (jw.platforms.length > 0) {
+            const merged = [...new Set([...(Array.isArray(item.platforms) ? item.platforms : []), ...jw.platforms])];
+            item.platforms = merged;
+            item.platform = merged[0];
+            justWatchEnrichedCount++;
+          }
+          if (jw.imdbScore && !item.imdbRating) item.imdbRating = jw.imdbScore;
+          if (jw.director && (!item.director || /^(?:n\/a|production studio|réalisateur & production)$/i.test(String(item.director).trim()))) {
+            item.director = jw.director;
+          }
+          if (jw.writers && !item.writers) item.writers = jw.writers;
+          if (jw.ageCertification && (!item.ageLimit || item.ageLimit === '-12' || item.ageLimit === '16+')) {
+            item.ageLimit = jw.ageCertification;
+          }
+          if (jw.trailerKey && !item.trailerKey) item.trailerKey = jw.trailerKey;
+          if (jw.runtimeMinutes && item.type === 'movie' && (!item.duration || item.duration === '1h 45min')) {
+            const h = Math.floor(jw.runtimeMinutes / 60);
+            const m = jw.runtimeMinutes % 60;
+            item.duration = h > 0 ? `${h}h ${m}m` : `${m}m`;
+          }
+          if (jw.actors.length > 0 && (!Array.isArray(item.castDetailed) || item.castDetailed.length === 0)) {
+            item.castDetailed = jw.actors;
+            if (!Array.isArray(item.cast) || item.cast.length === 0 || item.cast.some((x: any) => /acteur\s*principal|second\s*r[oô]le/i.test(String(x || '')))) {
+              item.cast = jw.actors.map((a) => a.name);
+            }
+          }
+        }
+      })
+    );
+  }
+
   store.updatedAt = new Date().toISOString();
   writePlatformIndex(store);
 
-  const catalog = readCatalogDb();
   let taggedCount = 0;
   const catalogCounts: Record<string, number> = {};
   for (const plat of STREAMING_PLATFORMS) catalogCounts[plat.id] = 0;
@@ -963,10 +1348,12 @@ async function syncPlatformsCatalog(pages: number = 4) {
     }
   }
 
-  writeCatalogDb(catalog, { debounceMs: 1000 });
+  writeCatalogDb(catalog, { debounceMs: 500 });
+  flushCatalogWriteSync();
   return {
     success: true,
     taggedCount,
+    justWatchEnrichedCount,
     totalCatalog: catalog.length,
     crawledByPlatform: countsByPlatform,
     countsByPlatform: catalogCounts,
@@ -1525,7 +1912,11 @@ function sanitizeMediaForMobile(item: any, index: number = 0, filterDownServers:
     backdrop_path: backdropUrl,
     backdropUrl: backdropUrl,
     director: String(item.director || 'Production Studio'),
+    writers: item.writers ? String(item.writers) : undefined,
+    imdbRating: typeof item.imdbRating === 'number' ? item.imdbRating : undefined,
+    trailerKey: item.trailerKey ? String(item.trailerKey) : undefined,
     cast: Array.isArray(item.cast) && item.cast.length > 0 ? item.cast : ['Acteurs principaux'],
+    castDetailed: Array.isArray(item.castDetailed) && item.castDetailed.length > 0 ? item.castDetailed : undefined,
     actors: Array.isArray(item.cast) && item.cast.length > 0 ? item.cast : ['Acteurs principaux'],
     sourceSite: String(item.sourceSite || 'french-stream.net'),
     isPublished: isPub,
@@ -1552,12 +1943,170 @@ function sanitizeMediaForMobile(item: any, index: number = 0, filterDownServers:
 // 1. Get stored catalog (supporting multiple response shapes for mobile compatibility)
 app.post('/api/catalog/sync-platforms', async (req, res) => {
   try {
-    const pages = Math.min(6, Math.max(1, Number(req.body?.pages || 4)));
-    const result = await syncPlatformsCatalog(pages);
+    const pages = Math.min(6, Math.max(1, Number(req.body?.pages || 6)));
+    const enrichAllViaJustWatch = req.body?.enrichAllViaJustWatch !== false;
+    const forceReclassify = req.body?.forceReclassify === true;
+    const result = await syncPlatformsCatalog(pages, { enrichAllViaJustWatch, forceReclassify });
     invalidateCatalogCaches();
     return res.json(result);
   } catch (err: any) {
     return res.status(500).json({ success: false, error: err?.message || 'Erreur sync plateformes' });
+  }
+});
+
+// 1b. Rich media overview endpoint (dominant metadata, credits, real actor portraits, YouTube trailer & streaming platforms)
+app.get('/api/media-overview/:id', async (req, res) => {
+  try {
+    res.set('Cache-Control', 'public, max-age=300');
+    const cleanId = String(req.params.id || '').trim();
+    const catalog = readCatalogDb();
+    const item = catalog.find(
+      (m) =>
+        m.id === cleanId ||
+        m.id === `fs-${cleanId}` ||
+        m.id === cleanId.replace(/^fs-/, '') ||
+        m.id === `fm-${cleanId}` ||
+        m.id === cleanId.replace(/^fm-/, '') ||
+        String(m.id).toLowerCase() === cleanId.toLowerCase()
+    );
+
+    if (!item) {
+      return res.status(404).json({ success: false, error: 'Média non trouvé' });
+    }
+
+    const detailsCache = readMediaDetailsCache();
+    const cached = detailsCache[item.id];
+    const hasCachedPhotos =
+      cached &&
+      Array.isArray(cached.cast) &&
+      cached.cast.length > 0 &&
+      cached.cast.some((c: any) => c?.photoUrl);
+
+    if (cached && hasCachedPhotos) {
+      return res.json({ success: true, overview: cached });
+    }
+
+    const baseTitle = stripSeasonFromTitle(String(item.title || item.originalTitle || '')) || String(item.title || '');
+    const isSeries = item.type === 'series' || (Array.isArray(item.seasons) && item.seasons.length > 0);
+    const nid = String(item.newsId || (String(item.id || '').startsWith('fs-') ? String(item.id).slice(3) : '')).trim();
+
+    const [jwMeta, fsTrailerKey, tvMazeMeta] = await Promise.all([
+      fetchJustWatchTitleMeta(baseTitle, typeof item.year === 'number' ? item.year : undefined, isSeries, true),
+      (nid && !item.trailerKey)
+        ? fetch(`https://french-stream.net/index.php?newsid=${encodeURIComponent(nid)}`, {
+            headers: {
+              'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36',
+              'Referer': 'https://french-stream.net/',
+            },
+            signal: AbortSignal.timeout(4500),
+          })
+            .then((r) => (r.ok ? r.text() : ''))
+            .then((html) => {
+              const m =
+                html.match(/data-trailer=["']([a-zA-Z0-9_-]{11})["']/i) ||
+                html.match(/class=["']sd-trailer["'][^>]*>([a-zA-Z0-9_-]{11})</i) ||
+                html.match(/youtube\.com\/embed\/([a-zA-Z0-9_-]{11})/i);
+              return m ? m[1] : '';
+            })
+            .catch(() => '')
+        : Promise.resolve(''),
+      (isSeries && item.category !== 'anime')
+        ? fetchTvMazeFallbackCast(baseTitle)
+        : Promise.resolve(null),
+    ]);
+
+    const rawDirector = jwMeta?.director || item.director || '';
+    const cleanDirector = /^(?:n\/a|production studio|réalisateur & production)$/i.test(String(rawDirector).trim())
+      ? ''
+      : String(rawDirector).trim();
+
+    const placeholderActor = /^(?:acteur\s*principal|second\s*r[oô]le|distribution\s*principale|acteurs\s*principaux|n\/a)$/i;
+    let rawActors: Array<{ name: string; character: string; photoUrl?: string }> = [];
+
+    if (jwMeta?.actors && jwMeta.actors.length > 0) {
+      rawActors = jwMeta.actors.slice(0, 10).map((a) => ({
+        name: a.name,
+        character: a.character || '',
+      }));
+    } else if (tvMazeMeta?.actors && tvMazeMeta.actors.length > 0) {
+      rawActors = tvMazeMeta.actors.slice(0, 10);
+    } else if (Array.isArray(item.castDetailed) && item.castDetailed.length > 0) {
+      rawActors = item.castDetailed.slice(0, 10);
+    } else if (Array.isArray(item.cast)) {
+      rawActors = item.cast
+        .map((c: any) => String(c || '').trim())
+        .filter((c: string) => c && !placeholderActor.test(c))
+        .slice(0, 10)
+        .map((c: string) => {
+          const paren = c.match(/^([^(]+)\(([^)]+)\)$/);
+          return paren
+            ? { name: paren[1].trim(), character: paren[2].trim() }
+            : { name: c, character: '' };
+        });
+    }
+
+    const detailedCast = await Promise.all(
+      rawActors.map(async (actor) => {
+        const photoUrl = actor.photoUrl || (await resolveActorPhotoUrl(actor.name));
+        return {
+          name: actor.name,
+          character: actor.character || '',
+          photoUrl: photoUrl || '',
+        };
+      })
+    );
+
+    const runtimeMin = jwMeta?.runtimeMinutes;
+    const totalSeasons = Array.isArray(item.seasons) ? item.seasons.length : isSeries ? 1 : 0;
+    const totalEpisodes = Array.isArray(item.seasons)
+      ? item.seasons.reduce((acc: number, s: any) => acc + (s.episodes?.length || 0), 0)
+      : 0;
+    const runtimeText =
+      runtimeMin && runtimeMin > 0
+        ? runtimeMin >= 60
+          ? `${Math.floor(runtimeMin / 60)}h ${runtimeMin % 60}m`
+          : `${runtimeMin}m`
+        : String(
+            item.duration ||
+              (isSeries
+                ? `${totalSeasons} Saison${totalSeasons > 1 ? 's' : ''}${totalEpisodes ? ` • ${totalEpisodes} Éps` : ''}`
+                : '1h 45m')
+          );
+
+    const mergedPlats = [
+      ...new Set([
+        ...(Array.isArray(item.platforms) ? item.platforms : item.platform ? [item.platform] : []),
+        ...(jwMeta?.platforms || []),
+        ...(tvMazeMeta?.platform ? [tvMazeMeta.platform] : []),
+      ]),
+    ];
+
+    const rawSyn = String(item.synopsis || item.overview || item.description || '').trim();
+    const overview = {
+      id: item.id,
+      title: item.title,
+      year: item.year || 2025,
+      runtimeText,
+      ageLimit: jwMeta?.ageCertification || (item.ageLimit && item.ageLimit !== '-12' ? String(item.ageLimit) : '12'),
+      imdbRating: jwMeta?.imdbScore || item.imdbRating || (typeof item.rating === 'number' ? Number(item.rating.toFixed(1)) : 8.2),
+      director: cleanDirector || undefined,
+      writers: jwMeta?.writers || item.writers || undefined,
+      synopsis:
+        rawSyn && rawSyn.length > 25 && !/^aucun synopsis/i.test(rawSyn)
+          ? rawSyn
+          : jwMeta?.shortDescription || rawSyn || 'Synopsis disponible prochainement.',
+      trailerKey: item.trailerKey || fsTrailerKey || jwMeta?.trailerKey || undefined,
+      platforms: mergedPlats,
+      platform: mergedPlats[0] || undefined,
+      cast: detailedCast,
+    };
+
+    detailsCache[item.id] = overview;
+    scheduleWriteMediaDetailsCache();
+
+    return res.json({ success: true, overview });
+  } catch (err: any) {
+    return res.status(500).json({ success: false, error: err?.message || 'Erreur overview média' });
   }
 });
 
@@ -1727,6 +2276,7 @@ app.get(['/api/proxy-image', '/proxy-image'], async (req, res) => {
     });
 
     res.setHeader('Access-Control-Allow-Origin', '*');
+    res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
     if (!resp.ok) {
       return res.status(resp.status).send('Image not found');
     }
@@ -13407,6 +13957,28 @@ app.post('/api/grab-batch', async (req, res) => {
       if (hintedPlatforms.length > 0) {
         item.platforms = hintedPlatforms;
         item.platform = hintedPlatforms[0];
+      } else if (item.category !== 'anime' && !item.isShortDrama) {
+        try {
+          const jwTimeout = new Promise<null>((r) => setTimeout(() => r(null), 4000));
+          const jw = await Promise.race([
+            fetchJustWatchTitleMeta(String(item.title || ''), item.year, item.type === 'series', false),
+            jwTimeout,
+          ]);
+          if (jw) {
+            if (jw.platforms.length > 0) {
+              item.platforms = jw.platforms;
+              item.platform = jw.platforms[0];
+            }
+            if (jw.imdbScore && !item.imdbRating) item.imdbRating = jw.imdbScore;
+            if (jw.director && (!item.director || /^(?:n\/a|production studio)$/i.test(String(item.director)))) item.director = jw.director;
+            if (jw.writers && !item.writers) item.writers = jw.writers;
+            if (jw.trailerKey && !item.trailerKey) item.trailerKey = jw.trailerKey;
+            if (jw.actors.length > 0) {
+              item.castDetailed = jw.actors;
+              item.cast = jw.actors.map((a) => a.name);
+            }
+          }
+        } catch {}
       }
 
       // Step 2: Post-scrape redundancy verification (allow season/VOSTFR merging for series/animes)

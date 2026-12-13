@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { MediaItem } from '../types';
 import { HeroBanner } from '../components/HeroBanner';
-import { PlatformLogoStrip } from '../components/PlatformLogoStrip';
+import { PlatformLogoStrip, PlatformMiniBadge } from '../components/PlatformLogoStrip';
 import { MediaRow } from '../components/MediaRow';
 import { DiscoverMoreRow } from '../components/DiscoverMoreRow';
 import { Play, Search, X } from 'lucide-react';
@@ -272,6 +272,12 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                       alt={item.title}
                       className="w-full h-full object-cover"
                     />
+                    {item.platform && (
+                      <PlatformMiniBadge
+                        platformId={item.platform}
+                        className="absolute top-1 left-1 z-10 pointer-events-none"
+                      />
+                    )}
                     <div className="absolute top-1 right-1 px-1.5 py-0.5 rounded bg-black/80 text-[8px] font-black text-emerald-300">
                       {isDramaShort(item) ? 'SHORT' : item.type === 'series' ? 'SÉRIE' : 'FILM'}
                     </div>

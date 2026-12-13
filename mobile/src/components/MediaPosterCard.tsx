@@ -1,5 +1,6 @@
 import React from 'react';
 import { MediaItem } from '../types';
+import { PlatformMiniBadge } from './PlatformLogoStrip';
 
 interface MediaPosterCardProps {
   item: MediaItem;
@@ -58,6 +59,14 @@ export const MediaPosterCard: React.FC<MediaPosterCardProps> = ({ item, onClick 
             {audioBadge === 'VOSTFR' ? 'VOSTFR' : 'VF • VOSTFR'}
           </span>
         </div>
+
+        {/* Mini Badge Plateforme en bas à gauche */}
+        {item.platform && (
+          <PlatformMiniBadge
+            platformId={item.platform}
+            className="absolute bottom-1.5 left-1.5 z-10 pointer-events-none"
+          />
+        )}
       </div>
 
       {/* Title Below Poster */}

@@ -191,6 +191,11 @@ export function normalizeRawItem(raw: any, index: number = 0): MediaItem {
     isShortDrama: isDramaCategory ? true : Boolean(raw.isShortDrama),
     platform: raw.platform || undefined,
     platforms: Array.isArray(raw.platforms) ? raw.platforms : undefined,
+    imdbRating: typeof raw.imdbRating === 'number' ? raw.imdbRating : undefined,
+    director: raw.director ? String(raw.director) : undefined,
+    writers: raw.writers ? String(raw.writers) : undefined,
+    trailerKey: raw.trailerKey ? String(raw.trailerKey) : undefined,
+    castDetailed: Array.isArray(raw.castDetailed) ? raw.castDetailed : undefined,
     episodesCount: raw.episodesCount,
     dramaId: raw.dramaId,
     sourcePlatform: raw.sourcePlatform,
@@ -659,6 +664,46 @@ export function getCachedAdConfig(): AdConfig | null {
       if (parsed && typeof parsed === 'object') return parsed as AdConfig;
     }
   } catch {}
+  return null;
+}
+
+export interface MediaOverviewPayload {
+  id: string;
+  title: string;
+  year: number;
+  runtimeText: string;
+  ageLimit: string;
+  imdbRating: number;
+  director?: string;
+  writers?: string;
+  synopsis: string;
+  trailerKey?: string;
+  platforms: string[];
+  platform?: string;
+  cast: Array<{ name: string; character: string; photoUrl: string }>;
+}
+
+const _overviewCache = new Map<string, MediaOverviewPayload>();
+
+export async function fetchMediaOverview(id: string): Promise<MediaOverviewPayload | null> {
+  const cleanId = String(id || '').trim();
+  if (!cleanId) return null;
+  if (_overviewCache.has(cleanId)) {
+    return _overviewCache.get(cleanId)!;
+  }
+  try {
+    const base = getBaseApiUrl();
+    const res = await fetch(`${base}/api/media-overview/${encodeURIComponent(cleanId)}`);
+    if (res.ok) {
+      const data = await res.json();
+      if (data?.success && data.overview) {
+        _overviewCache.set(cleanId, data.overview as MediaOverviewPayload);
+        return data.overview as MediaOverviewPayload;
+      }
+    }
+  } catch (e) {
+    console.warn('[API] Erreur chargement overview média:', e);
+  }
   return null;
 }
 

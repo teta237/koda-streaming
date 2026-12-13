@@ -60,6 +60,11 @@ export interface MediaItem {
   directVideoUrl?: string;
   platform?: string;
   platforms?: string[];
+  imdbRating?: number;
+  director?: string;
+  writers?: string;
+  trailerKey?: string;
+  castDetailed?: Array<{ name: string; character?: string; photoUrl?: string }>;
   servers: ServerSource[];
   seasons?: Season[];
   cast?: CastMember[];
