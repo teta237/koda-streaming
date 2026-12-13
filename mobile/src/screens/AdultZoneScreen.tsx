@@ -16,7 +16,14 @@ import {
   fetchAdultVideos,
   changeAdultPin,
 } from '../services/api';
+import { prefetchAdultStream } from '../services/nativeStreamExtractor';
 import { MediaItem } from '../types';
+
+function getAdultEmbedFrameUrl(v: AdultVideoItem): string {
+  if (v.embedUrl && v.embedUrl.includes('/embedframe/')) return v.embedUrl;
+  const eid = v.eid || (v.sourceUrl || '').match(/\/video\.([a-z0-9]+)\//i)?.[1];
+  return eid ? `https://www.xvideos.com/embedframe/${eid}` : v.sourceUrl;
+}
 
 interface AdultZoneScreenProps {
   pinKey: string;
@@ -96,6 +103,9 @@ export const AdultZoneScreen: React.FC<AdultZoneScreenProps> = ({
       setVideos((prev) => (append ? [...prev, ...resp.videos] : resp.videos));
       setPage(resp.page);
       setHasNextPage(resp.hasNextPage);
+      if (!append) {
+        resp.videos.slice(0, 3).forEach((vid) => prefetchAdultStream(getAdultEmbedFrameUrl(vid)));
+      }
     } finally {
       setLoadingVideos(false);
     }
@@ -142,6 +152,7 @@ export const AdultZoneScreen: React.FC<AdultZoneScreenProps> = ({
       return next;
     });
 
+    const iframeUrl = getAdultEmbedFrameUrl(video);
     const mediaObj: MediaItem = {
       id: video.id,
       title: video.title,
@@ -158,14 +169,14 @@ export const AdultZoneScreen: React.FC<AdultZoneScreenProps> = ({
       genres: [video.categoryLabel, 'AdultZone'],
       poster: video.thumbnail,
       backdrop: video.thumbnail,
-      directVideoUrl: video.sourceUrl,
+      directVideoUrl: iframeUrl,
       servers: [
         {
           id: `${video.id}-xv`,
           name: `Serveur 1 [XVideos ${video.quality || 'HD'}]`,
           host: 'xvideos',
           quality: (video.quality as any) || '1080p FHD',
-          embedUrl: video.sourceUrl,
+          embedUrl: iframeUrl,
           status: 'online',
         },
       ],
@@ -369,6 +380,8 @@ export const AdultZoneScreen: React.FC<AdultZoneScreenProps> = ({
                 return (
                   <div
                     key={v.id}
+                    onTouchStart={() => prefetchAdultStream(getAdultEmbedFrameUrl(v))}
+                    onMouseEnter={() => prefetchAdultStream(getAdultEmbedFrameUrl(v))}
                     onClick={() => handleLaunchVideo(v)}
                     className="relative aspect-[3/3.35] rounded-xl overflow-hidden bg-[#141418] cursor-pointer active:scale-95 transition-transform group"
                   >

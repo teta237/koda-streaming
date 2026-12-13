@@ -10,6 +10,8 @@ import { extractStreamLocally } from '../services/nativeStreamExtractor';
 // they must be resolved AND played from the phone, never through the VPS resolver/proxy.
 const isClientOnlyHostUrl = (u?: string): boolean =>
   /lplaygo\.|luluvid\.|lulustream\.|luplaylu\.|tnmr\.org/i.test(String(u || ''));
+const isDirectCdnNoProxy = (u?: string): boolean =>
+  /xvideos\.com|xvideos-cdn\.com/i.test(String(u || ''));
 import {
   registerNativeStreamHeaders,
   clearNativeStreamHeaders,
@@ -70,6 +72,8 @@ export const NativeMovieBoxPlayer: React.FC<NativeMovieBoxPlayerProps> = ({
   const [isResolvingStream, setIsResolvingStream] = useState<boolean>(true);
   const [streamHeaders, setStreamHeaders] = useState<Record<string, string> | undefined>(undefined);
   const [proxyFallbackUrl, setProxyFallbackUrl] = useState<string>('');
+  const [directMp4FallbackUrl, setDirectMp4FallbackUrl] = useState<string>('');
+  const isAdultVideo = media.category === 'adult' || media.id.startsWith('xv-');
   const usedProxyFallbackRef = useRef<boolean>(false);
   const triedNativeExoRef = useRef<boolean>(false);
 
@@ -156,6 +160,7 @@ export const NativeMovieBoxPlayer: React.FC<NativeMovieBoxPlayerProps> = ({
     setIsBuffering(true);
     setStreamHeaders(undefined);
     setProxyFallbackUrl('');
+    setDirectMp4FallbackUrl('');
     usedProxyFallbackRef.current = false;
     triedNativeExoRef.current = false;
 
@@ -179,12 +184,22 @@ export const NativeMovieBoxPlayer: React.FC<NativeMovieBoxPlayerProps> = ({
       if (isCancelled) return;
 
       if (localRes?.streamUrl) {
-        await registerNativeStreamHeaders(localRes.streamUrl, localRes.headers);
-        if (isCancelled) return;
-        setStreamHeaders(localRes.headers);
-        // Never fall back to the VPS proxy for IP/UA-locked hosts (would 403 or crawl)
+        if (localRes.requiresHeaders !== false && localRes.headers) {
+          await registerNativeStreamHeaders(localRes.streamUrl, localRes.headers);
+          if (isCancelled) return;
+          setStreamHeaders(localRes.headers);
+        } else {
+          await clearNativeStreamHeaders();
+          if (isCancelled) return;
+          setStreamHeaders(undefined);
+        }
+        setDirectMp4FallbackUrl(localRes.fallbackUrl || '');
+        // Never fall back to the VPS proxy for IP/UA-locked hosts or direct-CDN XVideos streams
         setProxyFallbackUrl(
-          isClientOnlyHostUrl(localRes.streamUrl) || isClientOnlyHostUrl(targetUrl)
+          isClientOnlyHostUrl(localRes.streamUrl) ||
+          isClientOnlyHostUrl(targetUrl) ||
+          isDirectCdnNoProxy(localRes.streamUrl) ||
+          isDirectCdnNoProxy(targetUrl)
             ? ''
             : `${base}/api/proxy-stream?url=${encodeURIComponent(localRes.streamUrl)}`
         );
@@ -219,15 +234,19 @@ export const NativeMovieBoxPlayer: React.FC<NativeMovieBoxPlayerProps> = ({
         setIsResolvingStream(false);
 
         if (data.success && data.streamUrl) {
-          if (data.headers) {
+          if (data.headers && !isDirectCdnNoProxy(data.streamUrl)) {
             await registerNativeStreamHeaders(data.streamUrl, data.headers);
             if (isCancelled) return;
             setStreamHeaders(data.headers);
           }
+          setDirectMp4FallbackUrl(typeof data.mp4Url === 'string' ? data.mp4Url : '');
           setPlayerMode('native');
-          const backupProxy = data.proxyUrl
-            ? `${base}${data.proxyUrl}`
-            : `${base}/api/proxy-stream?url=${encodeURIComponent(data.streamUrl)}`;
+          const backupProxy =
+            isDirectCdnNoProxy(data.streamUrl) || isDirectCdnNoProxy(targetUrl)
+              ? ''
+              : data.proxyUrl
+                ? `${base}${data.proxyUrl}`
+                : `${base}/api/proxy-stream?url=${encodeURIComponent(data.streamUrl)}`;
           setProxyFallbackUrl(backupProxy);
           setResolvedStreamUrl(data.streamUrl);
           setEmbedSourceUrl('');
@@ -323,6 +342,10 @@ export const NativeMovieBoxPlayer: React.FC<NativeMovieBoxPlayerProps> = ({
 
   const handleStreamPlaybackFailure = useCallback(async () => {
     setIsBuffering(false);
+    if (directMp4FallbackUrl && resolvedStreamUrl !== directMp4FallbackUrl) {
+      setResolvedStreamUrl(directMp4FallbackUrl);
+      return;
+    }
     if (
       Capacitor.isNativePlatform() &&
       resolvedStreamUrl &&
@@ -365,7 +388,7 @@ export const NativeMovieBoxPlayer: React.FC<NativeMovieBoxPlayerProps> = ({
     } else {
       setIsPlaying(false);
     }
-  }, [resolvedStreamUrl, media.title, episode?.title, streamHeaders, proxyFallbackUrl, allServers, currentServer.id, onEnded]);
+  }, [directMp4FallbackUrl, resolvedStreamUrl, media.title, episode?.title, streamHeaders, proxyFallbackUrl, allServers, currentServer.id, onEnded]);
 
   // Setup HLS or direct HTML5 stream for native mode
   useEffect(() => {
@@ -382,7 +405,12 @@ export const NativeMovieBoxPlayer: React.FC<NativeMovieBoxPlayerProps> = ({
         if (hlsRef.current) hlsRef.current.destroy();
         const hls = new Hls({
           enableWorker: true,
-          lowLatencyMode: true,
+          lowLatencyMode: false,
+          startLevel: -1,
+          capLevelToPlayerSize: true,
+          maxBufferLength: 20,
+          maxMaxBufferLength: 40,
+          backBufferLength: 10,
         });
         hls.loadSource(resolvedStreamUrl);
         hls.attachMedia(video);
@@ -604,31 +632,44 @@ export const NativeMovieBoxPlayer: React.FC<NativeMovieBoxPlayerProps> = ({
       className="fixed inset-0 z-50 bg-black flex items-center justify-center select-none overflow-hidden"
       onMouseMove={resetControlsTimeout}
     >
-      {/* 🛡️ 1. PLAYBACK VIEWPORT: 100% NOTRE LECTEUR PROPRE NATIF (AUCUN LECTEUR DISTANT VISIBLE) */}
-      <video
-        ref={videoRef}
-        className={`w-full h-full object-${aspectRatio} transition-all duration-200 cursor-pointer`}
-        playsInline
-        onTimeUpdate={handleTimeUpdate}
-        onWaiting={() => setIsBuffering(true)}
-        onCanPlay={() => setIsBuffering(false)}
-        onLoadedData={() => setIsBuffering(false)}
-        onPlaying={() => setIsBuffering(false)}
-        onEnded={() => {
-          setIsPlaying(false);
-          onEnded();
-        }}
-        onError={() => {
-          handleStreamPlaybackFailure();
-        }}
-        onClick={handleTouchTap}
-      />
+      {/* 🛡️ 1. PLAYBACK VIEWPORT: LECTEUR NATIF (+ CADRE RÉDUIT SUR ADULT ZONE POUR MASQUER LE FILIGRANE BAS) */}
+      <div
+        className={
+          isAdultVideo
+            ? isFullscreen
+              ? 'relative w-full max-w-full max-h-full aspect-[16/7.8] overflow-hidden bg-black flex items-start justify-center'
+              : 'relative w-full aspect-[16/7.8] overflow-hidden bg-black flex items-start justify-center'
+            : 'w-full h-full flex items-center justify-center'
+        }
+      >
+        <video
+          ref={videoRef}
+          className={
+            isAdultVideo
+              ? 'w-full h-[115%] object-cover object-top transition-all duration-200 cursor-pointer'
+              : `w-full h-full object-${aspectRatio} transition-all duration-200 cursor-pointer`
+          }
+          playsInline
+          onTimeUpdate={handleTimeUpdate}
+          onWaiting={() => setIsBuffering(true)}
+          onCanPlay={() => setIsBuffering(false)}
+          onLoadedData={() => setIsBuffering(false)}
+          onPlaying={() => setIsBuffering(false)}
+          onEnded={() => {
+            setIsPlaying(false);
+            onEnded();
+          }}
+          onError={() => {
+            handleStreamPlaybackFailure();
+          }}
+          onClick={handleTouchTap}
+        />
+      </div>
 
-      {/* 2. SPINNER DE RÉSOLUTION DE FLUX INITIAL */}
+      {/* 2. CHARGEMENT DISCRET SANS TEXTE DE CONNEXION DISTANTE */}
       {isResolvingStream && !isAdActive && (
-        <div className="absolute inset-0 z-35 bg-black/90 flex flex-col items-center justify-center gap-3">
-          <div className="w-12 h-12 rounded-full border-4 border-cyan-500/20 border-t-cyan-400 animate-spin" />
-          <p className="text-xs font-semibold text-slate-300">Connexion au lecteur source distant...</p>
+        <div className="absolute inset-0 z-35 bg-black/40 pointer-events-none flex items-center justify-center">
+          <div className="w-10 h-10 rounded-full border-3 border-white/20 border-t-white animate-spin" />
         </div>
       )}
 

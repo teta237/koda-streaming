@@ -2,12 +2,15 @@ import { Capacitor, CapacitorHttp } from '@capacitor/core';
 
 export interface ExtractedStreamResult {
   streamUrl: string;
+  fallbackUrl?: string;
   type: 'hls' | 'mp4';
   host: string;
   headers?: Record<string, string>;
   requiresHeaders?: boolean;
   resolvedLocally: boolean;
 }
+
+const pendingExtractions = new Map<string, Promise<ExtractedStreamResult | null>>();
 
 const DEFAULT_UA =
   'Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36';
@@ -146,6 +149,12 @@ function extractM3u8OrMp4FromScripts(html: string): { url: string; type: 'hls' |
   return null;
 }
 
+export function prefetchAdultStream(embedUrl: string): void {
+  if (!Capacitor.isNativePlatform()) return;
+  if (!embedUrl || !/xvideos\.com\/(?:embedframe|video)/i.test(embedUrl)) return;
+  extractStreamLocally(embedUrl).catch(() => {});
+}
+
 export async function extractStreamLocally(embedUrl: string): Promise<ExtractedStreamResult | null> {
   if (!embedUrl || !embedUrl.startsWith('http')) return null;
 
@@ -154,6 +163,21 @@ export async function extractStreamLocally(embedUrl: string): Promise<ExtractedS
   if (cached && cached.expiresAt > now) {
     return cached.result;
   }
+
+  const existingInFlight = pendingExtractions.get(embedUrl);
+  if (existingInFlight) {
+    return existingInFlight;
+  }
+
+  const job = extractStreamLocallyUncached(embedUrl).finally(() => {
+    pendingExtractions.delete(embedUrl);
+  });
+  pendingExtractions.set(embedUrl, job);
+  return job;
+}
+
+async function extractStreamLocallyUncached(embedUrl: string): Promise<ExtractedStreamResult | null> {
+  const now = Date.now();
 
   // 0. Anime-Sama on-demand link token (#lien=<id>) -> resolve real embed on the phone (zero VPS 429 rate-limit!)
   if (/anime-sama\.[a-z]+\/catalogue\/.*#lien=/i.test(embedUrl)) {
@@ -207,38 +231,44 @@ export async function extractStreamLocally(embedUrl: string): Promise<ExtractedS
     }
   }
 
-  // 0b. XVideos client-side extraction via phone IP (HLS preferred, MP4 High/Low fallback)
-  if (/xvideos\.com\/video/i.test(embedUrl)) {
+  // 0b. XVideos iFrame (/embedframe/) client-side extraction via phone IP (zero VPS latency, direct CDN77 HLS/MP4)
+  if (/xvideos\.com\/(?:embedframe|video)/i.test(embedUrl)) {
     try {
-      const pageHtml = await nativeGetText(
-        embedUrl,
-        {
-          Referer: 'https://www.xvideos.com/',
-          'Accept-Language': 'fr-FR,fr;q=0.9,en;q=0.8',
-        },
-        10000
-      );
-      const hls = pageHtml.match(/html5player\.setVideoHLS\(['"](https?:\/\/[^'"]+)['"]\)/i)?.[1] || '';
-      const mp4Hi = pageHtml.match(/html5player\.setVideoUrlHigh\(['"](https?:\/\/[^'"]+)['"]\)/i)?.[1] || '';
-      const mp4Lo = pageHtml.match(/html5player\.setVideoUrlLow\(['"](https?:\/\/[^'"]+)['"]\)/i)?.[1] || '';
-      const chosen = hls || mp4Hi || mp4Lo;
-      if (chosen) {
-        const result: ExtractedStreamResult = {
-          streamUrl: chosen,
-          type: hls && chosen === hls ? 'hls' : 'mp4',
-          host: 'xvideos',
-          headers: {
+      const eidMatch = embedUrl.match(/\/embedframe\/([a-z0-9]+)/i) || embedUrl.match(/\/video\.([a-z0-9]+)\//i);
+      const iframeUrl = eidMatch?.[1] ? `https://www.xvideos.com/embedframe/${eidMatch[1]}` : embedUrl;
+      const candidates = iframeUrl !== embedUrl ? [iframeUrl, embedUrl] : [embedUrl];
+      for (const candidate of candidates) {
+        const pageHtml = await nativeGetText(
+          candidate,
+          {
             Referer: 'https://www.xvideos.com/',
-            'User-Agent': DEFAULT_UA,
+            'Accept-Language': 'fr-FR,fr;q=0.9,en;q=0.8',
           },
-          requiresHeaders: true,
-          resolvedLocally: true,
-        };
-        localStreamCache.set(embedUrl, { result, expiresAt: now + 1800000 });
-        return result;
+          8000
+        ).catch(() => '');
+        if (!pageHtml) continue;
+        const hls = pageHtml.match(/html5player\.setVideoHLS\(['"](https?:\/\/[^'"]+)['"]\)/i)?.[1] || '';
+        const mp4Hi = pageHtml.match(/html5player\.setVideoUrlHigh\(['"](https?:\/\/[^'"]+)['"]\)/i)?.[1] || '';
+        const mp4Lo = pageHtml.match(/html5player\.setVideoUrlLow\(['"](https?:\/\/[^'"]+)['"]\)/i)?.[1] || '';
+        const chosen = hls || mp4Hi || mp4Lo;
+        if (chosen) {
+          const result: ExtractedStreamResult = {
+            streamUrl: chosen,
+            fallbackUrl: mp4Hi || mp4Lo || undefined,
+            type: hls && chosen === hls ? 'hls' : 'mp4',
+            host: 'xvideos',
+            requiresHeaders: false,
+            resolvedLocally: true,
+          };
+          localStreamCache.set(embedUrl, { result, expiresAt: now + 1800000 });
+          if (iframeUrl !== embedUrl) {
+            localStreamCache.set(iframeUrl, { result, expiresAt: now + 1800000 });
+          }
+          return result;
+        }
       }
     } catch {
-      // fall through to API fallback on web
+      // fall through on web CORS
     }
   }
 
