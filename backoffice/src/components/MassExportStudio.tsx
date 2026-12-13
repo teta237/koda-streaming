@@ -48,9 +48,23 @@ export interface SourceSearchResult {
   url: string;
   type: 'movie' | 'series';
   quality?: string;
+  platform?: string;
+  platforms?: string[];
   alreadyImported?: boolean;
   existingCatalogTitle?: string;
 }
+
+const STREAMING_PLATFORM_PRESETS = [
+  { id: 'netflix', label: 'NETFLIX', badgeClass: 'bg-red-600 text-white border-red-500' },
+  { id: 'disney', label: 'Disney+', badgeClass: 'bg-blue-700 text-white border-blue-500' },
+  { id: 'prime', label: 'Prime Video', badgeClass: 'bg-sky-500 text-black border-sky-400' },
+  { id: 'apple', label: 'Apple TV+', badgeClass: 'bg-zinc-200 text-black border-white' },
+  { id: 'kdrama', label: 'K-Drama', badgeClass: 'bg-rose-600 text-white border-rose-400' },
+  { id: 'paramount', label: 'Paramount+', badgeClass: 'bg-indigo-600 text-white border-indigo-400' },
+  { id: 'hbo', label: 'HBO Max', badgeClass: 'bg-purple-700 text-white border-purple-500' },
+  { id: 'hulu', label: 'Hulu', badgeClass: 'bg-emerald-500 text-black border-emerald-400' },
+  { id: 'starz', label: 'STARZ', badgeClass: 'bg-zinc-800 text-white border-zinc-500' },
+];
 
 // Anti-redundancy helper to compare titles
 function normalizeTitleForCompare(t: string): string {
@@ -178,8 +192,10 @@ export const MassExportStudio: React.FC<MassExportStudioProps> = ({
   // MediaType filter: 'all' | 'movie' | 'series'
   const [mediaTypeFilter, setMediaTypeFilter] = useState<'all' | 'movie' | 'series'>('all');
 
-  // Mode selection: keywords, actors, categories
-  const [searchMode, setSearchMode] = useState<'keywords' | 'actors' | 'categories'>('categories');
+  // Mode selection: keywords, actors, categories, platform
+  const [searchMode, setSearchMode] = useState<'keywords' | 'actors' | 'categories' | 'platform'>('categories');
+  const [selectedPlatform, setSelectedPlatform] = useState<string | null>(null);
+  const [isSyncingPlatforms, setIsSyncingPlatforms] = useState<boolean>(false);
   const [keywordQuery, setKeywordQuery] = useState('Avatar');
   const [actorQuery, setActorQuery] = useState('Tom Cruise');
   const [selectedCategory, setSelectedCategory] = useState('actions');
@@ -374,12 +390,14 @@ export const MassExportStudio: React.FC<MassExportStudioProps> = ({
     pageOverride?: number,
     customMediaType?: 'all' | 'movie' | 'series',
     customCategory?: string,
-    customMode?: 'keywords' | 'actors' | 'categories'
+    customMode?: 'keywords' | 'actors' | 'categories' | 'platform',
+    customPlatform?: string | null
   ) => {
     const targetPage = pageOverride !== undefined ? pageOverride : currentPage;
     const targetMediaType = customMediaType || mediaTypeFilter;
     const targetMode = customMode || searchMode;
     const targetCategory = customCategory || selectedCategory;
+    const targetPlatform = customPlatform !== undefined ? customPlatform : selectedPlatform;
 
     setCurrentPage(targetPage);
     setIsSearching(true);
@@ -394,7 +412,10 @@ export const MassExportStudio: React.FC<MassExportStudioProps> = ({
       deepScan: isDeepScan,
     };
 
-    if (targetMode === 'keywords') {
+    if (targetMode === 'platform' && targetPlatform) {
+      payload.type = 'platform';
+      payload.platform = targetPlatform;
+    } else if (targetMode === 'keywords') {
       if (!keywordQuery.trim()) {
         showToast('Veuillez entrer au moins un mot-clé');
         setIsSearching(false);
@@ -514,9 +535,39 @@ export const MassExportStudio: React.FC<MassExportStudioProps> = ({
     });
   }, [searchResults, filterType]);
 
+  const handleSyncAllPlatforms = async () => {
+    if (isSyncingPlatforms) return;
+    setIsSyncingPlatforms(true);
+    showToast('🔄 Indexation des plateformes (Netflix, Disney+, Prime Video, Apple TV+, K-Drama...) sur French-Stream...');
+    try {
+      const res = await fetch('/api/catalog/sync-platforms', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ pages: 4 }),
+      });
+      const data = await res.json();
+      if (data?.success) {
+        const counts = data.countsByPlatform || {};
+        const summary = STREAMING_PLATFORM_PRESETS
+          .filter((p) => (counts[p.id] || 0) > 0)
+          .map((p) => `${p.label}: ${counts[p.id]}`)
+          .join(' • ');
+        showToast(`✅ ${data.taggedCount} titres classés par plateforme (${summary || 'Index synchronisé'}) !`);
+      } else {
+        showToast(`❌ Échec classement plateformes : ${data?.error || 'Erreur serveur'}`);
+      }
+    } catch (e: any) {
+      showToast(`❌ Erreur réseau : ${e?.message || 'Inconnue'}`);
+    } finally {
+      setIsSyncingPlatforms(false);
+    }
+  };
+
   // Execute Batch Import
   const handleStartBatchImport = async () => {
-    const selectedItems = searchResults.filter(r => selectedIds.has(r.newsId) && !r.alreadyImported);
+    const selectedItems = searchResults
+      .filter(r => selectedIds.has(r.newsId) && !r.alreadyImported)
+      .map(r => (selectedPlatform && !r.platform ? { ...r, platform: selectedPlatform, platforms: [selectedPlatform] } : r));
     if (selectedItems.length === 0) {
       showToast('Aucun nouveau média à importer (les éléments sélectionnés sont déjà dans votre catalogue).');
       return;
@@ -1190,10 +1241,58 @@ export const MassExportStudio: React.FC<MassExportStudioProps> = ({
               </label>
             </div>
 
+            {/* Plateformes Streaming Bar (Netflix, Disney+, Prime Video, Apple TV+, K-Drama, Paramount+, HBO Max, Hulu, Starz) */}
+            <div className="p-3.5 rounded-xl bg-gradient-to-r from-zinc-900 via-[#151824] to-zinc-900 border border-white/10 space-y-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <Tv className="w-4 h-4 text-sky-400" />
+                  <span className="text-xs font-extrabold text-white uppercase tracking-wider">
+                    Plateformes (Netflix, Apple TV+, Prime Video, Disney+, K-Drama, Paramount+, HBO Max, Hulu, Starz)
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={handleSyncAllPlatforms}
+                  disabled={isSyncingPlatforms}
+                  className="px-3 py-1.5 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-400/40 text-emerald-300 text-xs font-bold flex items-center gap-1.5 cursor-pointer disabled:opacity-50 transition-all"
+                >
+                  <RefreshCw className={`w-3.5 h-3.5 ${isSyncingPlatforms ? 'animate-spin' : ''}`} />
+                  <span>{isSyncingPlatforms ? 'Classement en cours...' : '🔄 Classer tout le catalogue par plateforme'}</span>
+                </button>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                {STREAMING_PLATFORM_PRESETS.map((p) => {
+                  const isActive = searchMode === 'platform' && selectedPlatform === p.id;
+                  return (
+                    <button
+                      key={p.id}
+                      type="button"
+                      disabled={isSearching}
+                      onClick={() => {
+                        setSelectedPlatform(p.id);
+                        setSearchMode('platform');
+                        handleExecuteSearch(1, mediaTypeFilter, undefined, 'platform', p.id);
+                      }}
+                      className={`px-3 py-1.5 rounded-lg text-xs font-black border transition-all cursor-pointer active:scale-95 ${
+                        isActive
+                          ? `${p.badgeClass} ring-2 ring-white shadow-lg`
+                          : 'bg-zinc-800/90 border-zinc-700 text-zinc-200 hover:bg-zinc-700'
+                      }`}
+                    >
+                      {p.label}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
             <div className="flex flex-wrap items-center justify-between gap-3 border-b border-zinc-800 pb-4">
               <div className="flex items-center gap-2">
                 <button
-                  onClick={() => setSearchMode('keywords')}
+                  onClick={() => {
+                    setSelectedPlatform(null);
+                    setSearchMode('keywords');
+                  }}
                   className={`flex items-center gap-2 px-4 py-2.5 rounded-xl font-bold text-xs sm:text-sm transition-all cursor-pointer ${
                     searchMode === 'keywords'
                       ? 'bg-red-600 text-white shadow-lg shadow-red-600/30'
@@ -1205,7 +1304,10 @@ export const MassExportStudio: React.FC<MassExportStudioProps> = ({
                 </button>
 
                 <button
-                  onClick={() => setSearchMode('actors')}
+                  onClick={() => {
+                    setSelectedPlatform(null);
+                    setSearchMode('actors');
+                  }}
                   className={`flex items-center gap-2 px-4 py-2.5 rounded-xl font-bold text-xs sm:text-sm transition-all cursor-pointer ${
                     searchMode === 'actors'
                       ? 'bg-red-600 text-white shadow-lg shadow-red-600/30'
@@ -1217,7 +1319,10 @@ export const MassExportStudio: React.FC<MassExportStudioProps> = ({
                 </button>
 
                 <button
-                  onClick={() => setSearchMode('categories')}
+                  onClick={() => {
+                    setSelectedPlatform(null);
+                    setSearchMode('categories');
+                  }}
                   className={`flex items-center gap-2 px-4 py-2.5 rounded-xl font-bold text-xs sm:text-sm transition-all cursor-pointer ${
                     searchMode === 'categories'
                       ? 'bg-red-600 text-white shadow-lg shadow-red-600/30'
@@ -1708,6 +1813,16 @@ export const MassExportStudio: React.FC<MassExportStudioProps> = ({
 
                     {/* Top right badges */}
                     <div className="absolute top-2 right-2 flex flex-col items-end gap-1 z-10">
+                      {(() => {
+                        const plats = item.platforms?.length ? item.platforms : (item.platform ? [item.platform] : []);
+                        const pPreset = plats.length > 0 ? STREAMING_PLATFORM_PRESETS.find((p) => p.id === plats[0]) : null;
+                        return pPreset ? (
+                          <span className={`px-1.5 py-0.5 rounded text-[9px] font-black uppercase tracking-wider shadow border ${pPreset.badgeClass}`}>
+                            {pPreset.label}
+                          </span>
+                        ) : null;
+                      })()}
+
                       {item.type === 'series' ? (
                         <span className="px-1.5 py-0.5 rounded bg-sky-600/90 text-white text-[9px] font-bold uppercase tracking-wider shadow">
                           Série TV

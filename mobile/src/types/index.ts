@@ -58,6 +58,8 @@ export interface MediaItem {
   backdrop: string;
   trailerUrl?: string;
   directVideoUrl?: string;
+  platform?: string;
+  platforms?: string[];
   servers: ServerSource[];
   seasons?: Season[];
   cast?: CastMember[];

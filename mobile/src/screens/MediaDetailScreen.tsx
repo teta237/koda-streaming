@@ -166,6 +166,7 @@ export const MediaDetailScreen: React.FC<MediaDetailScreenProps> = ({
   useEffect(() => {
     setHydratedMedia(media);
     scrollToPlayerTop();
+    setSelectedLanguage('VF');
     setHasStarted(Boolean(autoPlay));
     setIsPlaying(false);
     setIsUserPaused(false);
@@ -180,7 +181,7 @@ export const MediaDetailScreen: React.FC<MediaDetailScreenProps> = ({
     setSelectedSeasonNumber(firstSeasonNum);
     setSelectedEpisode(media.seasons?.[0]?.episodes?.[0]);
 
-    // Always fetch full details (local/lite catalog copies may miss backup servers like fsvid/lplaygo)
+    // Always fetch full details (local/lite catalog copies may miss backup servers like ansembed/fsvid/lplaygo)
     setHydratedForId(null);
     let cancelled = false;
     const hydrateTimeout = setTimeout(() => {
@@ -192,9 +193,18 @@ export const MediaDetailScreen: React.FC<MediaDetailScreenProps> = ({
         if (full) {
           setHydratedMedia(full);
           if (full.seasons && full.seasons.length > 0) {
-            const s1 = full.seasons[0];
-            setSelectedSeasonNumber(s1.seasonNumber || 1);
-            setSelectedEpisode((prev) => prev || s1.episodes?.[0]);
+            setSelectedSeasonNumber((prevSeasonNum) => {
+              const matchedSeason =
+                full.seasons?.find((s) => (s.seasonNumber || 1) === prevSeasonNum) || full.seasons![0];
+              setSelectedEpisode((prevEp) => {
+                const epNum = prevEp?.episodeNumber || 1;
+                return (
+                  matchedSeason.episodes?.find((e) => (e.episodeNumber || 1) === epNum) ||
+                  matchedSeason.episodes?.[0]
+                );
+              });
+              return matchedSeason.seasonNumber || 1;
+            });
           }
         }
       })
@@ -362,24 +372,81 @@ export const MediaDetailScreen: React.FC<MediaDetailScreenProps> = ({
     return () => clearInterval(timer);
   }, [isAdActive]);
 
-  // 1. Stream URL Resolution (Résolution automatique des flux distants et fallback garanti)
+  // 1. Stream URL Resolution (Priorité stricte VF -> VOSTFR et résolution automatique sans blocage)
   useEffect(() => {
     let isCancelled = false;
     setIsResolvingStream(true);
 
-    const targetServer = (selectedEpisode?.servers || activeMedia.servers || []).find(
-      (s) => s.language === selectedLanguage
-    ) || (selectedEpisode?.servers || activeMedia.servers || [])[0];
+    const detectServerLanguage = (srv: any): 'VF' | 'VOSTFR' => {
+      const explicitLang = String(srv?.language || '').toUpperCase().trim();
+      const nameStr = String(srv?.name || '').toUpperCase();
+      const urlStr = String(srv?.directUrl || srv?.embedUrl || '').toLowerCase();
+      if (explicitLang === 'VOSTFR' || explicitLang === 'VOST' || nameStr.includes('VOST') || /\/vostfr\b/i.test(urlStr)) {
+        return 'VOSTFR';
+      }
+      if (explicitLang === 'VF' || nameStr.includes('(VF)') || (/\/vf\b/i.test(urlStr) && !/vostfr/i.test(urlStr))) {
+        return 'VF';
+      }
+      return 'VF';
+    };
 
-    let targetUrl =
-      selectedEpisode?.directVideoUrl ||
-      targetServer?.directUrl ||
-      targetServer?.embedUrl ||
-      activeMedia.directVideoUrl ||
-      '';
+    const base = getBaseApiUrl();
 
-    // Extraction automatique de l'ID DramaWave / DramaPops / ReelShort / FlexTV si présent
-    if (!targetUrl || !targetUrl.startsWith('http') || targetUrl.includes('/sample.mp4')) {
+    // Collect ALL available servers for this media/episode separated strictly by selectedLanguage
+    const epServers = selectedEpisode?.servers || [];
+    const mediaServers = activeMedia.servers || [];
+    const allServers = [
+      ...epServers,
+      ...mediaServers.filter((ms) => !epServers.some((es) => (es.embedUrl || es.directUrl) === (ms.embedUrl || ms.directUrl))),
+    ];
+
+    const primaryLangServers = allServers.filter((s) => detectServerLanguage(s) === selectedLanguage);
+    const fallbackLangServers = allServers.filter((s) => detectServerLanguage(s) !== selectedLanguage);
+
+    const scoreCandidate = (u: string) => {
+      const l = u.toLowerCase();
+      if (l.includes('.m3u8') || l.includes('.mp4')) return 0;
+      if (l.includes('ansembed.') || l.includes('vidmoly.') || /anime-sama\.[a-z]+\/catalogue\/.*#lien=/i.test(l)) return 1;
+      if (l.includes('fsvid.')) return 2;
+      if (l.includes('uqload.') || l.includes('voe.') || l.includes('sibnet.')) return 3;
+      if (l.includes('sendvid.')) return 4;
+      if (l.includes('lplaygo.') || l.includes('luplaylu.') || l.includes('lulustream.') || l.includes('luluvid.') || l.includes('vidara.')) return 5;
+      if (l.includes('vidzy.')) return 7;
+      if (l.includes('fsprotect.')) return 9;
+      return 6;
+    };
+
+    const extractUniqueUrls = (srvs: any[]) => {
+      const raw: string[] = [];
+      for (const srv of srvs) {
+        const u = srv?.directUrl || srv?.embedUrl;
+        if (u && typeof u === 'string' && u.startsWith('http') && !raw.includes(u)) {
+          raw.push(u);
+        }
+      }
+      return [...raw].sort((a, b) => scoreCandidate(a) - scoreCandidate(b));
+    };
+
+    const primaryLangUrls = extractUniqueUrls(primaryLangServers);
+    const fallbackLangUrls = extractUniqueUrls(fallbackLangServers);
+
+    // Push episode/media directVideoUrl only into the matching language bucket (or fallback if no servers exist)
+    const directFallbackUrl = selectedEpisode?.directVideoUrl || activeMedia.directVideoUrl || '';
+    if (directFallbackUrl && directFallbackUrl.startsWith('http') && !directFallbackUrl.includes('/sample.mp4')) {
+      const directIsVost = /vostfr/i.test(directFallbackUrl);
+      const belongsToPrimary =
+        (selectedLanguage === 'VOSTFR' && directIsVost) ||
+        (selectedLanguage === 'VF' && !directIsVost);
+      if (belongsToPrimary && !primaryLangUrls.includes(directFallbackUrl)) {
+        primaryLangUrls.unshift(directFallbackUrl);
+        primaryLangUrls.sort((a, b) => scoreCandidate(a) - scoreCandidate(b));
+      } else if (!belongsToPrimary && !fallbackLangUrls.includes(directFallbackUrl)) {
+        fallbackLangUrls.push(directFallbackUrl);
+      }
+    }
+
+    // DramaFren / FlexTV fallback if no HTTP links were present
+    if (primaryLangUrls.length === 0 && fallbackLangUrls.length === 0) {
       const epNum = selectedEpisode?.episodeNumber || 1;
       const dramafrenPlatforms = ['dramawave', 'dramapops', 'reelshort', 'shortmax', 'goodshort', 'moboreels', 'dramabite', 'kalostv', 'shotshort', 'microdrama', 'tvseries', 'idrama', 'flickreels'];
       const matchedPrefix = dramafrenPlatforms.find((p) => media.id?.startsWith(`${p}-`));
@@ -396,7 +463,7 @@ export const MediaDetailScreen: React.FC<MediaDetailScreenProps> = ({
 
       if (dwId && detectedPlatform) {
         const lang = detectedPlatform === 'dramapops' ? 'fr' : 'fr-FR';
-        targetUrl = `https://${detectedPlatform}.dramafren.org/index.php?page=watch&id=${dwId}&ep=${epNum}&lang=${lang}`;
+        primaryLangUrls.push(`https://${detectedPlatform}.dramafren.org/index.php?page=watch&id=${dwId}&ep=${epNum}&lang=${lang}`);
       } else {
         let flexId = (media as any).sourceMetadata?.flextvDramaId;
         if (!flexId && media.id && media.id.includes('flextv-')) {
@@ -407,41 +474,12 @@ export const MediaDetailScreen: React.FC<MediaDetailScreenProps> = ({
           if (m) flexId = m[1];
         }
         if (flexId) {
-          targetUrl = `https://flextv.dramafren.org/index.php?page=watch&id=${flexId}&no=${epNum}`;
+          primaryLangUrls.push(`https://flextv.dramafren.org/index.php?page=watch&id=${flexId}&no=${epNum}`);
         }
       }
     }
 
-    const base = getBaseApiUrl();
-
-    // Collect ALL available servers for this media/episode to try in priority order
-    const epServers = selectedEpisode?.servers || [];
-    const mediaServers = activeMedia.servers || [];
-    const allServers = [...epServers, ...mediaServers.filter((ms) => !epServers.some((es) => (es.embedUrl || es.directUrl) === (ms.embedUrl || ms.directUrl)))];
-    const serversForLang = allServers.filter((s) => s.language === selectedLanguage);
-    const orderedServers = [
-      ...serversForLang,
-      ...allServers.filter((s) => s.language !== selectedLanguage),
-    ];
-
-    // Build list of candidate URLs: direct first, then all server embedUrls (prioritize fsvid/lplaygo over vidzy/fsprotect)
-    const rawCandidates: string[] = [];
-    if (targetUrl && targetUrl.startsWith('http')) rawCandidates.push(targetUrl);
-    for (const srv of orderedServers) {
-      const u = srv.directUrl || srv.embedUrl;
-      if (u && u.startsWith('http') && !rawCandidates.includes(u)) {
-        rawCandidates.push(u);
-      }
-    }
-    const scoreCandidate = (u: string) => {
-      const l = u.toLowerCase();
-      if (l.includes('.m3u8') || l.includes('.mp4')) return 0;
-      if (l.includes('fsvid.') || l.includes('lplaygo.') || l.includes('luplaylu.') || l.includes('lulustream.') || l.includes('luluvid.') || l.includes('sendvid.')) return 1;
-      if (l.includes('vidzy.')) return 2;
-      if (l.includes('fsprotect.')) return 4;
-      return 3;
-    };
-    const candidateUrls = [...rawCandidates].sort((a, b) => scoreCandidate(a) - scoreCandidate(b));
+    const candidateUrls = [...primaryLangUrls, ...fallbackLangUrls];
     candidateUrlsRef.current = candidateUrls;
     currentCandidateIdxRef.current = 0;
 
@@ -461,9 +499,9 @@ export const MediaDetailScreen: React.FC<MediaDetailScreenProps> = ({
         }
       } catch {}
 
-      // 2. Edge / Backend resolver with 12s timeout (handles slower fsvid/lplaygo responses)
+      // 2. Edge / Backend resolver with 10s timeout
       const resp = await fetch(`${base}/api/stream-url?url=${encodeURIComponent(url)}`, {
-        signal: typeof AbortSignal !== 'undefined' && AbortSignal.timeout ? AbortSignal.timeout(12000) : undefined,
+        signal: typeof AbortSignal !== 'undefined' && AbortSignal.timeout ? AbortSignal.timeout(10000) : undefined,
       });
       const data = await resp.json();
       if (data.success && data.streamUrl && !data.streamUrl.includes('/sample.mp4') && !data.streamUrl.includes('BigBuckBunny')) {
@@ -485,21 +523,16 @@ export const MediaDetailScreen: React.FC<MediaDetailScreenProps> = ({
       throw new Error('No stream');
     };
 
-    // Probe all servers in parallel batches so broken servers (like vidzy 522) are bypassed silently in ~1-2s
-    async function tryResolveStream() {
-      triedNativeExoRef.current = false;
-      setStreamHeaders(undefined);
-      setEmbedFallbackUrl(null);
-
-      for (let start = 0; start < candidateUrls.length; start += 4) {
-        if (isCancelled) return;
-        const batch = candidateUrls.slice(start, start + 4);
+    const resolveBucket = async (urlsBucket: string[], baseOffset: number) => {
+      for (let start = 0; start < urlsBucket.length; start += 3) {
+        if (isCancelled) return false;
+        const batch = urlsBucket.slice(start, start + 3);
         try {
-          const winner = await Promise.any(batch.map((u, offset) => resolveOne(u, start + offset)));
-          if (isCancelled) return;
+          const winner = await Promise.any(batch.map((u, offset) => resolveOne(u, baseOffset + start + offset)));
+          if (isCancelled) return true;
           if (winner.headers) {
             await registerNativeStreamHeaders(winner.streamUrl, winner.headers);
-            if (isCancelled) return;
+            if (isCancelled) return true;
             setStreamHeaders(winner.headers);
           } else {
             await clearNativeStreamHeaders();
@@ -514,9 +547,36 @@ export const MediaDetailScreen: React.FC<MediaDetailScreenProps> = ({
           resolvedStreamUrlRef.current = winner.streamUrl;
           setResolvedStreamUrl(winner.streamUrl);
           setResolveAttempt((n) => n + 1);
-          return;
+          return true;
         } catch {
           // Batch failed, try next batch
+        }
+      }
+      return false;
+    };
+
+    // Probe ALL servers of selectedLanguage (VF by default) first; only fall back to VOSTFR if zero primary servers work
+    async function tryResolveStream() {
+      triedNativeExoRef.current = false;
+      setStreamHeaders(undefined);
+      setEmbedFallbackUrl(null);
+
+      if (primaryLangUrls.length > 0) {
+        const okPrimary = await resolveBucket(primaryLangUrls, 0);
+        if (okPrimary || isCancelled) return;
+      }
+
+      if (fallbackLangUrls.length > 0) {
+        const okFallback = await resolveBucket(fallbackLangUrls, primaryLangUrls.length);
+        if (okFallback) {
+          if (!isCancelled) {
+            showToast(
+              selectedLanguage === 'VF'
+                ? 'Source VF indisponible, lecture en VOSTFR activée automatiquement'
+                : 'Source VOSTFR indisponible, lecture en VF activée automatiquement'
+            );
+          }
+          return;
         }
       }
 
@@ -525,10 +585,10 @@ export const MediaDetailScreen: React.FC<MediaDetailScreenProps> = ({
         return;
       }
 
-      // All direct extractors failed — check if a clean iframe embed server is available
+      // All direct extractors failed — check if a clean iframe embed server is available (prefer primary language first)
       const embedCandidate = candidateUrls.find((u) => {
         const l = u.toLowerCase();
-        return !l.includes('vidzy.') && !l.includes('fsprotect.') && (l.includes('lplaygo.') || l.includes('fsvid.') || l.includes('uqload.') || l.includes('vidara.') || l.includes('voe.'));
+        return !l.includes('vidzy.') && !l.includes('fsprotect.') && (l.includes('lplaygo.') || l.includes('fsvid.') || l.includes('uqload.') || l.includes('vidara.') || l.includes('voe.') || l.includes('ansembed.') || l.includes('vidmoly.'));
       });
       if (!isCancelled && embedCandidate) {
         setIsResolvingStream(false);
@@ -728,6 +788,26 @@ export const MediaDetailScreen: React.FC<MediaDetailScreenProps> = ({
       });
     }
   }, [hasStarted, isAdActive, isUserPaused, resolvedStreamUrl]);
+
+  // Stall Watchdog: if stream stays stuck loading at 0s (readyState < 2) for 6.5s, failover silently to next server
+  useEffect(() => {
+    if (!hasStarted || isAdActive || isUserPaused || !resolvedStreamUrl || streamError) return;
+    const stallTimer = setTimeout(() => {
+      const v = videoRef.current;
+      if (!v || isUserPausedRef.current || isAdActiveRef.current) return;
+      if (v.readyState < 2 && v.currentTime === 0) {
+        console.warn('[Player Stall Watchdog] Flux bloqué > 6.5s, bascule automatique sur le serveur suivant...');
+        switchToNextBackupServer().then((switched) => {
+          if (!switched) {
+            setIsBuffering(false);
+            setIsPlaying(false);
+            setStreamError('Flux vidéo source indisponible pour ce serveur.');
+          }
+        });
+      }
+    }, 6500);
+    return () => clearTimeout(stallTimer);
+  }, [hasStarted, isAdActive, isUserPaused, resolvedStreamUrl, streamError, resolveAttempt]);
 
   // 3. Play / Pause Toggle
   const togglePlayPause = () => {

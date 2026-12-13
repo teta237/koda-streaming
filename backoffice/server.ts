@@ -637,6 +637,239 @@ function mergeSeasonsByNumber(existingSeasons: any[] = [], incomingSeasons: any[
   return Array.from(map.values()).sort((a, b) => a.seasonNumber - b.seasonNumber);
 }
 
+// ============================================================================
+// PLATFORM CLASSIFICATION ENGINE (Netflix, Disney+, Prime Video, Apple TV+, K-Drama, Paramount+, HBO Max, Hulu, Starz)
+// ============================================================================
+const STREAMING_PLATFORMS: Array<{ id: string; label: string; paths: string[] }> = [
+  { id: 'netflix', label: 'Netflix', paths: ['/s-tv/netflix-series-/', '/xfsearch/netflix/'] },
+  { id: 'disney', label: 'Disney+', paths: ['/s-tv/series-disney-plus/', '/xfsearch/disney/'] },
+  { id: 'prime', label: 'Prime Video', paths: ['/s-tv/serie-amazon-prime-videos/', '/xfsearch/prime/'] },
+  { id: 'apple', label: 'Apple TV+', paths: ['/s-tv/series-apple-tv/', '/xfsearch/apple/'] },
+  { id: 'kdrama', label: 'K-Drama', paths: ['/k-drama-//'] },
+  { id: 'paramount', label: 'Paramount+', paths: ['/xfsearch/paramount/'] },
+  { id: 'hbo', label: 'HBO Max', paths: ['/xfsearch/hbo/'] },
+  { id: 'hulu', label: 'Hulu', paths: ['/xfsearch/hulu/'] },
+  { id: 'starz', label: 'Starz', paths: ['/xfsearch/starz/'] },
+];
+
+const STREAMING_PLATFORM_MAP = new Map(STREAMING_PLATFORMS.map((p) => [p.id, p]));
+
+function normalizePlatformId(raw?: string): string {
+  const s = String(raw || '').toLowerCase().trim();
+  if (!s) return '';
+  if (s.includes('netflix')) return 'netflix';
+  if (s.includes('disney')) return 'disney';
+  if (s.includes('prime') || s.includes('amazon')) return 'prime';
+  if (s.includes('apple')) return 'apple';
+  if (s.includes('kdrama') || s.includes('k-drama')) return 'kdrama';
+  if (s.includes('paramount')) return 'paramount';
+  if (s.includes('hbo')) return 'hbo';
+  if (s.includes('hulu')) return 'hulu';
+  if (s.includes('starz')) return 'starz';
+  return '';
+}
+
+interface PlatformIndexStore {
+  newsIdMap: Record<string, string[]>;
+  titleMap: Record<string, string[]>;
+  updatedAt: string;
+}
+
+const PLATFORM_INDEX_PATH = path.resolve('data/platform_index.json');
+let _platformIndexCache: PlatformIndexStore | null = null;
+
+function readPlatformIndex(): PlatformIndexStore {
+  if (_platformIndexCache) return _platformIndexCache;
+  try {
+    if (fs.existsSync(PLATFORM_INDEX_PATH)) {
+      const parsed = JSON.parse(fs.readFileSync(PLATFORM_INDEX_PATH, 'utf8'));
+      if (parsed && typeof parsed === 'object') {
+        _platformIndexCache = {
+          newsIdMap: parsed.newsIdMap && typeof parsed.newsIdMap === 'object' ? parsed.newsIdMap : {},
+          titleMap: parsed.titleMap && typeof parsed.titleMap === 'object' ? parsed.titleMap : {},
+          updatedAt: parsed.updatedAt || '',
+        };
+        return _platformIndexCache;
+      }
+    }
+  } catch {}
+  _platformIndexCache = { newsIdMap: {}, titleMap: {}, updatedAt: '' };
+  return _platformIndexCache;
+}
+
+function writePlatformIndex(store: PlatformIndexStore) {
+  _platformIndexCache = store;
+  try {
+    fs.mkdirSync(path.dirname(PLATFORM_INDEX_PATH), { recursive: true });
+    fs.writeFileSync(PLATFORM_INDEX_PATH, JSON.stringify(store, null, 2), 'utf8');
+  } catch (err) {
+    console.warn('[Platform Index] Erreur écriture:', (err as any)?.message);
+  }
+}
+
+function detectPlatformsForItem(item: any, explicitPlatform?: string): string[] {
+  const out: string[] = [];
+  const add = (raw?: string) => {
+    const id = normalizePlatformId(raw);
+    if (id && !out.includes(id)) out.push(id);
+  };
+
+  if (explicitPlatform) add(explicitPlatform);
+  if (item?.platform) add(item.platform);
+  if (Array.isArray(item?.platforms)) {
+    for (const p of item.platforms) add(p);
+  }
+
+  const idx = readPlatformIndex();
+  const nidCandidates: string[] = [];
+  if (item?.newsId) nidCandidates.push(String(item.newsId).trim());
+  const idStr = String(item?.id || '');
+  if (idStr.startsWith('fs-')) nidCandidates.push(idStr.slice(3));
+  const urlMatch = String(item?.url || '').match(/newsid=(\d+)/i);
+  if (urlMatch) nidCandidates.push(urlMatch[1]);
+
+  for (const nid of nidCandidates) {
+    const mapped = idx.newsIdMap[nid];
+    if (Array.isArray(mapped)) mapped.forEach(add);
+  }
+
+  const titleStr = String(item?.title || '');
+  const baseTitle = stripSeasonFromTitle(titleStr);
+  const normTitle = normalizeMediaTitle(baseTitle || titleStr);
+  if (normTitle && Array.isArray(idx.titleMap[normTitle])) {
+    idx.titleMap[normTitle].forEach(add);
+  }
+  const normOrig = normalizeMediaTitle(stripSeasonFromTitle(String(item?.originalTitle || '')));
+  if (normOrig && Array.isArray(idx.titleMap[normOrig])) {
+    idx.titleMap[normOrig].forEach(add);
+  }
+
+  const haystack = [
+    titleStr,
+    String(item?.originalTitle || ''),
+    String(item?.synopsis || ''),
+    String(item?.director || ''),
+    Array.isArray(item?.genres) ? item.genres.join(' ') : '',
+    String(item?.badge || ''),
+  ]
+    .join(' ')
+    .toLowerCase();
+
+  if (/\bnetflix\b/i.test(haystack)) add('netflix');
+  if (/\bdisney\b|\bpixar\b|\bmarvel\b|\bstar\s*wars\b|\bdisney\s*\+/i.test(haystack)) add('disney');
+  if (/\bprime\s*vid[eé]o\b|\bamazon\s*prime\b|\bamazon\s*mgm\b/i.test(haystack)) add('prime');
+  if (/\bapple\s*tv\b/i.test(haystack)) add('apple');
+  if (/\bk[-\s]?drama\b/i.test(haystack) || (/\b(?:cor[eé]e|korean|séoul|seoul)\b/i.test(haystack) && /\bdrame|drama|romance\b/i.test(haystack))) add('kdrama');
+  if (/\bparamount\b/i.test(haystack)) add('paramount');
+  if (/\bhbo\b|\bhbo\s*max\b/i.test(haystack)) add('hbo');
+  if (/\bhulu\b/i.test(haystack)) add('hulu');
+  if (/\bstarz\b/i.test(haystack)) add('starz');
+
+  return out;
+}
+
+function parseFrenchStreamPlatformCards(html: string): Array<{ newsId: string; title: string; baseTitle: string }> {
+  const out: Array<{ newsId: string; title: string; baseTitle: string }> = [];
+  if (!html || html.length < 300) return out;
+  const blocks = html.split(/<div\s+class=["']short["']>/i).slice(1);
+  const seen = new Set<string>();
+  for (const rawBlock of blocks) {
+    const block = rawBlock.slice(0, 3000);
+    const nid = (block.match(/newsid=(\d+)/i) || block.match(/data-id=["'](\d+)["']/i) || [])[1];
+    if (!nid || seen.has(nid)) continue;
+    const rawTitle = (
+      block.match(/class=["'](?:short-title|search-title)["'][^>]*>([\s\S]*?)<\/div>/i) ||
+      block.match(/class=["']short-poster[^"']*["'][^>]*\balt=["']([^"']+)["']/i) ||
+      block.match(/<a[^>]+class=["']title["'][^>]*>([\s\S]*?)<\/a>/i) ||
+      []
+    )[1];
+    const cleanTitle = String(rawTitle || '').replace(/<[^>]+>/g, '').replace(/&amp;/g, '&').replace(/&#039;/g, "'").trim();
+    if (!cleanTitle) continue;
+    seen.add(nid);
+    out.push({ newsId: nid, title: cleanTitle, baseTitle: stripSeasonFromTitle(cleanTitle) || cleanTitle });
+  }
+  return out;
+}
+
+async function syncPlatformsCatalog(pages: number = 4) {
+  const maxPages = Math.min(6, Math.max(1, pages));
+  const store = readPlatformIndex();
+  const countsByPlatform: Record<string, number> = {};
+
+  const recordHit = (platformId: string, newsId: string, baseTitle: string) => {
+    if (newsId) {
+      const arr = store.newsIdMap[newsId] || [];
+      if (!arr.includes(platformId)) {
+        arr.push(platformId);
+        store.newsIdMap[newsId] = arr;
+      }
+    }
+    const norm = normalizeMediaTitle(baseTitle);
+    if (norm && norm.length >= 3) {
+      const arr = store.titleMap[norm] || [];
+      if (!arr.includes(platformId)) {
+        arr.push(platformId);
+        store.titleMap[norm] = arr;
+      }
+    }
+  };
+
+  for (const plat of STREAMING_PLATFORMS) {
+    let crawledCount = 0;
+    for (const basePath of plat.paths) {
+      for (let p = 1; p <= maxPages; p++) {
+        const url =
+          p === 1
+            ? `https://french-stream.net${basePath}`
+            : `https://french-stream.net${basePath.replace(/\/+$/, '')}/page/${p}/`;
+        try {
+          const html = await fetchFromFS(url).catch(() => '');
+          const cards = parseFrenchStreamPlatformCards(html);
+          if (cards.length === 0) break;
+          for (const c of cards) {
+            recordHit(plat.id, c.newsId, c.baseTitle);
+            crawledCount++;
+          }
+        } catch {
+          break;
+        }
+      }
+    }
+    countsByPlatform[plat.id] = crawledCount;
+  }
+
+  store.updatedAt = new Date().toISOString();
+  writePlatformIndex(store);
+
+  const catalog = readCatalogDb();
+  let taggedCount = 0;
+  const catalogCounts: Record<string, number> = {};
+  for (const plat of STREAMING_PLATFORMS) catalogCounts[plat.id] = 0;
+
+  for (const item of catalog) {
+    if (!item || item.category === 'drama-short' || item.isShortDrama || item.type === 'short-drama') continue;
+    const detected = detectPlatformsForItem(item);
+    if (detected.length > 0) {
+      item.platforms = detected;
+      item.platform = detected[0];
+      taggedCount++;
+      for (const pid of detected) {
+        catalogCounts[pid] = (catalogCounts[pid] || 0) + 1;
+      }
+    }
+  }
+
+  writeCatalogDb(catalog, { debounceMs: 1000 });
+  return {
+    success: true,
+    taggedCount,
+    totalCatalog: catalog.length,
+    crawledByPlatform: countsByPlatform,
+    countsByPlatform: catalogCounts,
+    indexSize: Object.keys(store.newsIdMap).length,
+  };
+}
+
 // Upsert items into catalog with strict anti-redundancy protection & multi-season merge
 function upsertCatalogItems(newItems: any[], notifyOnImport = false): any[] {
   const currentCatalog = readCatalogDb();
@@ -649,6 +882,11 @@ function upsertCatalogItems(newItems: any[], notifyOnImport = false): any[] {
     // Detect season number from title (e.g. "Arcane - Saison 2") if scraper put everything in season 1
     const detectedSeason = extractSeasonNumberFromTitle(rawNewItem.title);
     let newItem = { ...rawNewItem };
+    const detectedPlatforms = detectPlatformsForItem(newItem);
+    if (detectedPlatforms.length > 0) {
+      newItem.platforms = detectedPlatforms;
+      newItem.platform = detectedPlatforms[0];
+    }
     if (Array.isArray(newItem.servers) && newItem.servers.length > 0) {
       newItem.servers = prioritizeWorkingServers(newItem.servers);
       if (newItem.servers[0]?.embedUrl) {
@@ -708,12 +946,15 @@ function upsertCatalogItems(newItems: any[], notifyOnImport = false): any[] {
       const existing = updatedCatalog[existingIndex];
       const mergedSeasons = mergeSeasonsByNumber(existing.seasons, newItem.seasons);
       const cleanTitle = stripSeasonFromTitle(existing.title) || existing.title;
+      const mergedPlatforms = [...new Set([...(Array.isArray(existing.platforms) ? existing.platforms : []), ...(Array.isArray(newItem.platforms) ? newItem.platforms : [])])];
       updatedCatalog[existingIndex] = {
         ...existing,
         ...newItem,
         id: existing.id, // preserve canonical ID
         title: detectedSeason ? cleanTitle : (newItem.title || existing.title),
         seasons: mergedSeasons.length > 0 ? mergedSeasons : existing.seasons,
+        platforms: mergedPlatforms.length > 0 ? mergedPlatforms : undefined,
+        platform: mergedPlatforms[0] || newItem.platform || existing.platform,
         isPublished: newItem.isPublished !== undefined ? newItem.isPublished : (existing.isPublished !== undefined ? existing.isPublished : true)
       };
     } else {
@@ -1043,18 +1284,32 @@ function prioritizeWorkingServers(servers: any[] = [], filterDown: boolean = fal
   const score = (s: any): number => {
     const u = String(s?.directUrl || s?.embedUrl || '').toLowerCase();
     const h = String(s?.host || '').toLowerCase();
-    if (u.includes('.m3u8') || u.includes('.mp4')) return 1000;
-    if (h.includes('dramawave') || h.includes('dramapops') || h.includes('flextv') || h.includes('dailymotion') || h.includes('youtube')) return 990;
-    if (h.includes('ansembed') || u.includes('ansembed.') || h.includes('vidmoly') || u.includes('vidmoly.')) return 985;
-    if (h.includes('fsvid') || u.includes('fsvid.')) return 980;
-    if (h.includes('uqload') || u.includes('uqload.') || h.includes('voe') || u.includes('voe.') || h.includes('sibnet') || u.includes('sibnet.')) return 860;
-    if (h.includes('lplaygo') || u.includes('lplaygo.') || h.includes('luplaylu') || u.includes('luplaylu.') || h.includes('lulustream') || u.includes('lulustream.') || h.includes('luluvid') || u.includes('luluvid.') || h.includes('sendvid') || u.includes('sendvid.')) return 750;
-    if (h.includes('vidara') || u.includes('vidara.')) return 700;
-    // Vidzy est TOUJOURS mis en retrait (dernier recours) à cause de ses pannes fréquentes
-    if (h.includes('vidzy') || u.includes('vidzy.')) return STREAM_HOST_HEALTH['vidzy.org']?.healthy ? 50 : 5;
-    if (u.includes('fsprotect.link')) return 5;
-    if (u.startsWith('http')) return 500;
-    return 0;
+    const langStr = String(s?.language || '').toLowerCase();
+    const nameStr = String(s?.name || '').toLowerCase();
+    const isVf =
+      /\bvf\b|french|truefrench/i.test(langStr) ||
+      (/\/vf\b/i.test(u) && !/vostfr/i.test(u)) ||
+      /\(vf\)/i.test(nameStr);
+
+    let baseScore = 0;
+    if (u.includes('.m3u8') || u.includes('.mp4')) baseScore = 1000;
+    else if (h.includes('dramawave') || h.includes('dramapops') || h.includes('flextv') || h.includes('dailymotion') || h.includes('youtube')) baseScore = 990;
+    else if (h.includes('ansembed') || u.includes('ansembed.') || h.includes('vidmoly') || u.includes('vidmoly.') || /anime-sama\.[a-z]+\/catalogue\/.*#lien=/i.test(u)) baseScore = 900;
+    else if (h.includes('fsvid') || u.includes('fsvid.')) baseScore = 890;
+    else if (h.includes('uqload') || u.includes('uqload.') || h.includes('voe') || u.includes('voe.') || h.includes('sibnet') || u.includes('sibnet.')) baseScore = 860;
+    else if (h.includes('sendvid') || u.includes('sendvid.')) baseScore = 780;
+    else if (h.includes('lplaygo') || u.includes('lplaygo.') || h.includes('luplaylu') || u.includes('luplaylu.') || h.includes('lulustream') || u.includes('lulustream.') || h.includes('luluvid') || u.includes('luluvid.')) baseScore = 650;
+    else if (h.includes('vidara') || u.includes('vidara.')) baseScore = 620;
+    // Vidzy et fsprotect restent toujours en retrait (dernier recours)
+    else if (h.includes('vidzy') || u.includes('vidzy.')) baseScore = STREAM_HOST_HEALTH['vidzy.org']?.healthy ? 50 : 5;
+    else if (u.includes('fsprotect.link')) baseScore = 5;
+    else if (u.startsWith('http')) baseScore = 500;
+
+    // Bonus prioritaire absolu pour la VF sur tout serveur sain (>= 500)
+    if (baseScore >= 500 && isVf) {
+      baseScore += 60;
+    }
+    return baseScore;
   };
   return [...effectiveList].sort((a, b) => score(b) - score(a));
 }
@@ -1118,6 +1373,12 @@ function sanitizeMediaForMobile(item: any, index: number = 0, filterDownServers:
     effectiveSeasons[0]?.episodes?.[0]?.directVideoUrl ||
     (filterDownServers && isServerUrlDown(item.directVideoUrl || '') ? undefined : item.directVideoUrl);
 
+  const resolvedPlatforms = isShortDrama
+    ? []
+    : (Array.isArray(item.platforms) && item.platforms.length > 0
+        ? item.platforms
+        : detectPlatformsForItem(item));
+
   return {
     id: String(item.id || `item-${index}`),
     title: String(item.title || 'Titre inconnu'),
@@ -1127,6 +1388,8 @@ function sanitizeMediaForMobile(item: any, index: number = 0, filterDownServers:
     type: type,
     category: category,
     isShortDrama: isShortDrama,
+    platform: resolvedPlatforms[0] || item.platform || undefined,
+    platforms: resolvedPlatforms.length > 0 ? resolvedPlatforms : undefined,
     directVideoUrl: isShortDrama ? item.directVideoUrl : (firstHealthyDirect || item.directVideoUrl),
     audioTier: item.audioTier,
     badge: item.badge,
@@ -1183,6 +1446,17 @@ function sanitizeMediaForMobile(item: any, index: number = 0, filterDownServers:
 }
 
 // 1. Get stored catalog (supporting multiple response shapes for mobile compatibility)
+app.post('/api/catalog/sync-platforms', async (req, res) => {
+  try {
+    const pages = Math.min(6, Math.max(1, Number(req.body?.pages || 4)));
+    const result = await syncPlatformsCatalog(pages);
+    invalidateCatalogCaches();
+    return res.json(result);
+  } catch (err: any) {
+    return res.status(500).json({ success: false, error: err?.message || 'Erreur sync plateformes' });
+  }
+});
+
 app.get('/api/catalog', (req, res) => {
   try {
     res.set('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
@@ -12413,16 +12687,17 @@ app.post('/api/grab', async (req, res) => {
 // 5. Search French-Stream source by keyword, actor name, or category with deep pagination & robust genre extraction
 app.post('/api/search-source', async (req, res) => {
   try {
-    const { query, type = 'all', category, maxResults = 35, page = 1, mediaType = 'all', deepScan = false } = req.body;
+    const { query, type = 'all', category, platform, maxResults = 35, page = 1, mediaType = 'all', deepScan = false } = req.body;
     const currentCatalog = readCatalogDb();
     const pageNum = Math.max(1, Number(page) || 1);
 
     const results: any[] = [];
     const seenNewsIds = new Set<string>();
 
-    const addCandidate = (block: string, sourcePath: string = '', explicitIsSeries?: boolean) => {
+    const addCandidate = (block: string, sourcePath: string = '', explicitIsSeries?: boolean, explicitPlatform?: string) => {
       const nid = (block.match(/newsid=(\d+)/i) || block.match(/data-id=["'](\d+)["']/i) || [])[1];
       const titleMatch = (block.match(/class=["'](?:short-title|search-title)["'][^>]*>([\s\S]*?)<\/div>/i) ||
+                          block.match(/class=["']short-poster[^"']*["'][^>]*\balt=["']([^"']+)["']/i) ||
                           block.match(/<a[^>]+class=["']title["'][^>]*>([\s\S]*?)<\/a>/i) ||
                           block.match(/<h2[^>]*>([\s\S]*?)<\/h2>/i) || [])[1];
       const posterMatch = (block.match(/<img[^>]+src=["']([^"']+)["']/i) ||
@@ -12432,14 +12707,16 @@ app.post('/api/search-source', async (req, res) => {
 
       if (nid && titleMatch && !seenNewsIds.has(nid)) {
         seenNewsIds.add(nid);
-        const cleanedTitle = titleMatch.replace(/<[^>]+>/g, '').trim();
+        const cleanedTitle = titleMatch.replace(/<[^>]+>/g, '').replace(/&amp;/g, '&').replace(/&#039;/g, "'").trim();
         const year = yearMatch ? parseInt(yearMatch[1], 10) : new Date().getFullYear();
 
         const isSerieDetected = explicitIsSeries !== undefined
           ? explicitIsSeries
           : (mediaType === 'series' ||
              sourcePath.includes('series') ||
+             sourcePath.includes('/s-tv/') ||
              block.includes('/serie') ||
+             /version-serie|EP\s+\d+\s+SUR\s+\d+/i.test(block) ||
              cleanedTitle.toLowerCase().includes('saison') ||
              cleanedTitle.toLowerCase().includes('série') ||
              block.includes('data-type="serie"'));
@@ -12458,6 +12735,7 @@ app.post('/api/search-source', async (req, res) => {
           seriesBaseTitle: seriesBaseTitle,
           type: isSerieDetected ? 'series' : 'movie'
         };
+        const detectedPlatforms = detectPlatformsForItem(candidate, explicitPlatform);
         const existingMatch = findExistingMedia(candidate, currentCatalog);
         const officialCover = findOfficialCover(cleanedTitle) || findOfficialCover(seriesBaseTitle);
 
@@ -12477,14 +12755,48 @@ app.post('/api/search-source', async (req, res) => {
           url: `https://french-stream.net/index.php?newsid=${nid}`,
           type: isSerieDetected ? 'series' : 'movie',
           quality: qualityMatch ? qualityMatch.trim() : '1080p FHD',
+          platform: detectedPlatforms[0] || undefined,
+          platforms: detectedPlatforms.length > 0 ? detectedPlatforms : undefined,
           alreadyImported: Boolean(existingMatch),
           existingCatalogTitle: existingMatch?.title
         });
       }
     };
 
-    // Mode A: Search by Category or Genre (with deep multi-page crawling)
-    if (category || type === 'category') {
+    const requestedPlatformId = normalizePlatformId(
+      String(platform || (type === 'platform' ? category : '') || (STREAMING_PLATFORM_MAP.has(String(category || '').toLowerCase()) ? category : ''))
+    );
+
+    // Mode 0: Search directly by French-Stream Streaming Platform (Netflix, Disney+, Prime Video, Apple TV+, K-Drama, Paramount+, HBO, Hulu, Starz)
+    if (requestedPlatformId && STREAMING_PLATFORM_MAP.has(requestedPlatformId)) {
+      const platDef = STREAMING_PLATFORM_MAP.get(requestedPlatformId)!;
+      const pagesCountToFetch = deepScan ? 3 : 2;
+      const startPage = ((pageNum - 1) * pagesCountToFetch) + 1;
+      const pagesToFetch = Array.from({ length: pagesCountToFetch }, (_, idx) => startPage + idx);
+
+      for (const pNum of pagesToFetch) {
+        if (results.length >= maxResults) break;
+        const pageHtmls = await Promise.all(
+          platDef.paths.map((basePath) => {
+            const url =
+              pNum === 1
+                ? `https://french-stream.net${basePath}`
+                : `https://french-stream.net${basePath.replace(/\/+$/, '')}/page/${pNum}/`;
+            return fetchFromFS(url).catch(() => '').then((html) => ({ basePath, html }));
+          })
+        );
+
+        for (const { basePath, html } of pageHtmls) {
+          if (!html || html.length < 300) continue;
+          const isStv = basePath.includes('/s-tv/') || basePath.includes('/k-drama-');
+          const blocks = html.split(/<div\s+class=["']short["']>/i).slice(1);
+          for (const rawBlock of blocks) {
+            if (results.length >= maxResults) break;
+            addCandidate(rawBlock.slice(0, 3000), basePath, isStv ? true : undefined, requestedPlatformId);
+          }
+        }
+      }
+    } else if (category || type === 'category') {
       const rawCatSlug = (category || 'actions').toLowerCase().trim();
       const isExplicitSeries = mediaType === 'series' || rawCatSlug.startsWith('series');
       const isExplicitMovie = mediaType === 'movie';
@@ -12676,6 +12988,7 @@ app.post('/api/search-source', async (req, res) => {
                   finalPoster = 'https://images.unsplash.com/photo-1546776310-eef45dd6d63c?w=800&auto=format&fit=crop&q=80';
                 }
 
+                const detectedPlatforms = detectPlatformsForItem(candidate);
                 results.push({
                   newsId: nid,
                   title: cleanedTitle,
@@ -12686,6 +12999,8 @@ app.post('/api/search-source', async (req, res) => {
                   url: `https://french-stream.net${href.startsWith('/') ? '' : '/'}${href}`,
                   type: isSerie ? 'series' : 'movie',
                   quality: '1080p FHD',
+                  platform: detectedPlatforms[0] || undefined,
+                  platforms: detectedPlatforms.length > 0 ? detectedPlatforms : undefined,
                   alreadyImported: Boolean(existingMatch),
                   existingCatalogTitle: existingMatch?.title
                 });
@@ -12924,6 +13239,15 @@ app.post('/api/grab-batch', async (req, res) => {
 
     try {
       const { item, logs: singleLogs } = await grabSingleItem(urlOrId, publishImmediately === true);
+
+      const hintedPlatforms = detectPlatformsForItem(
+        { ...item, platform: it.platform, platforms: it.platforms },
+        it.platform
+      );
+      if (hintedPlatforms.length > 0) {
+        item.platforms = hintedPlatforms;
+        item.platform = hintedPlatforms[0];
+      }
 
       // Step 2: Post-scrape redundancy verification (allow season/VOSTFR merging for series/animes)
       const postExisting = findExistingMedia(item, [...currentCatalog, ...importedItems]);

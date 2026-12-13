@@ -30,6 +30,7 @@ import { Header } from './components/Header';
 import { BottomNavBar, TabType } from './components/BottomNavBar';
 import { HomeScreen } from './screens/HomeScreen';
 import { ExploreScreen } from './screens/ExploreScreen';
+import { PlatformCatalogScreen } from './screens/PlatformCatalogScreen';
 import { SubscriptionsScreen } from './screens/SubscriptionsScreen';
 import { MyListScreen } from './screens/MyListScreen';
 import { DownloadsScreen } from './screens/DownloadsScreen';
@@ -101,6 +102,7 @@ export const App: React.FC = () => {
     return () => cancelAnimationFrame(raf);
   }, [activeTab, selectedMediaDetail?.id, selectedShortDetail?.id, selectedShortDrama?.id]);
   const [selectedShortEpisodeNum, setSelectedShortEpisodeNum] = useState<number>(1);
+  const [selectedPlatformId, setSelectedPlatformId] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [selectedCategoryFilter, setSelectedCategoryFilter] = useState<string>('all');
 
@@ -736,6 +738,10 @@ export const App: React.FC = () => {
         setSelectedMediaDetail(null);
         return true;
       }
+      if (selectedPlatformId) {
+        setSelectedPlatformId(null);
+        return true;
+      }
       if (activeTab !== 'home') {
         setActiveTab('home');
         return true;
@@ -745,14 +751,14 @@ export const App: React.FC = () => {
     return () => {
       delete (window as any).__kodaHandleBack;
     };
-  }, [isAccountDrawerOpen, playingMedia, selectedShortDrama, selectedShortDetail, selectedMediaDetail, activeTab]);
+  }, [isAccountDrawerOpen, playingMedia, selectedShortDrama, selectedShortDetail, selectedMediaDetail, selectedPlatformId, activeTab]);
 
   // Always scroll to top when opening any movie, series, short, or switching tabs
   useEffect(() => {
     window.scrollTo(0, 0);
     document.documentElement.scrollTop = 0;
     document.body.scrollTop = 0;
-  }, [selectedMediaDetail?.id, selectedShortDetail?.id, selectedShortDrama?.id, activeTab]);
+  }, [selectedMediaDetail?.id, selectedShortDetail?.id, selectedShortDrama?.id, selectedPlatformId, activeTab]);
 
   // Favorite toggle
   const isFavorite = (item: MediaItem) => favorites.some((f) => f.id === item.id);
@@ -947,6 +953,18 @@ export const App: React.FC = () => {
       );
     }
 
+    if (selectedPlatformId) {
+      return (
+        <PlatformCatalogScreen
+          platformId={selectedPlatformId}
+          catalog={catalog}
+          onBack={() => setSelectedPlatformId(null)}
+          onSelectPlatform={(pid) => setSelectedPlatformId(pid)}
+          onSelectMedia={(item) => setSelectedMediaDetail(item)}
+        />
+      );
+    }
+
     switch (activeTab) {
       case 'home':
         return (
@@ -965,6 +983,7 @@ export const App: React.FC = () => {
               setSelectedShortDetail(item);
             }}
             onOpenVip={() => setActiveTab('vip')}
+            onSelectPlatform={(pid) => setSelectedPlatformId(pid)}
             onSeeAllCategory={(catName) => {
               setSelectedCategoryFilter(catName);
               setActiveTab('movies');
@@ -1136,7 +1155,7 @@ export const App: React.FC = () => {
       {/* PHONE SIMULATOR: TRUE DEEP BLACK #000000, NO BORDER */}
       <div className="w-full max-w-[430px] h-full sm:h-[900px] relative bg-black overflow-hidden flex flex-col sm:shadow-2xl">
         {/* Top Header for non-home screens (Home, Shorts, Movies, Series & Downloads embed their own header) */}
-        {activeTab !== 'home' && activeTab !== 'shorts' && activeTab !== 'movies' && activeTab !== 'tv' && activeTab !== 'downloads' && !selectedMediaDetail && (
+        {activeTab !== 'home' && !selectedPlatformId && activeTab !== 'shorts' && activeTab !== 'movies' && activeTab !== 'tv' && activeTab !== 'downloads' && !selectedMediaDetail && (
           <Header
             showSearch={false}
             onOpenSearch={() => {}}
@@ -1159,6 +1178,7 @@ export const App: React.FC = () => {
             activeTab={activeTab}
             onTabChange={(tab) => {
               setSelectedMediaDetail(null);
+              setSelectedPlatformId(null);
               if ((tab === 'vip' || tab === 'downloads') && activeTab !== tab) {
                 setPreviousTab(activeTab);
               }

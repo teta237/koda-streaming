@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { MediaItem } from '../types';
 import { HeroBanner } from '../components/HeroBanner';
-import { VipGoldBanner } from '../components/VipGoldBanner';
+import { PlatformLogoStrip } from '../components/PlatformLogoStrip';
 import { MediaRow } from '../components/MediaRow';
 import { DiscoverMoreRow } from '../components/DiscoverMoreRow';
 import { Play, Search, X } from 'lucide-react';
@@ -13,6 +13,7 @@ interface HomeScreenProps {
   onPlayDirect: (item: MediaItem) => void;
   onOpenShorts?: (item: MediaItem) => void;
   onOpenVip: () => void;
+  onSelectPlatform: (platformId: string) => void;
   onSeeAllCategory: (categoryName: string) => void;
   onOpenSearch: () => void;
   onOpenAccount: () => void;
@@ -30,6 +31,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
   onPlayDirect,
   onOpenShorts,
   onOpenVip,
+  onSelectPlatform,
   onSeeAllCategory,
   onOpenSearch,
   onOpenAccount,
@@ -302,8 +304,8 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
         isVip={isVip}
       />
 
-      {/* 2. BANNIÈRE VIP DORÉE ("Unlock Premium Benefits" - MovieBox Reference) */}
-      <VipGoldBanner onUnlock={onOpenVip} />
+      {/* 2. BLOCS PLATEFORMES STREAMING EN FOND BLANC (NETFLIX, DISNEY+, PRIME VIDEO, APPLE TV+...) */}
+      <PlatformLogoStrip onSelectPlatform={onSelectPlatform} />
 
       {/* 3. REPRENDRE LA LECTURE (AU-DESSUS, AVANT TOUS LES AUTRES BLOCS COMME DEMANDÉ) */}
       {history.length > 0 && selectedQuickFilter === 'all' && (
