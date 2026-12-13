@@ -2692,7 +2692,7 @@ app.get(['/api/proxy-image', '/proxy-image'], async (req, res) => {
 });
 
 // Real-time Mobile SSE Event Stream (push new extractions directly to mobile devices without polling)
-app.get(['/api/mobile/stream', '/api/realtime/sync'], (req, res) => {
+app.get(['/api/mobile/stream', '/api/realtime/sync', '/api/mobile/events'], (req, res) => {
   res.setHeader('Content-Type', 'text/event-stream');
   res.setHeader('Cache-Control', 'no-cache, no-transform');
   res.setHeader('Connection', 'keep-alive');
@@ -12954,6 +12954,8 @@ app.get(['/api/proxy-stream', '/proxy-stream'], async (req, res) => {
       ? 'https://vidzy.org/'
       : hostLower.includes('fsvid')
       ? 'https://fsvid.lol/'
+      : hostLower.includes('xvideos')
+      ? 'https://www.xvideos.com/'
       : `${parsed.protocol}//${parsed.hostname}/`;
 
     const refSuffix = `&referer=${encodeURIComponent(customReferer)}`;
@@ -17547,7 +17549,7 @@ async function extractXvideosDirectStream(videoUrl: string) {
       Referer: 'https://www.xvideos.com/',
       'User-Agent': XV_UA,
     },
-    proxyUrl: `/api/proxy-stream?url=${encodeURIComponent(streamUrl)}`,
+    proxyUrl: `/api/proxy-stream?url=${encodeURIComponent(streamUrl)}&referer=${encodeURIComponent('https://www.xvideos.com/')}`,
     title: rawTitle ? decodeHtmlEntities(rawTitle) : undefined,
     thumbnail: thumb169 || undefined,
     expiresAt: Date.now() + 30 * 60 * 1000,
