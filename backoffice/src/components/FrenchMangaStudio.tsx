@@ -114,6 +114,15 @@ const DEFAULT_POPULAR_ANIMES: FrenchMangaItem[] = [
   { newsId: '1498583', id: 'fm-1498583', title: 'Demon Slayer : Kimetsu no Yaiba La Forteresse Infinie', rawTitle: 'Demon Slayer : Kimetsu no Yaiba La Forteresse Infinie', year: 2025, version: 'VF+VOSTFR', eps: 'Film HD', poster: 'https://image.tmdb.org/t/p/w1280/sUsVimPdA1l162FvdBIlmKBlWHx.jpg', url: 'https://w16.french-manga.net/1498583-demon-slayer-kimetsu-no-yaiba-la-forteresse-infinie-saison-1-2025.html', sourceSite: 'w16.french-manga.net' }
 ];
 
+const resolveAnimePosterSrc = (url?: string): string => {
+  const u = String(url || '').trim();
+  if (!u || !u.startsWith('http')) return u;
+  if (/cdn\.jsdelivr\.net|raw\.githubusercontent\.com|image\.tmdb\.org|s4\.anilist\.co/i.test(u)) {
+    return u;
+  }
+  return `/api/proxy-image?url=${encodeURIComponent(u)}`;
+};
+
 export const FrenchMangaStudio: React.FC<FrenchMangaStudioProps> = ({
   currentCatalog,
   onImportItems,
@@ -1193,11 +1202,7 @@ export const FrenchMangaStudio: React.FC<FrenchMangaStudioProps> = ({
                     {/* Poster Frame */}
                     <div className="relative aspect-[2/3] w-full overflow-hidden bg-zinc-950">
                       <img
-                        src={
-                          item.poster?.startsWith('http')
-                            ? `/api/proxy-image?url=${encodeURIComponent(item.poster)}`
-                            : item.poster
-                        }
+                        src={resolveAnimePosterSrc(item.poster)}
                         alt={item.title}
                         loading="lazy"
                         onError={(e) => {
@@ -1205,13 +1210,13 @@ export const FrenchMangaStudio: React.FC<FrenchMangaStudioProps> = ({
                           const step = img.dataset.fallbackStep || '0';
                           if (step === '0' && item.newsId) {
                             img.dataset.fallbackStep = '1';
-                            img.src = `/api/proxy-image?url=${encodeURIComponent(`https://cdn.jsdelivr.net/gh/Anime-Sama/IMG@img/contenu/thumb/${item.newsId}0.webp`)}`;
+                            img.src = `https://cdn.jsdelivr.net/gh/Anime-Sama/IMG@img/contenu/thumb/${item.newsId}0.webp`;
                           } else if (step === '1' && item.newsId) {
                             img.dataset.fallbackStep = '2';
-                            img.src = `/api/proxy-image?url=${encodeURIComponent(`https://raw.githubusercontent.com/Anime-Sama/IMG/img/contenu/${item.newsId}.jpg`)}`;
+                            img.src = `https://raw.githubusercontent.com/Anime-Sama/IMG/img/contenu/${item.newsId}.jpg`;
                           } else if (step === '2' && item.newsId) {
                             img.dataset.fallbackStep = '3';
-                            img.src = `/api/proxy-image?url=${encodeURIComponent(`https://raw.githubusercontent.com/Anime-Sama/IMG/img/contenu/${item.newsId}0.jpg`)}`;
+                            img.src = `https://raw.githubusercontent.com/Anime-Sama/IMG/img/contenu/${item.newsId}0.jpg`;
                           } else {
                             img.style.opacity = '0.2';
                           }
@@ -1386,7 +1391,7 @@ export const FrenchMangaStudio: React.FC<FrenchMangaStudioProps> = ({
             <div className="relative h-56 shrink-0 w-full overflow-hidden bg-zinc-950">
               {inspectingItem?.backdrop && (
                 <img
-                  src={inspectingItem.backdrop.startsWith('http') ? `/api/proxy-image?url=${encodeURIComponent(inspectingItem.backdrop)}` : inspectingItem.backdrop}
+                  src={resolveAnimePosterSrc(inspectingItem.backdrop)}
                   alt={inspectingItem.title}
                   className="w-full h-full object-cover opacity-35 filter blur-[1px]"
                 />
@@ -1405,7 +1410,7 @@ export const FrenchMangaStudio: React.FC<FrenchMangaStudioProps> = ({
               <div className="absolute bottom-4 left-6 right-6 flex items-end gap-5">
                 {inspectingItem?.poster && (
                   <img
-                    src={inspectingItem.poster.startsWith('http') ? `/api/proxy-image?url=${encodeURIComponent(inspectingItem.poster)}` : inspectingItem.poster}
+                    src={resolveAnimePosterSrc(inspectingItem.poster)}
                     alt={inspectingItem.title}
                     className="w-24 sm:w-28 aspect-[2/3] object-cover rounded-2xl border-2 border-orange-500/50 shadow-2xl shrink-0"
                   />

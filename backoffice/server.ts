@@ -102,7 +102,8 @@ app.use((req, res, next) => {
       p === '/api/ad-config' ||
       p === '/api/mobile/ota/publish' ||
       p === '/api/french-manga/grab' ||
-      p === '/api/french-manga/batch-grab'
+      p === '/api/french-manga/batch-grab' ||
+      p.startsWith('/api/adult/admin')
     ));
   if (!isProtectedAdminWrite) return next();
   const token = extractAdminToken(req);
@@ -12483,6 +12484,22 @@ async function resolveStreamFromEmbed(embedUrl: string): Promise<{ streamUrl: st
     return res;
   }
 
+  // ✅ XVIDEOS → extract direct HLS (.m3u8) / high-quality MP4 from video page
+  if (host.includes('xvideos.com') || /xvideos\.com\/video/i.test(embedUrl)) {
+    const xvRes = await extractXvideosDirectStream(embedUrl).catch(() => null);
+    if (xvRes?.streamUrl) {
+      const resolved = {
+        streamUrl: xvRes.streamUrl,
+        proxyUrl: xvRes.proxyUrl,
+        type: xvRes.type,
+        host: 'xvideos',
+        headers: xvRes.headers,
+      };
+      streamResolutionCache.set(embedUrl, { ...resolved, expiresAt: now + 1800000 });
+      return resolved;
+    }
+  }
+
   // ✅ DAILYMOTION → extract direct HLS (.m3u8) stream via player metadata API
   if (host.includes('dailymotion.com') || host.includes('dai.ly') || embedUrl.includes('dailymotion.com') || embedUrl.includes('dai.ly')) {
     try {
@@ -17245,6 +17262,705 @@ app.delete('/api/admin/comments/:mediaId/:commentId', (req, res) => {
   db[mediaId] = nextList;
   writeCommentsDb(db);
   res.json({ success: true });
+});
+
+// =========================================================================
+// ADULT ZONE (18+) ISOLATED DATABASE, PIN AUTH & XVIDEOS SCRAPER
+// Strictly isolated from catalog_db.json and guarded by a hard safety filter.
+// =========================================================================
+const ADULT_CATALOG_PATH = path.resolve('data/adult_catalog_db.json');
+const ADULT_CATEGORIES_PATH = path.resolve('data/adult_categories_db.json');
+const ADULT_PINS_PATH = path.resolve('data/adult_pins_db.json');
+const ADULT_CONFIG_PATH = path.resolve('data/adult_config.json');
+
+const ADULT_SAFETY_BLOCKLIST_REGEX =
+  /\b(teen|teens|school|schoolgirl|schoolboy|young|minor|underage|child|kid|kids|lolita|loli|shota|freshmen|freshman|barely.?legal|high.?school|college.?girl|18yo|rape|forced|noncon|incest|stepdaughter|stepson|daughter|son|preteen|pedo|cp|bestiality|zoophilia|animal|scat|snuff|abuse)\b/i;
+
+function isSafeAdultText(text: string): boolean {
+  const normalized = String(text || '')
+    .toLowerCase()
+    .replace(/[_-]+/g, ' ');
+  return !ADULT_SAFETY_BLOCKLIST_REGEX.test(normalized);
+}
+
+interface AdultCategoryRecord {
+  slug: string;
+  label: string;
+  path: string;
+  thumbnail: string;
+  videoCount?: number;
+}
+
+interface AdultVideoRecord {
+  id: string;
+  sourceId?: string;
+  eid?: string;
+  title: string;
+  thumbnail: string;
+  previewMp4?: string;
+  duration: string;
+  quality: string;
+  categorySlug: string;
+  categoryLabel: string;
+  categories?: string[];
+  sourceUrl: string;
+  embedUrl: string;
+  source: 'xvideos';
+  addedAt: string;
+  isPublished?: boolean;
+}
+
+const DEFAULT_ADULT_CATEGORIES: AdultCategoryRecord[] = [
+  { slug: 'amateur', label: 'Amateur', path: '/c/Amateur-65', thumbnail: '' },
+  { slug: 'french', label: 'Française', path: '/c/French-47', thumbnail: '' },
+  { slug: 'anal', label: 'Anal', path: '/c/Anal-12', thumbnail: '' },
+  { slug: 'arab', label: 'Arabe', path: '/c/Arab-159', thumbnail: '' },
+  { slug: 'asian_woman', label: 'Asiatique', path: '/c/Asian_Woman-32', thumbnail: '' },
+  { slug: 'asmr', label: 'ASMR', path: '/c/ASMR-229', thumbnail: '' },
+  { slug: 'bbw', label: 'BBW', path: '/c/bbw-51', thumbnail: '' },
+  { slug: 'bi_sexual', label: 'Bi', path: '/c/Bi_Sexual-62', thumbnail: '' },
+  { slug: 'blonde', label: 'Blonde', path: '/c/Blonde-20', thumbnail: '' },
+  { slug: 'brunette', label: 'Brunette', path: '/c/Brunette-25', thumbnail: '' },
+  { slug: 'ebony', label: 'Ébène', path: '/c/Ebony-13', thumbnail: '' },
+  { slug: 'latina', label: 'Latina', path: '/c/Latina-16', thumbnail: '' },
+  { slug: 'lesbian', label: 'Lesbienne', path: '/c/Lesbian-26', thumbnail: '' },
+  { slug: 'lingerie', label: 'Lingerie', path: '/c/Lingerie-83', thumbnail: '' },
+  { slug: 'massage', label: 'Massage', path: '/c/Massage-55', thumbnail: '' },
+  { slug: 'milf', label: 'MILF', path: '/c/Milf-19', thumbnail: '' },
+  { slug: 'redhead', label: 'Rousse', path: '/c/Redhead-31', thumbnail: '' },
+  { slug: 'stockings', label: 'Bas', path: '/c/Stockings-28', thumbnail: '' },
+  { slug: 'solo_and_masturbation', label: 'Solo', path: '/c/Solo_and_Masturbation-33', thumbnail: '' },
+  { slug: 'threesome', label: 'Plan à trois', path: '/c/Threesome-40', thumbnail: '' },
+];
+
+function slugifyAdultCategory(input: string): string {
+  return String(input || '')
+    .toLowerCase()
+    .replace(/^\/c\//, '')
+    .replace(/-\d+$/, '')
+    .replace(/[^a-z0-9]+/g, '_')
+    .replace(/^_+|_+$/g, '');
+}
+
+function readJsonFileSafe<T>(filePath: string, fallback: T): T {
+  try {
+    if (fs.existsSync(filePath)) {
+      return JSON.parse(fs.readFileSync(filePath, 'utf8'));
+    }
+  } catch {}
+  return fallback;
+}
+
+function writeJsonFileSafe(filePath: string, data: any) {
+  fs.mkdirSync(path.dirname(filePath), { recursive: true });
+  fs.writeFileSync(filePath, JSON.stringify(data, null, 2), 'utf8');
+}
+
+function readAdultConfig(): { enabled: boolean; updatedAt?: string } {
+  const cfg = readJsonFileSafe<{ enabled?: boolean; updatedAt?: string }>(ADULT_CONFIG_PATH, {});
+  return { enabled: cfg.enabled !== false, updatedAt: cfg.updatedAt };
+}
+
+function readAdultCategories(): AdultCategoryRecord[] {
+  const saved = readJsonFileSafe<AdultCategoryRecord[]>(ADULT_CATEGORIES_PATH, []);
+  const source = Array.isArray(saved) && saved.length > 0 ? saved : DEFAULT_ADULT_CATEGORIES;
+  return source.filter((c) => c && c.slug && c.path && isSafeAdultText(`${c.slug} ${c.label} ${c.path}`));
+}
+
+function readAdultCatalog(): AdultVideoRecord[] {
+  const saved = readJsonFileSafe<AdultVideoRecord[]>(ADULT_CATALOG_PATH, []);
+  if (!Array.isArray(saved)) return [];
+  return saved.filter((v) => v && v.sourceUrl && isSafeAdultText(`${v.title} ${v.sourceUrl} ${v.categorySlug}`));
+}
+
+function hashAdultPin(key: string, pin: string): string {
+  return crypto
+    .createHash('sha256')
+    .update(`koda_adult_pin_v1:${key.trim()}:${pin.trim()}`)
+    .digest('hex');
+}
+
+function computeAdultCategoriesWithStats(): AdultCategoryRecord[] {
+  const cats = readAdultCategories();
+  const videos = readAdultCatalog().filter((v) => v.isPublished !== false);
+  const bySlug = new Map<string, { count: number; thumb: string }>();
+
+  for (const v of videos) {
+    const keys = new Set<string>([v.categorySlug, ...(Array.isArray(v.categories) ? v.categories : [])].filter(Boolean));
+    for (const k of keys) {
+      const slug = k.toLowerCase();
+      const prev = bySlug.get(slug) || { count: 0, thumb: '' };
+      prev.count += 1;
+      if (!prev.thumb && v.thumbnail && v.thumbnail.startsWith('http')) {
+        prev.thumb = v.thumbnail;
+      }
+      bySlug.set(slug, prev);
+    }
+  }
+
+  return cats
+    .map((c) => {
+      const stat = bySlug.get(c.slug.toLowerCase());
+      return {
+        ...c,
+        thumbnail: c.thumbnail || stat?.thumb || '',
+        videoCount: stat?.count || 0,
+      };
+    })
+    .sort((a, b) => (b.videoCount || 0) - (a.videoCount || 0));
+}
+
+const XV_UA =
+  'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36';
+
+function parseXvideosCardsFromHtml(
+  html: string,
+  categorySlug: string,
+  categoryLabel: string
+): AdultVideoRecord[] {
+  const blocks = html.split(/<div\s+id="video_/i).slice(1);
+  const seenUrls = new Set<string>();
+  const results: AdultVideoRecord[] = [];
+  const nowIso = new Date().toISOString();
+
+  for (const rawBlock of blocks) {
+    const block = rawBlock.slice(0, 3500);
+    const idAttr = rawBlock.match(/^(\d+)/)?.[1] || block.match(/data-id=["'](\d+)["']/i)?.[1] || '';
+    const eidAttr = block.match(/data-eid=["']([a-z0-9]+)["']/i)?.[1] || '';
+    const linkMatch =
+      block.match(/href=["'](\/video\.[a-z0-9]+\/[^"'#?]+)["']/i) ||
+      block.match(/href=["'](\/video\d+\/[^"'#?]+)["']/i);
+    const relHref = linkMatch?.[1] || '';
+    if (!relHref) continue;
+
+    const fullUrl = `https://www.xvideos.com${relHref}`;
+    if (seenUrls.has(fullUrl)) continue;
+    seenUrls.add(fullUrl);
+
+    const thumbMatch =
+      block.match(/data-src=["'](https:\/\/[^"']+)["']/i) ||
+      block.match(/<img[^>]+src=["'](https:\/\/thumb-[^"']+)["']/i);
+    const thumbnail = thumbMatch?.[1] && !thumbMatch[1].includes('lightbox-blank') ? thumbMatch[1] : '';
+    const previewMp4 = block.match(/data-pvv=["'](https:\/\/[^"']+)["']/i)?.[1] || '';
+
+    const titleFromP =
+      block.match(/<p[^>]*class=["'][^"']*title[^"']*["'][^>]*>[\s\S]*?<a[^>]*title=["']([^"']+)["']/i)?.[1] ||
+      block.match(/<p[^>]*class=["'][^"']*title[^"']*["'][^>]*>[\s\S]*?<a[^>]*>([^<]+)<\/a>/i)?.[1] ||
+      block.match(/title=["']([^"']{3,})["']/i)?.[1] ||
+      '';
+    const rawSlugTitle = (relHref.split('/').pop() || '')
+      .replace(/[_-]+/g, ' ')
+      .replace(/\b\w/g, (c) => c.toUpperCase());
+    const cleanTitle = decodeHtmlEntities(titleFromP || rawSlugTitle || 'Vidéo AdultZone')
+      .replace(/\s+/g, ' ')
+      .trim();
+
+    if (!cleanTitle || !isSafeAdultText(`${cleanTitle} ${relHref}`)) {
+      continue;
+    }
+
+    const duration =
+      decodeHtmlEntities(block.match(/<span[^>]*class=["'][^"']*duration[^"']*["'][^>]*>([^<]+)<\/span>/i)?.[1] || '').trim() ||
+      '10 min';
+    const qualityRaw =
+      decodeHtmlEntities(block.match(/<span[^>]*class=["'][^"']*video-hd-mark[^"']*["'][^>]*>([^<]+)<\/span>/i)?.[1] || '').trim() ||
+      'HD';
+
+    const uid = eidAttr || idAttr || crypto.createHash('md5').update(relHref).digest('hex').slice(0, 10);
+
+    results.push({
+      id: `xv-${uid}`,
+      sourceId: idAttr || undefined,
+      eid: eidAttr || undefined,
+      title: cleanTitle,
+      thumbnail,
+      previewMp4: previewMp4 || undefined,
+      duration,
+      quality: qualityRaw.toUpperCase(),
+      categorySlug: categorySlug || 'amateur',
+      categoryLabel: categoryLabel || 'Amateur',
+      categories: [categorySlug || 'amateur'],
+      sourceUrl: fullUrl,
+      embedUrl: fullUrl,
+      source: 'xvideos',
+      addedAt: nowIso,
+      isPublished: true,
+    });
+  }
+
+  return results;
+}
+
+const xvideosStreamCache = new Map<
+  string,
+  {
+    streamUrl: string;
+    mp4Url?: string;
+    type: 'hls' | 'mp4';
+    headers: Record<string, string>;
+    proxyUrl: string;
+    title?: string;
+    thumbnail?: string;
+    expiresAt: number;
+  }
+>();
+
+async function extractXvideosDirectStream(videoUrl: string) {
+  const cleanUrl = String(videoUrl || '').trim();
+  const cached = xvideosStreamCache.get(cleanUrl);
+  if (cached && cached.expiresAt > Date.now()) {
+    return cached;
+  }
+
+  const resp = await fetch(cleanUrl, {
+    headers: {
+      'User-Agent': XV_UA,
+      Referer: 'https://www.xvideos.com/',
+      'Accept-Language': 'fr-FR,fr;q=0.9,en;q=0.8',
+    },
+    signal: AbortSignal.timeout(14000),
+  });
+  if (!resp.ok) {
+    throw new Error(`XVideos HTTP ${resp.status}`);
+  }
+  const html = await resp.text();
+  const hlsUrl = html.match(/html5player\.setVideoHLS\(['"](https?:\/\/[^'"]+)['"]\)/i)?.[1] || '';
+  const mp4High = html.match(/html5player\.setVideoUrlHigh\(['"](https?:\/\/[^'"]+)['"]\)/i)?.[1] || '';
+  const mp4Low = html.match(/html5player\.setVideoUrlLow\(['"](https?:\/\/[^'"]+)['"]\)/i)?.[1] || '';
+  const thumb169 = html.match(/html5player\.setThumbUrl169\(['"](https?:\/\/[^'"]+)['"]\)/i)?.[1] || '';
+  const rawTitle = html.match(/html5player\.setVideoTitle\(['"]([^'"]+)['"]\)/i)?.[1] || '';
+
+  const streamUrl = hlsUrl || mp4High || mp4Low;
+  if (!streamUrl) {
+    throw new Error('Flux vidéo introuvable sur cette page XVideos');
+  }
+  const streamType: 'hls' | 'mp4' = hlsUrl && streamUrl === hlsUrl ? 'hls' : 'mp4';
+  const result = {
+    streamUrl,
+    mp4Url: mp4High || mp4Low || undefined,
+    type: streamType,
+    headers: {
+      Referer: 'https://www.xvideos.com/',
+      'User-Agent': XV_UA,
+    },
+    proxyUrl: `/api/proxy-stream?url=${encodeURIComponent(streamUrl)}`,
+    title: rawTitle ? decodeHtmlEntities(rawTitle) : undefined,
+    thumbnail: thumb169 || undefined,
+    expiresAt: Date.now() + 30 * 60 * 1000,
+  };
+  xvideosStreamCache.set(cleanUrl, result);
+  return result;
+}
+
+// --- AdultZone Mobile PIN Endpoints ---
+app.get('/api/adult/pin/status', (req, res) => {
+  const key = String(req.query.key || 'default').trim();
+  const pins = readJsonFileSafe<Record<string, { hash: string; updatedAt: string }>>(ADULT_PINS_PATH, {});
+  const cfg = readAdultConfig();
+  res.json({
+    success: true,
+    hasPin: Boolean(pins[key]?.hash),
+    adultZoneEnabled: cfg.enabled,
+  });
+});
+
+app.post('/api/adult/pin/create', (req, res) => {
+  const key = String(req.body?.key || 'default').trim();
+  const pin = String(req.body?.pin || '').trim();
+  if (!/^\d{4,12}$/.test(pin)) {
+    return res.status(400).json({ success: false, error: 'Le code PIN doit contenir au moins 4 chiffres.' });
+  }
+  const pins = readJsonFileSafe<Record<string, { hash: string; createdAt?: string; updatedAt: string }>>(ADULT_PINS_PATH, {});
+  pins[key] = {
+    hash: hashAdultPin(key, pin),
+    createdAt: pins[key]?.createdAt || new Date().toISOString(),
+    updatedAt: new Date().toISOString(),
+  };
+  writeJsonFileSafe(ADULT_PINS_PATH, pins);
+  res.json({ success: true, hasPin: true });
+});
+
+app.post('/api/adult/pin/verify', (req, res) => {
+  const key = String(req.body?.key || 'default').trim();
+  const pin = String(req.body?.pin || '').trim();
+  const pins = readJsonFileSafe<Record<string, { hash: string }>>(ADULT_PINS_PATH, {});
+  const entry = pins[key];
+  if (!entry?.hash) {
+    return res.status(404).json({ success: false, valid: false, hasPin: false, error: 'Aucun PIN configuré' });
+  }
+  const valid = entry.hash === hashAdultPin(key, pin);
+  return res.json({ success: true, valid, hasPin: true });
+});
+
+app.post('/api/adult/pin/change', (req, res) => {
+  const key = String(req.body?.key || 'default').trim();
+  const oldPin = String(req.body?.oldPin || '').trim();
+  const newPin = String(req.body?.newPin || '').trim();
+  if (!/^\d{4,12}$/.test(newPin)) {
+    return res.status(400).json({ success: false, error: 'Le nouveau code PIN doit contenir au moins 4 chiffres.' });
+  }
+  const pins = readJsonFileSafe<Record<string, { hash: string; createdAt?: string; updatedAt: string }>>(ADULT_PINS_PATH, {});
+  const entry = pins[key];
+  if (entry?.hash && entry.hash !== hashAdultPin(key, oldPin)) {
+    return res.status(401).json({ success: false, error: 'Ancien code PIN incorrect.' });
+  }
+  pins[key] = {
+    hash: hashAdultPin(key, newPin),
+    createdAt: entry?.createdAt || new Date().toISOString(),
+    updatedAt: new Date().toISOString(),
+  };
+  writeJsonFileSafe(ADULT_PINS_PATH, pins);
+  return res.json({ success: true, hasPin: true });
+});
+
+// --- AdultZone Mobile Read & Stream Endpoints ---
+app.get('/api/adult/categories', (_req, res) => {
+  const cfg = readAdultConfig();
+  if (!cfg.enabled) {
+    return res.json({ success: true, enabled: false, categories: [] });
+  }
+  const categories = computeAdultCategoriesWithStats();
+  res.json({ success: true, enabled: true, categories });
+});
+
+app.get('/api/adult/videos', (req, res) => {
+  const cfg = readAdultConfig();
+  if (!cfg.enabled) {
+    return res.json({ success: true, enabled: false, videos: [], total: 0, page: 1, totalPages: 1, hasNextPage: false });
+  }
+  const category = String(req.query.category || '').trim().toLowerCase();
+  const q = String(req.query.q || '').trim().toLowerCase();
+  const page = Math.max(1, Number(req.query.page) || 1);
+  const limit = Math.min(60, Math.max(6, Number(req.query.limit) || 30));
+
+  let list = readAdultCatalog().filter((v) => v.isPublished !== false);
+  if (category && category !== 'all') {
+    list = list.filter(
+      (v) =>
+        v.categorySlug?.toLowerCase() === category ||
+        (Array.isArray(v.categories) && v.categories.some((c) => c.toLowerCase() === category))
+    );
+  }
+  if (q) {
+    list = list.filter(
+      (v) =>
+        v.title.toLowerCase().includes(q) ||
+        v.categoryLabel.toLowerCase().includes(q)
+    );
+  }
+
+  const total = list.length;
+  const totalPages = Math.max(1, Math.ceil(total / limit));
+  const safePage = Math.min(page, totalPages);
+  const start = (safePage - 1) * limit;
+  const videos = list.slice(start, start + limit);
+
+  res.json({
+    success: true,
+    enabled: true,
+    videos,
+    total,
+    page: safePage,
+    totalPages,
+    hasNextPage: safePage < totalPages,
+  });
+});
+
+app.get('/api/adult/stream-url', async (req, res) => {
+  const targetUrl = String(req.query.url || '').trim();
+  if (!targetUrl || !/xvideos\.com\/video/i.test(targetUrl)) {
+    return res.status(400).json({ success: false, error: 'URL vidéo XVideos invalide' });
+  }
+  try {
+    const info = await extractXvideosDirectStream(targetUrl);
+    return res.json({
+      success: true,
+      streamUrl: info.streamUrl,
+      mp4Url: info.mp4Url,
+      type: info.type,
+      host: 'xvideos',
+      headers: info.headers,
+      proxyUrl: info.proxyUrl,
+    });
+  } catch (err: any) {
+    return res.status(502).json({ success: false, error: err?.message || 'Extraction échouée' });
+  }
+});
+
+// --- AdultZone Admin Back-Office Endpoints ---
+app.get('/api/adult/admin/overview', (_req, res) => {
+  const config = readAdultConfig();
+  const categories = computeAdultCategoriesWithStats();
+  const videos = readAdultCatalog();
+  res.json({
+    success: true,
+    config,
+    categories,
+    videos,
+    stats: {
+      totalVideos: videos.length,
+      totalCategories: categories.length,
+      populatedCategories: categories.filter((c) => (c.videoCount || 0) > 0).length,
+    },
+  });
+});
+
+app.post('/api/adult/admin/config', (req, res) => {
+  const enabled = Boolean(req.body?.enabled);
+  const next = { enabled, updatedAt: new Date().toISOString() };
+  writeJsonFileSafe(ADULT_CONFIG_PATH, next);
+  res.json({ success: true, config: next });
+});
+
+app.post('/api/adult/admin/scrape-categories', async (_req, res) => {
+  try {
+    const resp = await fetch('https://www.xvideos.com/c/Amateur-65', {
+      headers: { 'User-Agent': XV_UA, 'Accept-Language': 'fr-FR,fr;q=0.9,en;q=0.8' },
+      signal: AbortSignal.timeout(15000),
+    });
+    if (!resp.ok) {
+      throw new Error(`HTTP ${resp.status}`);
+    }
+    const html = await resp.text();
+    const existing = readAdultCategories();
+    const bySlug = new Map<string, AdultCategoryRecord>(existing.map((c) => [c.slug.toLowerCase(), c]));
+
+    const catMatches = [...html.matchAll(/href="(\/c\/[^"/?#]+)"[^>]*>([^<]{2,40})</gi)];
+    for (const m of catMatches) {
+      const catPath = m[1];
+      const label = decodeHtmlEntities(m[2]).trim();
+      if (!catPath || !label || catPath.includes('/s:')) continue;
+      const slug = slugifyAdultCategory(catPath);
+      if (!slug || !isSafeAdultText(`${slug} ${label} ${catPath}`)) continue;
+      const prev = bySlug.get(slug);
+      bySlug.set(slug, {
+        slug,
+        label,
+        path: catPath,
+        thumbnail: prev?.thumbnail || '',
+      });
+    }
+
+    const merged = Array.from(bySlug.values()).sort((a, b) => a.label.localeCompare(b.label, 'fr'));
+    writeJsonFileSafe(ADULT_CATEGORIES_PATH, merged);
+    res.json({ success: true, categories: computeAdultCategoriesWithStats(), count: merged.length });
+  } catch (err: any) {
+    res.status(502).json({ success: false, error: err?.message || 'Impossible de charger les catégories XVideos' });
+  }
+});
+
+app.post('/api/adult/admin/scrape-videos', async (req, res) => {
+  try {
+    const {
+      categoryPath = '/c/Amateur-65',
+      categorySlug = 'amateur',
+      categoryLabel = 'Amateur',
+      query = '',
+      page = 0,
+    } = req.body || {};
+
+    const cleanQuery = String(query || '').trim();
+    const pageNum = Math.max(0, Number(page) || 0);
+    if (cleanQuery && !isSafeAdultText(cleanQuery)) {
+      return res.status(400).json({ success: false, error: 'Terme de recherche non autorisé.' });
+    }
+    if (!isSafeAdultText(`${categorySlug} ${categoryLabel} ${categoryPath}`)) {
+      return res.status(400).json({ success: false, error: 'Catégorie non autorisée.' });
+    }
+
+    const urlsToTry: string[] = [];
+    if (cleanQuery) {
+      urlsToTry.push(`https://www.xvideos.com/?k=${encodeURIComponent(cleanQuery)}&p=${pageNum}`);
+    } else {
+      const cleanPath = String(categoryPath || '/c/Amateur-65').replace(/\/+$/, '');
+      if (pageNum === 0) {
+        urlsToTry.push(`https://www.xvideos.com${cleanPath}`);
+      } else {
+        urlsToTry.push(`https://www.xvideos.com${cleanPath}/${pageNum}`);
+        urlsToTry.push(`https://www.xvideos.com/c/s:views${cleanPath.replace(/^\/c/, '')}/${pageNum}`);
+        urlsToTry.push(`https://www.xvideos.com/?k=${encodeURIComponent(categorySlug)}&p=${pageNum}`);
+      }
+    }
+
+    let parsed: AdultVideoRecord[] = [];
+    for (const target of urlsToTry) {
+      try {
+        const r = await fetch(target, {
+          headers: { 'User-Agent': XV_UA, 'Accept-Language': 'fr-FR,fr;q=0.9,en;q=0.8' },
+          signal: AbortSignal.timeout(15000),
+        });
+        if (!r.ok) continue;
+        const html = await r.text();
+        const cards = parseXvideosCardsFromHtml(html, categorySlug, categoryLabel);
+        if (cards.length > 0) {
+          parsed = cards;
+          break;
+        }
+      } catch {}
+    }
+
+    const existingCatalog = readAdultCatalog();
+    const existingSet = new Set(existingCatalog.map((v) => v.sourceUrl));
+    const results = parsed.map((v) => ({
+      ...v,
+      alreadyImported: existingSet.has(v.sourceUrl),
+    }));
+
+    // Auto-fill category cover thumbnail if missing
+    if (results.length > 0 && !cleanQuery) {
+      const firstThumb = results.find((r) => r.thumbnail)?.thumbnail;
+      if (firstThumb) {
+        const cats = readAdultCategories();
+        const idx = cats.findIndex((c) => c.slug.toLowerCase() === String(categorySlug).toLowerCase());
+        if (idx >= 0 && !cats[idx].thumbnail) {
+          cats[idx].thumbnail = firstThumb;
+          writeJsonFileSafe(ADULT_CATEGORIES_PATH, cats);
+        }
+      }
+    }
+
+    res.json({
+      success: true,
+      page: pageNum,
+      hasNextPage: results.length >= 15,
+      count: results.length,
+      results,
+    });
+  } catch (err: any) {
+    res.status(502).json({ success: false, error: err?.message || 'Erreur scraping XVideos' });
+  }
+});
+
+app.post('/api/adult/admin/scrape-url', async (req, res) => {
+  try {
+    const { url = '', categorySlug = 'amateur', categoryLabel = 'Amateur' } = req.body || {};
+    const targetUrl = String(url || '').trim();
+    if (!/xvideos\.com\/video/i.test(targetUrl)) {
+      return res.status(400).json({ success: false, error: 'Collez un lien vidéo XVideos valide (/video...)' });
+    }
+    const info = await extractXvideosDirectStream(targetUrl);
+    const title = info.title || decodeURIComponent(targetUrl.split('/').pop() || 'Vidéo XVideos').replace(/[_-]+/g, ' ');
+    if (!isSafeAdultText(`${title} ${targetUrl}`)) {
+      return res.status(400).json({ success: false, error: 'Contenu rejeté par le filtre de sécurité.' });
+    }
+    const eidMatch = targetUrl.match(/\/video\.([a-z0-9]+)\//i) || targetUrl.match(/\/video(\d+)\//i);
+    const uid = eidMatch?.[1] || crypto.createHash('md5').update(targetUrl).digest('hex').slice(0, 10);
+    const video: AdultVideoRecord = {
+      id: `xv-${uid}`,
+      eid: eidMatch?.[1],
+      title,
+      thumbnail: info.thumbnail || '',
+      duration: 'HD',
+      quality: 'HD',
+      categorySlug,
+      categoryLabel,
+      categories: [categorySlug],
+      sourceUrl: targetUrl,
+      embedUrl: targetUrl,
+      source: 'xvideos',
+      addedAt: new Date().toISOString(),
+      isPublished: true,
+    };
+    res.json({ success: true, video, streamInfo: { type: info.type, streamUrl: info.streamUrl } });
+  } catch (err: any) {
+    res.status(502).json({ success: false, error: err?.message || 'Impossible de scanner ce lien XVideos' });
+  }
+});
+
+app.post('/api/adult/admin/import', (req, res) => {
+  const { videos = [], categorySlug = 'amateur', categoryLabel = 'Amateur', categoryPath = '' } = req.body || {};
+  if (!Array.isArray(videos) || videos.length === 0) {
+    return res.status(400).json({ success: false, error: 'Aucune vidéo à importer.' });
+  }
+  const current = readAdultCatalog();
+  const byUrl = new Map<string, AdultVideoRecord>(current.map((v) => [v.sourceUrl, v]));
+  let importedCount = 0;
+  let firstThumb = '';
+
+  for (const raw of videos) {
+    if (!raw || !raw.sourceUrl || !isSafeAdultText(`${raw.title} ${raw.sourceUrl}`)) continue;
+    const catSlug = String(raw.categorySlug || categorySlug || 'amateur').toLowerCase();
+    const catLabel = String(raw.categoryLabel || categoryLabel || 'Amateur');
+    const prev = byUrl.get(raw.sourceUrl);
+    if (!firstThumb && raw.thumbnail) firstThumb = raw.thumbnail;
+
+    if (prev) {
+      const mergedCats = Array.from(new Set([...(prev.categories || [prev.categorySlug]), catSlug]));
+      byUrl.set(raw.sourceUrl, {
+        ...prev,
+        thumbnail: raw.thumbnail || prev.thumbnail,
+        duration: raw.duration || prev.duration,
+        quality: raw.quality || prev.quality,
+        categories: mergedCats,
+      });
+    } else {
+      importedCount += 1;
+      byUrl.set(raw.sourceUrl, {
+        id: String(raw.id || `xv-${crypto.createHash('md5').update(raw.sourceUrl).digest('hex').slice(0, 10)}`),
+        sourceId: raw.sourceId,
+        eid: raw.eid,
+        title: String(raw.title || 'Vidéo XVideos').trim(),
+        thumbnail: String(raw.thumbnail || ''),
+        previewMp4: raw.previewMp4,
+        duration: String(raw.duration || '10 min'),
+        quality: String(raw.quality || 'HD'),
+        categorySlug: catSlug,
+        categoryLabel: catLabel,
+        categories: [catSlug],
+        sourceUrl: String(raw.sourceUrl),
+        embedUrl: String(raw.embedUrl || raw.sourceUrl),
+        source: 'xvideos',
+        addedAt: new Date().toISOString(),
+        isPublished: true,
+      });
+    }
+  }
+
+  const nextCatalog = Array.from(byUrl.values()).sort(
+    (a, b) => new Date(b.addedAt || 0).getTime() - new Date(a.addedAt || 0).getTime()
+  );
+  writeJsonFileSafe(ADULT_CATALOG_PATH, nextCatalog);
+
+  const cats = readAdultCategories();
+  const existingIdx = cats.findIndex((c) => c.slug.toLowerCase() === String(categorySlug).toLowerCase());
+  if (existingIdx >= 0) {
+    if (!cats[existingIdx].thumbnail && firstThumb) {
+      cats[existingIdx].thumbnail = firstThumb;
+      writeJsonFileSafe(ADULT_CATEGORIES_PATH, cats);
+    }
+  } else if (categorySlug && categoryPath && isSafeAdultText(`${categorySlug} ${categoryLabel}`)) {
+    cats.push({
+      slug: String(categorySlug).toLowerCase(),
+      label: String(categoryLabel),
+      path: String(categoryPath),
+      thumbnail: firstThumb,
+    });
+    writeJsonFileSafe(ADULT_CATEGORIES_PATH, cats);
+  }
+
+  res.json({
+    success: true,
+    importedCount,
+    totalAdultVideos: nextCatalog.length,
+    categories: computeAdultCategoriesWithStats(),
+  });
+});
+
+app.delete('/api/adult/admin/videos/:id', (req, res) => {
+  const targetId = String(req.params.id || '');
+  const current = readAdultCatalog();
+  const next = current.filter((v) => v.id !== targetId);
+  writeJsonFileSafe(ADULT_CATALOG_PATH, next);
+  res.json({ success: true, totalAdultVideos: next.length, categories: computeAdultCategoriesWithStats() });
+});
+
+app.post('/api/adult/admin/videos/bulk-delete', (req, res) => {
+  const ids: string[] = Array.isArray(req.body?.ids) ? req.body.ids.map(String) : [];
+  const delSet = new Set(ids);
+  const current = readAdultCatalog();
+  const next = current.filter((v) => !delSet.has(v.id));
+  writeJsonFileSafe(ADULT_CATALOG_PATH, next);
+  res.json({ success: true, deletedCount: current.length - next.length, totalAdultVideos: next.length, categories: computeAdultCategoriesWithStats() });
 });
 
 async function startServer() {

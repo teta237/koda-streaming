@@ -52,6 +52,7 @@ import { PushAndInAppStudio } from './PushAndInAppStudio';
 import { UsersAndModerationStudio } from './UsersAndModerationStudio';
 import { MobilePlayerIntegrationStudio } from './MobilePlayerIntegrationStudio';
 import { DramasShortsStudio } from './DramasShortsStudio';
+import { AdultZoneStudio } from './AdultZoneStudio';
 
 interface BackOfficeProps {
   catalog: MediaItem[];
@@ -68,8 +69,8 @@ export const BackOffice: React.FC<BackOfficeProps> = ({
   onTestPlayer,
   showToast,
 }) => {
-  // 5 Core Main Hubs: 'overview' | 'catalog' | 'importer' | 'mobile-hub' | 'dramas-shorts'
-  const [activeTab, setActiveTab] = useState<'overview' | 'catalog' | 'importer' | 'mobile-hub' | 'dramas-shorts'>('overview');
+  // 6 Core Main Hubs: 'overview' | 'catalog' | 'importer' | 'mobile-hub' | 'dramas-shorts' | 'adult-zone'
+  const [activeTab, setActiveTab] = useState<'overview' | 'catalog' | 'importer' | 'mobile-hub' | 'dramas-shorts' | 'adult-zone'>('overview');
 
   // Sub-tabs for Importer Hub: 'french-manga' | 'french-stream' | 'export'
   const [importerSubTab, setImporterSubTab] = useState<'french-manga' | 'french-stream' | 'export'>('french-manga');
@@ -552,6 +553,24 @@ export const BackOffice: React.FC<BackOfficeProps> = ({
                   9:16 SHORTS
                 </span>
               </button>
+
+              {/* HUB 6: ADULT ZONE (18+ XVIDEOS) */}
+              <button
+                onClick={() => setActiveTab('adult-zone')}
+                className={`w-full flex items-center justify-between px-3.5 py-3 rounded-2xl text-xs font-bold transition-all cursor-pointer ${
+                  activeTab === 'adult-zone'
+                    ? 'bg-gradient-to-r from-rose-700 via-red-700 to-zinc-800 text-white shadow-lg shadow-rose-900/30'
+                    : 'text-zinc-300 hover:bg-zinc-900 hover:text-white'
+                }`}
+              >
+                <div className="flex items-center gap-2.5">
+                  <ShieldCheck className="w-4 h-4 text-rose-400" />
+                  <span>6. Adult Zone</span>
+                </div>
+                <span className="px-2 py-0.5 rounded text-[9px] font-black bg-rose-600/25 text-rose-300 border border-rose-500/30">
+                  18+
+                </span>
+              </button>
             </nav>
           </div>
 
@@ -640,7 +659,7 @@ export const BackOffice: React.FC<BackOfficeProps> = ({
                     {animesCount}
                   </div>
                   <p className="text-[10px] text-zinc-500 mt-0.5">
-                    Source French-Manga (w16)
+                    Source Anime-Sama (anime-sama.tv)
                   </p>
                   <div className="absolute top-3 right-3 p-2 rounded-xl bg-orange-500/10 text-orange-400">
                     <Flame className="w-4 h-4 fill-orange-400" />
@@ -1108,7 +1127,7 @@ export const BackOffice: React.FC<BackOfficeProps> = ({
                     <Flame className="w-5 h-5 text-orange-400 fill-orange-400 shrink-0" />
                     <div>
                       <div className="font-black text-sm">⛩️ Animés & Mangas</div>
-                      <div className="text-[10px] text-zinc-400">Source French-Manga (w16)</div>
+                      <div className="text-[10px] text-zinc-400">Source Anime-Sama (anime-sama.tv)</div>
                     </div>
                   </div>
                   <span className="px-1.5 py-0.5 rounded text-[9px] font-black bg-black/40">
@@ -1386,6 +1405,11 @@ export const BackOffice: React.FC<BackOfficeProps> = ({
               showToast={showToast}
               onTestPlayer={onTestPlayer}
             />
+          )}
+
+          {/* HUB 6: ADULT ZONE (18+ ISOLÉ) */}
+          {activeTab === 'adult-zone' && (
+            <AdultZoneStudio showToast={showToast} />
           )}
         </main>
       </div>
