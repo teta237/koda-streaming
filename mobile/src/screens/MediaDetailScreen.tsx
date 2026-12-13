@@ -355,6 +355,13 @@ export const MediaDetailScreen: React.FC<MediaDetailScreenProps> = ({
     setTimeout(() => setToastMessage(null), 3000);
   };
 
+  useEffect(() => {
+    if (!adConfig?.enabled) {
+      setIsAdActive(false);
+      setShowPauseBanner(false);
+    }
+  }, [adConfig?.enabled]);
+
   // Timer automatique pour les publicités Pré-Roll et Mid-Roll (décompte actif)
   useEffect(() => {
     if (!isAdActive) return;
@@ -1295,7 +1302,7 @@ export const MediaDetailScreen: React.FC<MediaDetailScreenProps> = ({
         </div>
 
         {/* MINIMAL AD COUNTDOWN (BACK-OFFICE PRE-ROLL CONFIG) */}
-        {isAdActive && !isVip && (
+        {isAdActive && !isVip && adConfig?.enabled && (
           <div className="absolute inset-0 z-45 bg-black/95 flex flex-col items-center justify-center p-4 text-center">
             {adConfig?.preRoll?.poster && (
               <img
@@ -1337,7 +1344,7 @@ export const MediaDetailScreen: React.FC<MediaDetailScreenProps> = ({
         )}
 
         {/* BANNIÈRE PAUSE CONFIGURÉE DANS LE BACK-OFFICE */}
-        {showPauseBanner && !isVip && (
+        {showPauseBanner && !isVip && adConfig?.enabled && adConfig?.pauseBanner?.enabled && (
           <div className="absolute inset-0 z-35 bg-black/80 backdrop-blur-xs flex items-center justify-center p-3">
             <div className="relative w-full max-w-[300px] p-3 rounded-2xl bg-[#121824] border border-amber-400/35 text-center space-y-2 shadow-2xl">
               <button

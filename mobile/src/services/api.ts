@@ -189,6 +189,8 @@ export function normalizeRawItem(raw: any, index: number = 0): MediaItem {
     type: isDramaCategory ? 'series' : detectedType,
     category: raw.category || (isDramaCategory ? 'drama-short' : undefined),
     isShortDrama: isDramaCategory ? true : Boolean(raw.isShortDrama),
+    platform: raw.platform || undefined,
+    platforms: Array.isArray(raw.platforms) ? raw.platforms : undefined,
     episodesCount: raw.episodesCount,
     dramaId: raw.dramaId,
     sourcePlatform: raw.sourcePlatform,
@@ -647,13 +649,29 @@ export async function pingBackOffice(): Promise<{ ok: boolean; message: string; 
   return { ok: false, message: 'Synchronisation Cloud Active', latencyMs: 0 };
 }
 
+const AD_CONFIG_CACHE_KEY = 'koda_ad_config_cache_v1';
+
+export function getCachedAdConfig(): AdConfig | null {
+  try {
+    const raw = localStorage.getItem(AD_CONFIG_CACHE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (parsed && typeof parsed === 'object') return parsed as AdConfig;
+    }
+  } catch {}
+  return null;
+}
+
 export async function fetchLiveAdConfig(): Promise<AdConfig | null> {
   try {
     const base = getBaseApiUrl();
-    const res = await fetch(`${base}/api/ad-config`);
+    const res = await fetch(`${base}/api/ad-config?t=${Date.now()}`, { cache: 'no-store' });
     if (res.ok) {
       const data = await res.json();
       if (data.config) {
+        try {
+          localStorage.setItem(AD_CONFIG_CACHE_KEY, JSON.stringify(data.config));
+        } catch {}
         return data.config as AdConfig;
       }
     }
@@ -689,7 +707,8 @@ export function subscribeToLiveAnnouncements(
   onPush: (push: any) => void,
   onInApp: (announcement: any) => void,
   onApkUpdateAvailable?: () => void,
-  onOtaUpdateAvailable?: () => void
+  onOtaUpdateAvailable?: () => void,
+  onAdConfigUpdated?: (config: AdConfig) => void
 ): () => void {
   const base = getBaseApiUrl();
   const sseUrl = `${base}/api/mobile/stream`;
@@ -750,6 +769,17 @@ export function subscribeToLiveAnnouncements(
       evtSource.addEventListener('ota_update_available', () => {
         try {
           onOtaUpdateAvailable?.();
+        } catch {}
+      });
+
+      evtSource.addEventListener('ad_config_updated', (e: any) => {
+        try {
+          const payload = JSON.parse(e.data);
+          const cfg = payload?.config || payload;
+          if (cfg && typeof cfg === 'object') {
+            try { localStorage.setItem(AD_CONFIG_CACHE_KEY, JSON.stringify(cfg)); } catch {}
+            onAdConfigUpdated?.(cfg as AdConfig);
+          }
         } catch {}
       });
 

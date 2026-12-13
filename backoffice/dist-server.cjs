@@ -53567,7 +53567,7 @@ app.get("/api/admin/verify", (req, res) => {
 app.use((req, res, next) => {
   const p = req.path;
   const m = req.method.toUpperCase();
-  const isProtectedAdminWrite = m !== "GET" && m !== "OPTIONS" && (p.startsWith("/api/catalog") || p.startsWith("/api/sources") || p.startsWith("/api/announcements") || p === "/api/app-config" || p === "/api/ad-config" || p === "/api/mobile/ota/publish" || p === "/api/french-manga/grab" || p === "/api/french-manga/batch-grab");
+  const isProtectedAdminWrite = m !== "GET" && m !== "OPTIONS" && (p.startsWith("/api/catalog") || p.startsWith("/api/sources") || p.startsWith("/api/announcements") || p.startsWith("/api/animes/purge") || p === "/api/app-config" || p === "/api/ad-config" || p === "/api/mobile/ota/publish" || p === "/api/french-manga/grab" || p === "/api/french-manga/batch-grab");
   if (!isProtectedAdminWrite) return next();
   const token = extractAdminToken(req);
   if (!verifyAdminToken(token)) {
@@ -53705,6 +53705,7 @@ function deleteItemFromFirestore(id) {
   if (!id) return;
   const docId = String(id);
   const altDocId = docId.startsWith("fs-") ? docId.replace(/^fs-/, "") : `fs-${docId}`;
+  addDeletedMediaIds([docId, altDocId]);
   if (firestoreDb) {
     const collectionsToClean = ["catalog", "videos", "media", "animes", "series", "movies"];
     for (const coll of collectionsToClean) {
@@ -53788,6 +53789,42 @@ var DEAD_SHORT_IDS = /* @__PURE__ */ new Set([
   "flextv-735",
   "flextv-765"
 ]);
+var DELETED_MEDIA_IDS_PATH = import_path.default.resolve("data/deleted_media_ids.json");
+var _deletedMediaIdsCache = null;
+function readDeletedMediaIds() {
+  if (_deletedMediaIdsCache) return _deletedMediaIdsCache;
+  try {
+    if (import_fs.default.existsSync(DELETED_MEDIA_IDS_PATH)) {
+      const parsed = JSON.parse(import_fs.default.readFileSync(DELETED_MEDIA_IDS_PATH, "utf8"));
+      if (Array.isArray(parsed)) {
+        _deletedMediaIdsCache = new Set(parsed.map((x) => String(x || "").trim()).filter(Boolean));
+        return _deletedMediaIdsCache;
+      }
+    }
+  } catch {
+  }
+  _deletedMediaIdsCache = /* @__PURE__ */ new Set();
+  return _deletedMediaIdsCache;
+}
+function addDeletedMediaIds(ids) {
+  if (!Array.isArray(ids) || ids.length === 0) return;
+  const set = readDeletedMediaIds();
+  let changed = false;
+  for (const raw of ids) {
+    const id = String(raw || "").trim();
+    if (id && !set.has(id)) {
+      set.add(id);
+      changed = true;
+    }
+  }
+  if (!changed && import_fs.default.existsSync(DELETED_MEDIA_IDS_PATH)) return;
+  try {
+    import_fs.default.mkdirSync(import_path.default.dirname(DELETED_MEDIA_IDS_PATH), { recursive: true });
+    import_fs.default.writeFileSync(DELETED_MEDIA_IDS_PATH, JSON.stringify(Array.from(set), null, 2), "utf8");
+  } catch (err) {
+    console.warn("[Tombstone] Erreur \xE9criture deleted_media_ids.json:", err?.message);
+  }
+}
 var _catalogDbCache = null;
 var _adminCatalogResponseCache = null;
 var _mobileCatalogResponseCache = null;
@@ -53806,12 +53843,16 @@ function invalidateCatalogCaches() {
 }
 function readCatalogDb() {
   if (_catalogDbCache) return _catalogDbCache;
+  const deletedIds = readDeletedMediaIds();
   try {
     if (import_fs.default.existsSync(CATALOG_DB_PATH)) {
       const data = import_fs.default.readFileSync(CATALOG_DB_PATH, "utf8").replace(/^\uFEFF/, "");
       const parsed = JSON.parse(data);
       if (Array.isArray(parsed)) {
-        _catalogDbCache = parsed.filter((m) => m && !DEAD_SHORT_IDS.has(String(m.id || "")));
+        _catalogDbCache = parsed.filter((m) => {
+          const id = String(m?.id || "");
+          return m && !DEAD_SHORT_IDS.has(id) && !deletedIds.has(id);
+        });
         if (_lastBackupCatalogCount === 0) _lastBackupCatalogCount = _catalogDbCache.length;
         return _catalogDbCache;
       }
@@ -53820,7 +53861,10 @@ function readCatalogDb() {
       const backupData = import_fs.default.readFileSync(CATALOG_BACKUP_PATH, "utf8").replace(/^\uFEFF/, "");
       const backupParsed = JSON.parse(backupData);
       if (Array.isArray(backupParsed)) {
-        _catalogDbCache = backupParsed.filter((m) => m && !DEAD_SHORT_IDS.has(String(m.id || "")));
+        _catalogDbCache = backupParsed.filter((m) => {
+          const id = String(m?.id || "");
+          return m && !DEAD_SHORT_IDS.has(id) && !deletedIds.has(id);
+        });
         if (_lastBackupCatalogCount === 0) _lastBackupCatalogCount = _catalogDbCache.length;
         return _catalogDbCache;
       }
@@ -53898,7 +53942,11 @@ process.on("SIGTERM", () => {
 function writeCatalogDb(catalog, opts) {
   try {
     if (Array.isArray(catalog)) {
-      const filtered = catalog.filter((m) => m && !DEAD_SHORT_IDS.has(String(m.id || "")));
+      const deletedIds = readDeletedMediaIds();
+      const filtered = catalog.filter((m) => {
+        const id = String(m?.id || "");
+        return m && !DEAD_SHORT_IDS.has(id) && !deletedIds.has(id);
+      });
       _catalogDbCache = filtered;
       _pendingCatalogWriteData = filtered;
       if (_pendingCatalogWriteTimer) clearTimeout(_pendingCatalogWriteTimer);
@@ -54163,10 +54211,28 @@ function parseFrenchStreamPlatformCards(html) {
   }
   return out;
 }
+async function fetchPlatformHtml(url) {
+  try {
+    const res = await fetch(url, {
+      headers: {
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
+        "Referer": "https://french-stream.net/",
+        "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,image/webp,*/*;q=0.8",
+        "Accept-Language": "fr-FR,fr;q=0.9,en-US;q=0.8,en;q=0.7"
+      },
+      signal: AbortSignal.timeout(15e3)
+    });
+    if (!res.ok) return "";
+    return await res.text();
+  } catch {
+    return "";
+  }
+}
 async function syncPlatformsCatalog(pages = 4) {
   const maxPages = Math.min(6, Math.max(1, pages));
   const store = readPlatformIndex();
   const countsByPlatform = {};
+  for (const plat of STREAMING_PLATFORMS) countsByPlatform[plat.id] = 0;
   const recordHit = (platformId, newsId, baseTitle) => {
     if (newsId) {
       const arr = store.newsIdMap[newsId] || [];
@@ -54184,26 +54250,30 @@ async function syncPlatformsCatalog(pages = 4) {
       }
     }
   };
-  for (const plat of STREAMING_PLATFORMS) {
-    let crawledCount = 0;
-    for (const basePath of plat.paths) {
-      for (let p = 1; p <= maxPages; p++) {
-        const url = p === 1 ? `https://french-stream.net${basePath}` : `https://french-stream.net${basePath.replace(/\/+$/, "")}/page/${p}/`;
-        try {
-          const html = await fetchFromFS(url).catch(() => "");
+  const pathTasks = STREAMING_PLATFORMS.flatMap(
+    (plat) => plat.paths.map((basePath) => ({ platId: plat.id, basePath }))
+  );
+  let taskIdx = 0;
+  const workerCount = Math.min(5, pathTasks.length);
+  await Promise.all(
+    Array.from({ length: workerCount }, async () => {
+      while (taskIdx < pathTasks.length) {
+        const current = pathTasks[taskIdx++];
+        if (!current) break;
+        const { platId, basePath } = current;
+        for (let p = 1; p <= maxPages; p++) {
+          const url = p === 1 ? `https://french-stream.net${basePath}` : `https://french-stream.net${basePath.replace(/\/+$/, "")}/page/${p}/`;
+          const html = await fetchPlatformHtml(url);
           const cards = parseFrenchStreamPlatformCards(html);
           if (cards.length === 0) break;
           for (const c of cards) {
-            recordHit(plat.id, c.newsId, c.baseTitle);
-            crawledCount++;
+            recordHit(platId, c.newsId, c.baseTitle);
+            countsByPlatform[platId] = (countsByPlatform[platId] || 0) + 1;
           }
-        } catch {
-          break;
         }
       }
-    }
-    countsByPlatform[plat.id] = crawledCount;
-  }
+    })
+  );
   store.updatedAt = (/* @__PURE__ */ new Date()).toISOString();
   writePlatformIndex(store);
   const catalog = readCatalogDb();
@@ -62196,19 +62266,44 @@ function writeAdConfig(config) {
   }
 }
 app.get("/api/ad-config", (req, res) => {
+  res.set("Cache-Control", "no-store, no-cache, must-revalidate, proxy-revalidate");
+  res.set("Pragma", "no-cache");
+  res.set("Expires", "0");
   const config = readAdConfig();
   res.json({ success: true, config });
 });
 app.post("/api/ad-config", (req, res) => {
   try {
-    const { config } = req.body;
-    if (!config) {
+    const rawPayload = req.body?.config && typeof req.body.config === "object" ? req.body.config : req.body && typeof req.body === "object" && ("enabled" in req.body || "preRoll" in req.body || "pauseBanner" in req.body || "shortsAds" in req.body || "midRoll" in req.body || "bottomOverlay" in req.body || "popUnder" in req.body || "adBlockWall" in req.body || "campaigns" in req.body) ? req.body : null;
+    if (!rawPayload) {
       return res.status(400).json({ success: false, error: "Configuration manquante" });
     }
     const current = readAdConfig();
-    const updated = { ...current, ...config };
-    writeAdConfig(updated);
+    const updated = {
+      ...current,
+      ...rawPayload,
+      enabled: Boolean(rawPayload.enabled !== void 0 ? rawPayload.enabled : current.enabled)
+    };
+    for (const key of ["preRoll", "midRoll", "pauseBanner", "bottomOverlay", "shortsAds", "popUnder", "adBlockWall"]) {
+      if (current[key] || rawPayload[key]) {
+        updated[key] = {
+          ...current[key] || {},
+          ...rawPayload[key] && typeof rawPayload[key] === "object" ? rawPayload[key] : {}
+        };
+      }
+    }
+    if (updated.shortsAds && (current.shortsAds?.bannerAd || rawPayload.shortsAds?.bannerAd)) {
+      updated.shortsAds.bannerAd = {
+        ...current.shortsAds?.bannerAd || {},
+        ...rawPayload.shortsAds?.bannerAd || {}
+      };
+    }
+    const ok = writeAdConfig(updated);
+    if (!ok) {
+      return res.status(500).json({ success: false, error: "Impossible d'\xE9crire ad_config.json" });
+    }
     safeFirestoreSet("config", "ads", updated);
+    broadcastMobileSync("ad_config_updated", { config: updated, updatedAt: (/* @__PURE__ */ new Date()).toISOString() });
     res.json({ success: true, config: updated });
   } catch (err) {
     res.status(500).json({ success: false, error: err.message });
@@ -62274,30 +62369,36 @@ function generateVastXml(req) {
 }
 app.get(["/api/ads/vast.xml", "/api/ads/vast", "/ads/vast.xml", "/ads/vast"], (req, res) => {
   res.set("Content-Type", "application/xml; charset=utf-8");
-  res.set("Cache-Control", "no-store, no-cache, must-revalidate");
+  res.set("Cache-Control", "no-store, no-cache, must-revalidate, proxy-revalidate");
+  res.set("Pragma", "no-cache");
+  res.set("Expires", "0");
   res.set("Access-Control-Allow-Origin", "*");
   const xml = generateVastXml(req);
   res.send(xml);
 });
-app.get(["/api/ads/exoplayer", "/api/exoplayer/ads"], (req, res) => {
-  res.set("Cache-Control", "no-store, no-cache, must-revalidate");
+app.get(["/api/ads/exoplayer", "/api/exoplayer/ads", "/api/ads/exoplayer-config"], (req, res) => {
+  res.set("Cache-Control", "no-store, no-cache, must-revalidate, proxy-revalidate");
+  res.set("Pragma", "no-cache");
+  res.set("Expires", "0");
   const adConfig = readAdConfig();
   const hostUrl = `${req.protocol}://${req.get("host")}`;
   const preRoll = adConfig.preRoll || {};
+  const master = Boolean(adConfig.enabled);
   res.json({
     success: true,
-    adsEnabled: Boolean(adConfig.enabled && preRoll.enabled),
+    adsEnabled: Boolean(master && preRoll.enabled),
     vastTagUrl: `${hostUrl}/api/ads/vast.xml`,
     preRoll: {
-      enabled: Boolean(adConfig.enabled && preRoll.enabled),
+      enabled: Boolean(master && preRoll.enabled),
       videoUrl: preRoll.videoUrl || "https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ForBiggerBlazes.mp4",
       title: preRoll.title || "Partenaire Officiel Cin\xE9Stream",
       targetUrl: preRoll.targetUrl || "https://google.com",
       skipDelaySeconds: preRoll.skipDelaySeconds || 5,
       durationSeconds: preRoll.durationSeconds || 15
     },
-    pauseBanner: adConfig.pauseBanner || null,
-    bottomOverlay: adConfig.bottomOverlay || null,
+    pauseBanner: adConfig.pauseBanner ? { ...adConfig.pauseBanner, enabled: Boolean(master && adConfig.pauseBanner.enabled) } : null,
+    bottomOverlay: adConfig.bottomOverlay ? { ...adConfig.bottomOverlay, enabled: Boolean(master && adConfig.bottomOverlay.enabled) } : null,
+    shortsAds: adConfig.shortsAds ? { ...adConfig.shortsAds, enabled: Boolean(master && adConfig.shortsAds.enabled) } : null,
     integrationModes: {
       imaAdsLoader: {
         description: "Utiliser avec MediaItem.AdsConfiguration et ImaAdsLoader dans ExoPlayer",
@@ -62386,6 +62487,9 @@ function writeAppConfig(config) {
   }
 }
 app.get("/api/app-config", (req, res) => {
+  res.set("Cache-Control", "no-store, no-cache, must-revalidate, proxy-revalidate");
+  res.set("Pragma", "no-cache");
+  res.set("Expires", "0");
   const config = readAppConfig();
   res.json({ success: true, config });
 });
@@ -66268,6 +66372,56 @@ app.get("/api/animes/migration-status", (_req, res) => {
     return res.status(500).json({ success: false, error: err.message });
   }
 });
+app.post("/api/animes/purge-unmigrated", (_req, res) => {
+  try {
+    const catalog = readCatalogDb();
+    const isFrenchMangaSource = (m) => {
+      if (!m || m.category === "drama-short" || m.isShortDrama) return false;
+      const id = String(m.id || "").toLowerCase();
+      const src = String(m.sourceSite || "").toLowerCase();
+      const url = String(m.sourceUrl || m.url || "").toLowerCase();
+      return id.startsWith("fm-") || src.includes("french-manga") || url.includes("french-manga");
+    };
+    const removedIds = [];
+    const removedTitles = [];
+    const filtered = [];
+    for (const item of catalog) {
+      if (isFrenchMangaSource(item) && !isAnimeMigratedToAnimeSama(item)) {
+        if (item?.id) removedIds.push(String(item.id));
+        if (item?.title) removedTitles.push(String(item.title));
+      } else {
+        filtered.push(item);
+      }
+    }
+    if (removedIds.length > 0) {
+      addDeletedMediaIds(removedIds);
+      writeCatalogDb(filtered, { debounceMs: 500 });
+      flushCatalogWriteSync();
+      invalidateCatalogCaches();
+      broadcastMobileSync("catalog_updated", {
+        count: filtered.length,
+        deletedIds: removedIds,
+        lastUpdated: (/* @__PURE__ */ new Date()).toISOString()
+      });
+    }
+    const remainingAnimesList = filtered.filter(isAnimeCatalogEntry);
+    const migratedCount = remainingAnimesList.filter(isAnimeMigratedToAnimeSama).length;
+    const remainingFmPending = remainingAnimesList.filter(
+      (m) => isFrenchMangaSource(m) && !isAnimeMigratedToAnimeSama(m)
+    ).length;
+    return res.json({
+      success: true,
+      deletedCount: removedIds.length,
+      remainingCatalogTotal: filtered.length,
+      remainingAnimes: remainingAnimesList.length,
+      migratedAnimes: migratedCount,
+      remainingFmPending,
+      deletedSample: removedTitles.slice(0, 20)
+    });
+  } catch (err) {
+    return res.status(500).json({ success: false, error: err?.message || "Erreur purge anim\xE9s" });
+  }
+});
 function isAnimeCatalogEntry(m) {
   if (!m) return false;
   if (m.category === "drama-short" || m.isShortDrama) return false;
@@ -67335,6 +67489,7 @@ async function restoreStateFromFirestore() {
   try {
     console.log("[Firestore Restore] V\xE9rification des donn\xE9es cloud au d\xE9marrage...");
     const localCatalog = readCatalogDb();
+    const deletedIds = readDeletedMediaIds();
     const snap = await getDocs(collection(firestoreDb, "catalog"));
     if (!snap.empty) {
       const localMap = /* @__PURE__ */ new Map();
@@ -67345,7 +67500,7 @@ async function restoreStateFromFirestore() {
       snap.forEach((d) => {
         const cloudItem = d.data();
         const id = String(cloudItem?.id || d.id);
-        if (cloudItem && !DEAD_SHORT_IDS.has(id) && !localMap.has(id)) {
+        if (cloudItem && !DEAD_SHORT_IDS.has(id) && !deletedIds.has(id) && !localMap.has(id)) {
           localMap.set(id, { ...cloudItem, id });
           addedFromCloud++;
         }

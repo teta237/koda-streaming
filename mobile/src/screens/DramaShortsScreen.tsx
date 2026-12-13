@@ -186,9 +186,16 @@ export const DramaShortsScreen: React.FC<DramaShortsScreenProps> = ({
   // ─── 100% BACKOFFICE CONTROLLED SHORTS ADS SYSTEM ───
   const shortsAds = adConfig?.shortsAds;
   const maxShortAds = shortsAds?.maxAdsPerVideo ?? -1;
-  // If user is VIP or maxAdsPerVideo === 0, areAdsActive is strictly FALSE (100% Zero Ads)
-  const areAdsActive = !isVip && Boolean(adConfig?.enabled ?? true) && Boolean(shortsAds?.enabled ?? true) && maxShortAds !== 0;
+  // If user is VIP, global ads disabled, or maxAdsPerVideo === 0, areAdsActive is strictly FALSE (100% Zero Ads)
+  const areAdsActive = !isVip && Boolean(adConfig?.enabled === true) && Boolean(shortsAds?.enabled === true) && maxShortAds !== 0;
   const shortsAdsShownRef = useRef<number>(0);
+
+  useEffect(() => {
+    if (!areAdsActive) {
+      setShowInterstitialAd(false);
+      setShowMidRollAd(false);
+    }
+  }, [areAdsActive]);
 
   // Interstitial Ad State (Triggered between episodes according to frequency)
   const [showInterstitialAd, setShowInterstitialAd] = useState<boolean>(false);

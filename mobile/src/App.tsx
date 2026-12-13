@@ -8,6 +8,7 @@ import {
   fetchSubscriptionPlans,
   pingBackOffice,
   fetchLiveAdConfig,
+  getCachedAdConfig,
   subscribeToLiveAnnouncements,
   fetchActiveInAppAnnouncements,
   DEFAULT_VIP_PLANS
@@ -285,7 +286,7 @@ export const App: React.FC = () => {
     }
   });
 
-  const [serverAdConfig, setServerAdConfig] = useState<any>(null);
+  const [serverAdConfig, setServerAdConfig] = useState<any>(() => getCachedAdConfig());
 
   // Live Push & In-App Announcements State
   const [activePushNotification, setActivePushNotification] = useState<PushNotificationPayload | null>(null);
@@ -515,6 +516,9 @@ export const App: React.FC = () => {
       },
       () => {
         checkOtaUpdate().then((info) => setOtaUpdate(info)).catch(() => {});
+      },
+      (cfg) => {
+        if (cfg) setServerAdConfig(cfg);
       }
     );
 
@@ -592,19 +596,22 @@ export const App: React.FC = () => {
     });
     pingBackOffice().then((status) => setServerStatus((prev) => (prev.ok ? prev : status)));
 
-    const handleVisibilityChange = () => {
-      if (!document.hidden) {
+    const handleAppResume = () => {
+      if (document.visibilityState === 'visible' || !document.hidden) {
+        fetchLiveAdConfig().then((cfg) => { if (cfg) setServerAdConfig(cfg); }).catch(() => {});
         checkApkUpdate().then((info) => setApkUpdate(info)).catch(() => {});
         checkOtaUpdate().then((info) => setOtaUpdate(info)).catch(() => {});
       }
     };
-    document.addEventListener('visibilitychange', handleVisibilityChange);
+    document.addEventListener('visibilitychange', handleAppResume);
+    window.addEventListener('focus', handleAppResume);
 
     const interval = setInterval(async () => {
       const status = await pingBackOffice();
       setServerStatus((prev) => (prev.ok ? { ...status, message: prev.message } : status));
     }, 20000);
     const otaInterval = setInterval(() => {
+      fetchLiveAdConfig().then((cfg) => { if (cfg) setServerAdConfig(cfg); }).catch(() => {});
       checkOtaUpdate().then((info) => {
         setOtaUpdate((prev) => (info ? (prev?.publishedAt === info.publishedAt ? prev : info) : null));
       });
@@ -617,7 +624,8 @@ export const App: React.FC = () => {
       unsubscribe();
       unsubscribeAnnouncements();
       if (cleanupNativePush) cleanupNativePush();
-      document.removeEventListener('visibilitychange', handleVisibilityChange);
+      document.removeEventListener('visibilitychange', handleAppResume);
+      window.removeEventListener('focus', handleAppResume);
       clearInterval(interval);
       clearInterval(otaInterval);
     };
@@ -802,11 +810,13 @@ export const App: React.FC = () => {
     setSelectedMediaDetail(media);
   };
 
-  // Ad Config (Disabled if VIP, 100% Backoffice Controlled)
+  // Ad Config (Disabled if VIP, strictly gated by global Backoffice switch)
+  const masterAdsEnabled = !isVip && serverAdConfig?.enabled === true;
   const effectiveAdConfig: AdConfig = {
-    enabled: !isVip && (serverAdConfig?.enabled ?? true),
+    enabled: masterAdsEnabled,
+    maxAdsPerVideo: masterAdsEnabled ? serverAdConfig?.maxAdsPerVideo : 0,
     preRoll: {
-      enabled: !isVip && (serverAdConfig?.preRoll?.enabled ?? true),
+      enabled: masterAdsEnabled && serverAdConfig?.preRoll?.enabled === true,
       title: serverAdConfig?.preRoll?.title || "Partenaire Officiel Koda",
       videoUrl: serverAdConfig?.preRoll?.videoUrl || "https://media.w3.org/2010/05/sintel/trailer.mp4",
       poster: serverAdConfig?.preRoll?.poster || "https://images.unsplash.com/photo-1536440136628-849c177e76a1?w=1200&auto=format&fit=crop&q=80",
@@ -815,13 +825,13 @@ export const App: React.FC = () => {
       durationSeconds: serverAdConfig?.preRoll?.durationSeconds ?? 15
     },
     midRoll: {
-      enabled: !isVip && (serverAdConfig?.midRoll?.enabled ?? false),
+      enabled: masterAdsEnabled && serverAdConfig?.midRoll?.enabled === true,
       frequencyMinutes: serverAdConfig?.midRoll?.intervalMinutes ?? 12,
       skipDelaySeconds: serverAdConfig?.midRoll?.skipDelaySeconds ?? 5,
       cuePointsPercent: [0.2, 0.45, 0.7, 0.9]
     },
     pauseBanner: {
-      enabled: !isVip && (serverAdConfig?.pauseBanner?.enabled ?? true),
+      enabled: masterAdsEnabled && serverAdConfig?.pauseBanner?.enabled === true,
       title: serverAdConfig?.pauseBanner?.title || "MovieBox VIP Pass",
       subtitle: serverAdConfig?.pauseBanner?.subtitle || "Regardez en 4K Ultra HD sans aucune publicité ni interruption",
       imageUrl: serverAdConfig?.pauseBanner?.imageUrl || "https://images.unsplash.com/photo-1518709268805-4e9042af9f23?w=800&auto=format&fit=crop&q=80",
@@ -829,7 +839,8 @@ export const App: React.FC = () => {
       ctaText: serverAdConfig?.pauseBanner?.ctaText || "Débloquer le VIP"
     },
     shortsAds: {
-      enabled: !isVip && (serverAdConfig?.shortsAds?.enabled ?? true),
+      enabled: masterAdsEnabled && serverAdConfig?.shortsAds?.enabled === true,
+      maxAdsPerVideo: masterAdsEnabled ? serverAdConfig?.shortsAds?.maxAdsPerVideo : 0,
       interstitialFrequency: serverAdConfig?.shortsAds?.interstitialFrequency ?? 2,
       midRollSeconds: serverAdConfig?.shortsAds?.midRollSeconds ?? 25,
       skipDelaySeconds: serverAdConfig?.shortsAds?.skipDelaySeconds ?? 5,
@@ -841,7 +852,7 @@ export const App: React.FC = () => {
       targetUrl: serverAdConfig?.shortsAds?.targetUrl || "https://moviebox01.com",
       vipCtaText: serverAdConfig?.shortsAds?.vipCtaText || "👑 Passer VIP (Supprimer toutes les pubs)",
       bannerAd: {
-        enabled: !isVip && (serverAdConfig?.shortsAds?.bannerAd?.enabled ?? true),
+        enabled: masterAdsEnabled && serverAdConfig?.shortsAds?.enabled === true && serverAdConfig?.shortsAds?.bannerAd?.enabled === true,
         text: serverAdConfig?.shortsAds?.bannerAd?.text || "⚡ Passez VIP pour débloquer tous les épisodes en 4K sans pub",
         ctaText: serverAdConfig?.shortsAds?.bannerAd?.ctaText || "Devenir VIP"
       }

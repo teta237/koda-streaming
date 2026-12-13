@@ -247,6 +247,14 @@ export const NativeMovieBoxPlayer: React.FC<NativeMovieBoxPlayerProps> = ({
     };
   }, [currentServer.id, currentServer.embedUrl, currentServer.directUrl, episode?.id]);
 
+  useEffect(() => {
+    if (!adConfig.enabled) {
+      setIsAdActive(false);
+      setShowPauseBanner(false);
+      setShowUpcomingAdWarning(false);
+    }
+  }, [adConfig.enabled]);
+
   // Ad countdown timer (Pre-Roll & Mid-Rolls)
   useEffect(() => {
     let timer: NodeJS.Timeout | null = null;
@@ -268,16 +276,16 @@ export const NativeMovieBoxPlayer: React.FC<NativeMovieBoxPlayerProps> = ({
 
   // Watch-time tracker for embed mode to trigger YouTube-style mid-roll ads
   useEffect(() => {
-    if (playerMode !== 'embed' || !adConfig.enabled || isAdActive || !isPlaying) return;
+    if (playerMode !== 'embed' || !adConfig.enabled || !adConfig.midRoll?.enabled || isAdActive || !isPlaying) return;
     const interval = setInterval(() => {
       setWatchSeconds(prev => prev + 1);
     }, 1000);
     return () => clearInterval(interval);
-  }, [playerMode, adConfig.enabled, isAdActive, isPlaying]);
+  }, [playerMode, adConfig.enabled, adConfig.midRoll?.enabled, isAdActive, isPlaying]);
 
   // Mid-roll trigger for Embed mode based on watchSeconds (ex: à 5min, 18min, 35min, 50min)
   useEffect(() => {
-    if (playerMode !== 'embed' || !adConfig.enabled || isAdActive) return;
+    if (playerMode !== 'embed' || !adConfig.enabled || !adConfig.midRoll?.enabled || isAdActive) return;
 
     const embedCuePoints = [300, 1080, 2100, 3000];
 
@@ -653,7 +661,7 @@ export const NativeMovieBoxPlayer: React.FC<NativeMovieBoxPlayerProps> = ({
       )}
 
       {/* 🛡️ 5. CONTROLLED AD OVERLAY (PRE-ROLL & MID-ROLLS SEGMENTÉES) */}
-      {isAdActive && adConfig.preRoll && (
+      {isAdActive && adConfig.enabled && adConfig.preRoll && (
         <div className="absolute inset-0 z-40 bg-black flex flex-col justify-between p-6 bg-gradient-to-t from-black via-black/85 to-black/70 animate-fadeIn">
           {/* Ad Header */}
           <div className="flex items-center justify-between">
@@ -714,7 +722,7 @@ export const NativeMovieBoxPlayer: React.FC<NativeMovieBoxPlayerProps> = ({
       )}
 
       {/* 6. CONTROLLED NATIVE PAUSE BANNER */}
-      {showPauseBanner && !isPlaying && adConfig.pauseBanner && (
+      {showPauseBanner && adConfig.enabled && adConfig.pauseBanner?.enabled && !isPlaying && adConfig.pauseBanner && (
         <div className="absolute bottom-20 inset-x-4 max-w-sm mx-auto z-40 p-3.5 rounded-2xl bg-[#0f172a]/95 backdrop-blur-xl border border-white/15 shadow-2xl flex items-center gap-3 animate-in fade-in zoom-in-95 duration-200">
           <img
             src={adConfig.pauseBanner.imageUrl}

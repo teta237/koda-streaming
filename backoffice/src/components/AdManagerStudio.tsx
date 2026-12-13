@@ -202,9 +202,10 @@ export const AdManagerStudio: React.FC<AdManagerStudioProps> = ({
     setIsSaving(true);
     try {
       await onSaveConfig(config);
-      showToast('Configuration publicitaire enregistrée et déployée avec succès !');
     } catch (e: any) {
-      showToast('Erreur lors de la sauvegarde : ' + e.message);
+      if (!e?._toasted) {
+        showToast('❌ Erreur lors de la sauvegarde : ' + (e?.message || 'Erreur inconnue'));
+      }
     } finally {
       setIsSaving(false);
     }

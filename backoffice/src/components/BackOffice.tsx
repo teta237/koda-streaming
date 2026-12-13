@@ -155,13 +155,13 @@ export const BackOffice: React.FC<BackOfficeProps> = ({
   };
 
   useEffect(() => {
-    fetch('/api/ad-config')
+    fetch(`/api/ad-config?t=${Date.now()}`, { cache: 'no-store', credentials: 'include' })
       .then(res => res.json())
       .then(d => {
         if (d.success && d.config) setAdConfig(d.config);
       })
       .catch(() => {});
-  }, []);
+  }, [settingsSubTab === 'ads']);
 
   // Filtered Catalog
   const filteredCatalog = useMemo(() => {
@@ -1336,16 +1336,29 @@ export const BackOffice: React.FC<BackOfficeProps> = ({
                 <AdManagerStudio
                   adConfig={adConfig}
                   onSaveConfig={async (newCfg) => {
-                    setAdConfig(newCfg);
                     try {
-                      await fetch('/api/ad-config', {
+                      const res = await fetch('/api/ad-config', {
                         method: 'POST',
                         headers: { 'Content-Type': 'application/json' },
-                        body: JSON.stringify(newCfg)
+                        credentials: 'include',
+                        body: JSON.stringify({ config: newCfg })
                       });
-                      showToast('✅ Configuration publicitaire enregistrée !');
-                    } catch (e) {
-                      showToast('⚠️ Erreur d\'enregistrement des publicités');
+                      const data = await res.json().catch(() => ({}));
+                      if (!res.ok || !data?.success) {
+                        const msg = data?.error || `Erreur HTTP ${res.status}`;
+                        showToast(`⚠️ Erreur d'enregistrement des publicités : ${msg}`);
+                        const err: any = new Error(msg);
+                        err._toasted = true;
+                        throw err;
+                      }
+                      setAdConfig(data.config || newCfg);
+                      showToast('✅ Configuration publicitaire enregistrée et déployée en direct !');
+                    } catch (e: any) {
+                      if (!e?._toasted) {
+                        showToast('⚠️ Erreur réseau lors de la sauvegarde des publicités : ' + (e?.message || 'Inconnue'));
+                        if (e && typeof e === 'object') e._toasted = true;
+                      }
+                      throw e;
                     }
                   }}
                   showToast={showToast}
