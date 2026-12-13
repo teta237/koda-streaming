@@ -1137,12 +1137,12 @@ export const MassExportStudio: React.FC<MassExportStudioProps> = ({
                 <div>
                   <div className="font-black text-sm">⛩️ Animés & Mangas HD</div>
                   <div className={`text-[11px] font-medium ${sourcePlatform === 'french-manga' ? 'text-orange-200' : 'text-zinc-500'}`}>
-                    Source officielle : French-Manga (w16)
+                    Source recommandée : Anime-Sama (+ French-Manga)
                   </div>
                 </div>
               </div>
               <span className="px-2 py-0.5 rounded text-[10px] font-black bg-black/40 uppercase tracking-wider">
-                100% FRENCH-MANGA
+                ANIME-SAMA
               </span>
             </button>
           </div>

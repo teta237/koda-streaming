@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo, useCallback } from 'react';
+import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import {
   Search,
   Sparkles,
@@ -84,11 +84,13 @@ const ANIME_KEYWORD_PRESETS = [
   'Tokyo Revengers'
 ];
 
-const CATEGORY_TABS = [
+const CATEGORY_TABS: Array<{ id: string; label: string; path: string; fmOnly?: boolean }> = [
   { id: 'popular', label: '🔥 Tendances & Populaires', path: '' },
   { id: 'shonen', label: '⛩️ Shōnen', path: '/xfsearch/tagz/shounen/' },
   { id: 'seinen', label: '⚔️ Seinen', path: '/xfsearch/tagz/seinen/' },
-  { id: 'isekai', label: '🌀 Isekai & Fantasy', path: '/xfsearch/tagz/isekai/' },
+  { id: 'isekai', label: '🌀 Isekai', path: '/xfsearch/tagz/isekai/' },
+  { id: 'fantasy', label: '🐉 Fantaisie (Fantasy)', path: '/xfsearch/tagz/fantasy/' },
+  { id: 'fantastique', label: '🪄 Fantastique', path: '/xfsearch/tagz/fantasy/' },
   { id: 'action', label: '💥 Action & Aventure', path: '/xfsearch/manga_genre/Action+%26+Adventure/' },
   { id: 'magic', label: '✨ Magie & Super-pouvoirs', path: '/xfsearch/tagz/magic/' },
   { id: 'romance', label: '💖 Romance & Sentiment', path: '/xfsearch/tagz/romance/' },
@@ -97,8 +99,8 @@ const CATEGORY_TABS = [
   { id: 'vf', label: '🎙️ Version VF', path: '/mangas-vf/' },
   { id: 'vostfr', label: '🇯🇵 Version VOSTFR', path: '/mangas-vostfr/' },
   { id: 'films', label: '🎬 Films d\'Animation', path: '/xfsearch/serie-statut/Film/' },
-  { id: 'encours', label: '⏳ En cours de diffusion', path: '/xfsearch/serie-statut/En+cours/' },
-  { id: 'termine', label: '🏁 Séries Terminées', path: '/xfsearch/serie-statut/Termin%C3%A9/' }
+  { id: 'encours', label: '⏳ En cours de diffusion', path: '/xfsearch/serie-statut/En+cours/', fmOnly: true },
+  { id: 'termine', label: '🏁 Séries Terminées', path: '/xfsearch/serie-statut/Termin%C3%A9/', fmOnly: true }
 ];
 
 const DEFAULT_POPULAR_ANIMES: FrenchMangaItem[] = [
@@ -127,9 +129,12 @@ export const FrenchMangaStudio: React.FC<FrenchMangaStudioProps> = ({
   // Navigation & Category States
   const [activeTab, setActiveTab] = useState<string>('popular');
   const [currentPage, setCurrentPage] = useState<number>(1);
+  const [totalPages, setTotalPages] = useState<number>(1);
+  const [hasNextPage, setHasNextPage] = useState<boolean>(false);
   const [pagesToLoad, setPagesToLoad] = useState<number>(4);
-  const [items, setItems] = useState<FrenchMangaItem[]>(DEFAULT_POPULAR_ANIMES);
+  const [items, setItems] = useState<FrenchMangaItem[]>([]);
   const [isLoading, setIsLoading] = useState<boolean>(false);
+  const searchTimerRef = useRef<any>(null);
 
   // Search State
   const [searchQuery, setSearchQuery] = useState<string>('');
@@ -374,6 +379,25 @@ export const FrenchMangaStudio: React.FC<FrenchMangaStudioProps> = ({
     }));
   }, []);
 
+  const ANIME_SAMA_GENRE_MAP: Record<string, string> = {
+    popular: 'all',
+    shonen: 'shonen',
+    seinen: 'seinen',
+    isekai: 'isekai',
+    fantasy: 'fantasy',
+    fantastique: 'fantastique',
+    action: 'action',
+    magic: 'magic',
+    romance: 'romance',
+    comedie: 'comedie',
+    drame: 'drame',
+    films: 'films',
+  };
+  const ANIME_SAMA_LANG_MAP: Record<string, string> = {
+    vf: 'VF',
+    vostfr: 'VOSTFR',
+  };
+
   // Fetch category items from selected anime source (Anime-Sama or French-Manga)
   const fetchCategoryItems = useCallback(async (tabId: string, page: number, pagesOverride?: number, sourceOverride?: 'anime-sama' | 'french-manga') => {
     const activeSrc = sourceOverride || animeSource;
@@ -382,27 +406,30 @@ export const FrenchMangaStudio: React.FC<FrenchMangaStudioProps> = ({
     if (activeSrc === 'anime-sama') {
       setIsLoading(true);
       try {
-        const genreMap: Record<string, string> = {
-          popular: 'all', shonen: 'shonen', seinen: 'seinen', isekai: 'isekai',
-          action: 'action', magic: 'fantastique', romance: 'romance', comedie: 'comédie',
-          drame: 'drame', films: 'films'
-        };
-        const langMap: Record<string, string> = { vf: 'VF', vostfr: 'VOSTFR' };
         const res = await fetch('/api/anime-sama/search', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             query: '',
-            genre: genreMap[tabId] || 'all',
-            language: langMap[tabId] || 'all',
+            genre: ANIME_SAMA_GENRE_MAP[tabId] || 'all',
+            language: ANIME_SAMA_LANG_MAP[tabId] || 'all',
+            page: Math.max(1, page || 1),
           })
         });
         const data = await res.json();
         if (data.success && Array.isArray(data.results)) {
           setItems(mapAnimeSamaResults(data.results));
+          setTotalPages(Math.max(1, Number(data.totalPages || 1)));
+          setHasNextPage(Boolean(data.hasNextPage));
+        } else {
+          setItems([]);
+          setTotalPages(1);
+          setHasNextPage(false);
         }
       } catch {
-        setItems(DEFAULT_POPULAR_ANIMES);
+        setItems([]);
+        setTotalPages(1);
+        setHasNextPage(false);
       } finally {
         setIsLoading(false);
       }
@@ -443,15 +470,19 @@ export const FrenchMangaStudio: React.FC<FrenchMangaStudioProps> = ({
     setAnimeSource(nextSource);
     setSelectedIds(new Set());
     setCurrentPage(1);
+    setTotalPages(1);
+    setHasNextPage(false);
+    const nextTab = nextSource === 'anime-sama' && (activeTab === 'encours' || activeTab === 'termine') ? 'popular' : activeTab;
+    if (nextTab !== activeTab) setActiveTab(nextTab);
     setDirectUrl(
       nextSource === 'anime-sama'
         ? 'https://anime-sama.tv/catalogue/solo-leveling/'
         : 'https://w16.french-manga.net/index.php?newsid=1499021'
     );
     if (searchQuery.trim()) {
-      handleSearch(searchQuery, 1, nextSource);
+      handleSearch(searchQuery, 1, nextSource, nextTab);
     } else {
-      fetchCategoryItems(activeTab, 1, undefined, nextSource);
+      fetchCategoryItems(nextTab, 1, undefined, nextSource);
     }
   };
 
@@ -467,6 +498,7 @@ export const FrenchMangaStudio: React.FC<FrenchMangaStudioProps> = ({
   // Handle Page Change
   const handlePageChange = (newPage: number) => {
     if (newPage < 1) return;
+    if (animeSource === 'anime-sama' && totalPages > 0 && newPage > totalPages) return;
     setCurrentPage(newPage);
     setSelectedIds(new Set());
     if (searchQuery.trim()) {
@@ -478,11 +510,17 @@ export const FrenchMangaStudio: React.FC<FrenchMangaStudioProps> = ({
   };
 
   // Perform search on selected anime source
-  const handleSearch = async (q: string, page: number = 1, sourceOverride?: 'anime-sama' | 'french-manga') => {
+  const handleSearch = async (
+    q: string,
+    page: number = 1,
+    sourceOverride?: 'anime-sama' | 'french-manga',
+    tabOverride?: string
+  ) => {
     const activeSrc = sourceOverride || animeSource;
+    const currentTab = tabOverride || activeTab;
     const term = q.trim();
     if (!term) {
-      fetchCategoryItems(activeTab, 1, undefined, activeSrc);
+      fetchCategoryItems(currentTab, Math.max(1, page || 1), undefined, activeSrc);
       return;
     }
 
@@ -492,11 +530,22 @@ export const FrenchMangaStudio: React.FC<FrenchMangaStudioProps> = ({
         const res = await fetch('/api/anime-sama/search', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ query: term })
+          body: JSON.stringify({
+            query: term,
+            genre: ANIME_SAMA_GENRE_MAP[currentTab] || 'all',
+            language: ANIME_SAMA_LANG_MAP[currentTab] || 'all',
+            page: Math.max(1, page || 1),
+          })
         });
         const data = await res.json();
         if (data.success && Array.isArray(data.results)) {
           setItems(mapAnimeSamaResults(data.results));
+          setTotalPages(Math.max(1, Number(data.totalPages || 1)));
+          setHasNextPage(Boolean(data.hasNextPage));
+        } else {
+          setItems([]);
+          setTotalPages(1);
+          setHasNextPage(false);
         }
       } else {
         const res = await fetch('/api/french-manga/search', {
@@ -642,12 +691,13 @@ export const FrenchMangaStudio: React.FC<FrenchMangaStudioProps> = ({
       return;
     }
 
+    const srcLabel = animeSource === 'anime-sama' ? 'Anime-Sama' : 'French-Manga';
     setIsBatchImporting(true);
     setBatchProgress({
       current: 0,
       total: targetItems.length,
-      title: 'Initialisation du moteur d\'import de masse French-Manga...',
-      logs: [`[French-Manga] Démarrage de l'extraction par lot pour ${targetItems.length} animé(s)...`],
+      title: `Initialisation du moteur d'import de masse ${srcLabel}...`,
+      logs: [`[${srcLabel}] Démarrage de l'extraction par lot pour ${targetItems.length} animé(s)...`],
       importedCount: 0,
       skippedCount: 0,
       isDone: false
@@ -833,7 +883,11 @@ export const FrenchMangaStudio: React.FC<FrenchMangaStudioProps> = ({
           <div className="mt-4 p-4 rounded-2xl bg-black/40 border border-orange-500/30 space-y-3">
             <div className="text-xs font-bold text-orange-400 flex items-center gap-2">
               <Zap className="w-3.5 h-3.5 fill-orange-400" />
-              <span>Saisissez un lien complet ou un ID (ex: https://w16.french-manga.net/index.php?newsid=1499021)</span>
+              <span>
+                {animeSource === 'anime-sama'
+                  ? 'Saisissez un lien officiel Anime-Sama ou un slug (ex: https://anime-sama.tv/catalogue/solo-leveling/)'
+                  : 'Saisissez un lien complet ou un ID (ex: https://w16.french-manga.net/index.php?newsid=1499021)'}
+              </span>
             </div>
             
             <div className="flex flex-col sm:flex-row gap-2">
@@ -844,7 +898,11 @@ export const FrenchMangaStudio: React.FC<FrenchMangaStudioProps> = ({
                   value={directUrl}
                   onChange={(e) => setDirectUrl(e.target.value)}
                   onKeyDown={(e) => e.key === 'Enter' && handleDirectScrape()}
-                  placeholder="Ex: https://w16.french-manga.net/index.php?newsid=1499021 ou 1498408..."
+                  placeholder={
+                    animeSource === 'anime-sama'
+                      ? 'Ex: https://anime-sama.tv/catalogue/solo-leveling/ ou vinland-saga...'
+                      : 'Ex: https://w16.french-manga.net/index.php?newsid=1499021 ou 1498408...'
+                  }
                   className="w-full pl-10 pr-4 py-2.5 rounded-2xl bg-black/60 border border-zinc-700 focus:border-orange-500 text-xs text-white placeholder-zinc-500 outline-none transition-all font-mono"
                 />
               </div>
@@ -882,6 +940,7 @@ export const FrenchMangaStudio: React.FC<FrenchMangaStudioProps> = ({
                   key={kw}
                   onClick={() => {
                     setSearchQuery(kw);
+                    setCurrentPage(1);
                     handleSearch(kw, 1);
                   }}
                   className="px-3 py-1.5 rounded-xl text-xs font-bold bg-zinc-900/90 hover:bg-orange-600 text-zinc-300 hover:text-white border border-zinc-700/80 transition-all cursor-pointer active:scale-95"
@@ -899,11 +958,11 @@ export const FrenchMangaStudio: React.FC<FrenchMangaStudioProps> = ({
         <div className="space-y-2">
           <div className="text-[11px] font-bold text-zinc-400 uppercase tracking-wider flex items-center gap-2 px-1">
             <SlidersHorizontal className="w-3.5 h-3.5 text-orange-400" />
-            <span>Explorer par Catégories French-Manga</span>
+            <span>Explorer par Catégories {animeSource === 'anime-sama' ? 'Anime-Sama' : 'French-Manga'}</span>
           </div>
 
           <div className="flex items-center gap-2 overflow-x-auto pb-2 scrollbar-none">
-            {CATEGORY_TABS.map((tab) => {
+            {CATEGORY_TABS.filter((t) => animeSource !== 'anime-sama' || !t.fmOnly).map((tab) => {
               const isActive = activeTab === tab.id;
               return (
                 <button
@@ -932,16 +991,27 @@ export const FrenchMangaStudio: React.FC<FrenchMangaStudioProps> = ({
             type="text"
             value={searchQuery}
             onChange={(e) => {
-              setSearchQuery(e.target.value);
-              handleSearch(e.target.value);
+              const val = e.target.value;
+              setSearchQuery(val);
+              setCurrentPage(1);
+              if (searchTimerRef.current) clearTimeout(searchTimerRef.current);
+              searchTimerRef.current = setTimeout(() => {
+                handleSearch(val, 1);
+              }, 350);
             }}
-            placeholder="Filtrer ou rechercher un animé en direct..."
+            placeholder={
+              animeSource === 'anime-sama'
+                ? 'Rechercher un animé sur Anime-Sama...'
+                : 'Filtrer ou rechercher un animé sur French-Manga...'
+            }
             className="w-full pl-10 pr-9 py-2.5 rounded-xl bg-zinc-900 border border-zinc-700/80 focus:border-orange-500 text-xs text-white placeholder-zinc-500 outline-none transition-all"
           />
           {searchQuery && (
             <button
               onClick={() => {
+                if (searchTimerRef.current) clearTimeout(searchTimerRef.current);
                 setSearchQuery('');
+                setCurrentPage(1);
                 fetchCategoryItems(activeTab, 1);
               }}
               className="absolute right-3 top-3 text-zinc-400 hover:text-white"
@@ -953,23 +1023,25 @@ export const FrenchMangaStudio: React.FC<FrenchMangaStudioProps> = ({
 
         {/* Batch Selection Controls */}
         <div className="flex flex-wrap items-center gap-3 w-full lg:w-auto justify-between lg:justify-end">
-          <select
-            value={pagesToLoad}
-            onChange={(e) => {
-              const val = parseInt(e.target.value, 10) || 4;
-              setPagesToLoad(val);
-              if (!searchQuery.trim() && activeTab !== 'popular') {
-                fetchCategoryItems(activeTab, currentPage, val);
-              }
-            }}
-            className="px-3 py-2 rounded-xl bg-zinc-900 text-zinc-200 text-xs font-semibold border border-zinc-700 outline-none cursor-pointer"
-            title="Nombre d'animés à charger par lot"
-          >
-            <option value={1}>Lot : ~15 animés (1 page)</option>
-            <option value={4}>Lot : ~60 animés (4 pages)</option>
-            <option value={6}>Lot : ~90 animés (6 pages)</option>
-            <option value={10}>Lot : ~150 animés (10 pages)</option>
-          </select>
+          {animeSource === 'french-manga' && (
+            <select
+              value={pagesToLoad}
+              onChange={(e) => {
+                const val = parseInt(e.target.value, 10) || 4;
+                setPagesToLoad(val);
+                if (!searchQuery.trim() && activeTab !== 'popular') {
+                  fetchCategoryItems(activeTab, currentPage, val);
+                }
+              }}
+              className="px-3 py-2 rounded-xl bg-zinc-900 text-zinc-200 text-xs font-semibold border border-zinc-700 outline-none cursor-pointer"
+              title="Nombre d'animés à charger par lot"
+            >
+              <option value={1}>Lot : ~15 animés (1 page)</option>
+              <option value={4}>Lot : ~60 animés (4 pages)</option>
+              <option value={6}>Lot : ~90 animés (6 pages)</option>
+              <option value={10}>Lot : ~150 animés (10 pages)</option>
+            </select>
+          )}
 
           <button
             onClick={handleToggleSelectAll}
@@ -1050,7 +1122,11 @@ export const FrenchMangaStudio: React.FC<FrenchMangaStudioProps> = ({
       {(isLoading || isSearching) && (
         <div className="py-12 flex flex-col items-center justify-center gap-3 text-zinc-400">
           <RefreshCw className="w-8 h-8 text-orange-500 animate-spin" />
-          <p className="text-xs font-semibold">Synchronisation des animés depuis https://w16.french-manga.net...</p>
+          <p className="text-xs font-semibold">
+            {animeSource === 'anime-sama'
+              ? 'Synchronisation des animés depuis Anime-Sama (https://anime-sama.tv)...'
+              : 'Synchronisation des animés depuis French-Manga (https://w16.french-manga.net)...'}
+          </p>
         </div>
       )}
 
@@ -1227,40 +1303,75 @@ export const FrenchMangaStudio: React.FC<FrenchMangaStudioProps> = ({
           )}
 
           {/* Pagination Controls */}
-          {items.length > 0 && (
-            <div className="flex items-center justify-center gap-2 pt-4">
-              <button
-                onClick={() => handlePageChange(currentPage - 1)}
-                disabled={currentPage <= 1}
-                className="px-4 py-2 rounded-xl bg-zinc-900 hover:bg-zinc-800 text-zinc-200 text-xs font-bold border border-zinc-800 disabled:opacity-30 disabled:cursor-not-allowed transition-all cursor-pointer"
-              >
-                Page Précédente
-              </button>
+          {items.length > 0 && (() => {
+            const maxPages = animeSource === 'anime-sama' ? Math.max(1, totalPages) : Math.max(5, currentPage);
+            const pageButtons: Array<number | 'ellipsis'> = [];
+            if (animeSource === 'anime-sama') {
+              const seenP = new Set<number>();
+              const candidates = [1, currentPage - 1, currentPage, currentPage + 1, maxPages]
+                .filter((n) => n >= 1 && n <= maxPages)
+                .sort((a, b) => a - b);
+              let prevP = 0;
+              for (const n of candidates) {
+                if (seenP.has(n)) continue;
+                if (prevP > 0 && n - prevP > 1) pageButtons.push('ellipsis');
+                pageButtons.push(n);
+                seenP.add(n);
+                prevP = n;
+              }
+            } else {
+              pageButtons.push(1, 2, 3, 4, 5);
+            }
+            const nextDisabled = animeSource === 'anime-sama' && (!hasNextPage && currentPage >= maxPages);
 
-              <div className="flex items-center gap-1">
-                {[1, 2, 3, 4, 5].map((pageNum) => (
-                  <button
-                    key={pageNum}
-                    onClick={() => handlePageChange(pageNum)}
-                    className={`w-9 h-9 rounded-xl text-xs font-bold transition-all cursor-pointer ${
-                      currentPage === pageNum
-                        ? 'bg-gradient-to-r from-orange-600 to-red-600 text-white shadow-lg shadow-orange-600/30'
-                        : 'bg-zinc-900 text-zinc-400 hover:bg-zinc-800 hover:text-white border border-zinc-800'
-                    }`}
-                  >
-                    {pageNum}
-                  </button>
-                ))}
+            return (
+              <div className="flex flex-wrap items-center justify-center gap-2 pt-4">
+                <button
+                  onClick={() => handlePageChange(currentPage - 1)}
+                  disabled={currentPage <= 1}
+                  className="px-4 py-2 rounded-xl bg-zinc-900 hover:bg-zinc-800 text-zinc-200 text-xs font-bold border border-zinc-800 disabled:opacity-30 disabled:cursor-not-allowed transition-all cursor-pointer"
+                >
+                  Page Précédente
+                </button>
+
+                <div className="flex items-center gap-1">
+                  {pageButtons.map((entry, idx) =>
+                    entry === 'ellipsis' ? (
+                      <span key={`el-${idx}`} className="px-1.5 text-xs text-zinc-500 font-bold">
+                        ...
+                      </span>
+                    ) : (
+                      <button
+                        key={entry}
+                        onClick={() => handlePageChange(entry)}
+                        className={`w-9 h-9 rounded-xl text-xs font-bold transition-all cursor-pointer ${
+                          currentPage === entry
+                            ? 'bg-gradient-to-r from-orange-600 to-red-600 text-white shadow-lg shadow-orange-600/30'
+                            : 'bg-zinc-900 text-zinc-400 hover:bg-zinc-800 hover:text-white border border-zinc-800'
+                        }`}
+                      >
+                        {entry}
+                      </button>
+                    )
+                  )}
+                </div>
+
+                <button
+                  onClick={() => handlePageChange(currentPage + 1)}
+                  disabled={nextDisabled}
+                  className="px-4 py-2 rounded-xl bg-zinc-900 hover:bg-zinc-800 text-zinc-200 text-xs font-bold border border-zinc-800 disabled:opacity-30 disabled:cursor-not-allowed transition-all cursor-pointer"
+                >
+                  Page Suivante
+                </button>
+
+                {animeSource === 'anime-sama' && (
+                  <span className="ml-2 px-3 py-1.5 rounded-xl bg-zinc-900/80 border border-zinc-800 text-[11px] font-bold text-zinc-400">
+                    Page {currentPage} / {maxPages}
+                  </span>
+                )}
               </div>
-
-              <button
-                onClick={() => handlePageChange(currentPage + 1)}
-                className="px-4 py-2 rounded-xl bg-zinc-900 hover:bg-zinc-800 text-zinc-200 text-xs font-bold border border-zinc-800 transition-all cursor-pointer"
-              >
-                Page Suivante
-              </button>
-            </div>
-          )}
+            );
+          })()}
         </>
       )}
 
@@ -1497,7 +1608,9 @@ export const FrenchMangaStudio: React.FC<FrenchMangaStudioProps> = ({
                   <Flame className="w-5 h-5 animate-pulse" />
                 </div>
                 <div>
-                  <h3 className="font-bold text-base text-white">Importation de Masse French-Manga</h3>
+                  <h3 className="font-bold text-base text-white">
+                    Importation de Masse {animeSource === 'anime-sama' ? 'Anime-Sama' : 'French-Manga'}
+                  </h3>
                   <p className="text-xs text-zinc-400">Extraction des flux, saisons et métadonnées en cours...</p>
                 </div>
               </div>
