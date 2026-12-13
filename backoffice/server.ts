@@ -12488,12 +12488,13 @@ async function resolveStreamFromEmbed(embedUrl: string): Promise<{ streamUrl: st
     return res;
   }
 
-  // ✅ XVIDEOS → extract direct HLS (.m3u8) / high-quality MP4 from video page
-  if (host.includes('xvideos.com') || /xvideos\.com\/video/i.test(embedUrl)) {
+  // ✅ XVIDEOS → extract direct HLS (.m3u8) / high-quality MP4 from embedframe or video page
+  if (host.includes('xvideos.com') || /xvideos\.com\/(?:embedframe|video)/i.test(embedUrl)) {
     const xvRes = await extractXvideosDirectStream(embedUrl).catch(() => null);
     if (xvRes?.streamUrl) {
-      const resolved = {
+      const resolved: any = {
         streamUrl: xvRes.streamUrl,
+        ...(xvRes.mp4Url ? { mp4Url: xvRes.mp4Url } : {}),
         proxyUrl: xvRes.proxyUrl,
         type: xvRes.type,
         host: 'xvideos',
@@ -12901,6 +12902,7 @@ app.get(['/api/stream-url', '/api/resolve-stream'], async (req, res) => {
     return res.json({
       success: true,
       streamUrl: result.streamUrl,
+      ...((result as any).mp4Url ? { mp4Url: (result as any).mp4Url } : {}),
       proxyUrl: proxyPath,
       type: result.type,
       host: result.host,
@@ -17473,6 +17475,11 @@ function parseXvideosCardsFromHtml(
       'HD';
 
     const uid = eidAttr || idAttr || crypto.createHash('md5').update(relHref).digest('hex').slice(0, 10);
+    const iframeUrl = eidAttr
+      ? `https://www.xvideos.com/embedframe/${eidAttr}`
+      : idAttr
+        ? `https://www.xvideos.com/embedframe/${idAttr}`
+        : fullUrl;
 
     results.push({
       id: `xv-${uid}`,
@@ -17487,7 +17494,7 @@ function parseXvideosCardsFromHtml(
       categoryLabel: categoryLabel || 'Amateur',
       categories: [categorySlug || 'amateur'],
       sourceUrl: fullUrl,
-      embedUrl: fullUrl,
+      embedUrl: iframeUrl,
       source: 'xvideos',
       addedAt: nowIso,
       isPublished: true,
@@ -17518,18 +17525,32 @@ async function extractXvideosDirectStream(videoUrl: string) {
     return cached;
   }
 
-  const resp = await fetch(cleanUrl, {
-    headers: {
-      'User-Agent': XV_UA,
-      Referer: 'https://www.xvideos.com/',
-      'Accept-Language': 'fr-FR,fr;q=0.9,en;q=0.8',
-    },
-    signal: AbortSignal.timeout(14000),
-  });
-  if (!resp.ok) {
-    throw new Error(`XVideos HTTP ${resp.status}`);
+  const eidMatch = cleanUrl.match(/\/embedframe\/([a-z0-9]+)/i) || cleanUrl.match(/\/video\.([a-z0-9]+)\//i);
+  const iframeUrl = eidMatch?.[1] ? `https://www.xvideos.com/embedframe/${eidMatch[1]}` : cleanUrl;
+  const candidateUrls = iframeUrl !== cleanUrl ? [iframeUrl, cleanUrl] : [cleanUrl];
+
+  let html = '';
+  for (const candidate of candidateUrls) {
+    try {
+      const resp = await fetch(candidate, {
+        headers: {
+          'User-Agent': XV_UA,
+          Referer: 'https://www.xvideos.com/',
+          'Accept-Language': 'fr-FR,fr;q=0.9,en;q=0.8',
+        },
+        signal: AbortSignal.timeout(14000),
+      });
+      if (!resp.ok) continue;
+      const body = await resp.text();
+      if (/html5player\.setVideo(?:HLS|UrlHigh|UrlLow)\(/i.test(body)) {
+        html = body;
+        break;
+      }
+    } catch {}
   }
-  const html = await resp.text();
+  if (!html) {
+    throw new Error('Flux vidéo introuvable sur l\'iFrame XVideos');
+  }
   const hlsUrl = html.match(/html5player\.setVideoHLS\(['"](https?:\/\/[^'"]+)['"]\)/i)?.[1] || '';
   const mp4High = html.match(/html5player\.setVideoUrlHigh\(['"](https?:\/\/[^'"]+)['"]\)/i)?.[1] || '';
   const mp4Low = html.match(/html5player\.setVideoUrlLow\(['"](https?:\/\/[^'"]+)['"]\)/i)?.[1] || '';
@@ -17674,8 +17695,8 @@ app.get('/api/adult/videos', (req, res) => {
 
 app.get('/api/adult/stream-url', async (req, res) => {
   const targetUrl = String(req.query.url || '').trim();
-  if (!targetUrl || !/xvideos\.com\/video/i.test(targetUrl)) {
-    return res.status(400).json({ success: false, error: 'URL vidéo XVideos invalide' });
+  if (!targetUrl || !/xvideos\.com\/(?:embedframe|video)/i.test(targetUrl)) {
+    return res.status(400).json({ success: false, error: 'URL iFrame / vidéo XVideos invalide' });
   }
   try {
     const info = await extractXvideosDirectStream(targetUrl);
@@ -17841,16 +17862,17 @@ app.post('/api/adult/admin/scrape-url', async (req, res) => {
   try {
     const { url = '', categorySlug = 'amateur', categoryLabel = 'Amateur' } = req.body || {};
     const targetUrl = String(url || '').trim();
-    if (!/xvideos\.com\/video/i.test(targetUrl)) {
-      return res.status(400).json({ success: false, error: 'Collez un lien vidéo XVideos valide (/video...)' });
+    if (!/xvideos\.com\/(?:embedframe|video)/i.test(targetUrl)) {
+      return res.status(400).json({ success: false, error: 'Collez un lien vidéo ou embedframe XVideos valide' });
     }
     const info = await extractXvideosDirectStream(targetUrl);
     const title = info.title || decodeURIComponent(targetUrl.split('/').pop() || 'Vidéo XVideos').replace(/[_-]+/g, ' ');
     if (!isSafeAdultText(`${title} ${targetUrl}`)) {
       return res.status(400).json({ success: false, error: 'Contenu rejeté par le filtre de sécurité.' });
     }
-    const eidMatch = targetUrl.match(/\/video\.([a-z0-9]+)\//i) || targetUrl.match(/\/video(\d+)\//i);
+    const eidMatch = targetUrl.match(/\/embedframe\/([a-z0-9]+)/i) || targetUrl.match(/\/video\.([a-z0-9]+)\//i) || targetUrl.match(/\/video(\d+)\//i);
     const uid = eidMatch?.[1] || crypto.createHash('md5').update(targetUrl).digest('hex').slice(0, 10);
+    const iframeUrl = eidMatch?.[1] ? `https://www.xvideos.com/embedframe/${eidMatch[1]}` : targetUrl;
     const video: AdultVideoRecord = {
       id: `xv-${uid}`,
       eid: eidMatch?.[1],
@@ -17862,7 +17884,7 @@ app.post('/api/adult/admin/scrape-url', async (req, res) => {
       categoryLabel,
       categories: [categorySlug],
       sourceUrl: targetUrl,
-      embedUrl: targetUrl,
+      embedUrl: iframeUrl,
       source: 'xvideos',
       addedAt: new Date().toISOString(),
       isPublished: true,
