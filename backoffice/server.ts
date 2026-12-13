@@ -18273,6 +18273,14 @@ function parsePornhubCardsFromHtml(
   return results;
 }
 
+const pornhubPageCache = new Map<
+  string,
+  {
+    data: AdultVideoRecord[];
+    expiresAt: number;
+  }
+>();
+
 const pornhubStreamCache = new Map<
   string,
   {
@@ -18303,7 +18311,7 @@ async function extractPornhubDirectStream(videoUrl: string) {
 
   const candidateUrls = [
     `https://www.pornhub.com/embed/${vkey}`,
-    `https://www.pornhub.com/view_video.php?viewkey=${vkey}`,
+    `https://fr.pornhub.com/view_video.php?viewkey=${vkey}`,
   ];
 
   let chosenHls = '';
@@ -18312,14 +18320,15 @@ async function extractPornhubDirectStream(videoUrl: string) {
   let thumbnail: string | undefined;
   let duration: string | undefined;
 
-  for (const candidate of candidateUrls) {
+  for (let idx = 0; idx < candidateUrls.length; idx++) {
+    const candidate = candidateUrls[idx];
     try {
       const resp = await fetch(candidate, {
         headers: {
           ...PORNHUB_HEADERS,
           Referer: 'https://www.pornhub.com/',
         },
-        signal: AbortSignal.timeout(14000),
+        signal: AbortSignal.timeout(idx === 0 ? 25000 : 50000),
       });
       if (!resp.ok) continue;
       const html = await resp.text();
@@ -18710,41 +18719,45 @@ app.post('/api/adult/admin/scrape-categories', async (req, res) => {
   const source = req.body?.source === 'pornhub' ? 'pornhub' : 'xvideos';
   if (source === 'pornhub') {
     try {
-      const resp = await fetch('https://www.pornhub.com/categories', {
-        headers: PORNHUB_HEADERS,
+      const resp = await fetch('https://www.pornhub.com/webmasters/categories', {
+        headers: { 'User-Agent': XV_UA, Accept: 'application/json' },
         signal: AbortSignal.timeout(20000),
       });
       if (!resp.ok) {
         throw new Error(`HTTP ${resp.status}`);
       }
-      const html = await resp.text();
+      const data: any = await resp.json();
+      const rawCats: Array<{ id?: number | string; category?: string }> = Array.isArray(data?.categories)
+        ? data.categories
+        : [];
+      if (rawCats.length === 0) {
+        throw new Error('Réponse webmasters/categories vide');
+      }
       const existing = readPornhubCategories();
       const bySlug = new Map<string, AdultCategoryRecord>(existing.map((c) => [c.slug.toLowerCase(), c]));
 
-      const blocks = [...html.matchAll(/<li[^>]*class=["'][^"']*catPic[^"']*["'][^>]*data-category=["'](\d+)["'][^>]*>([\s\S]*?)<\/li>/gi)];
-      for (const m of blocks) {
-        const catId = m[1];
-        const block = m[2];
-        const href = block.match(/href=["']([^"']+)["']/i)?.[1] || '';
-        const rawLabel =
-          block.match(/<a[^>]+alt=["']([^"']+)["']/i)?.[1] ||
-          block.match(/alt=["']([^"']+)["']/i)?.[1] ||
-          '';
-        const labelClean = decodeHtmlEntities(rawLabel).replace(/\s+catégories porno$/i, '').trim();
-        const imgMatch = block.match(/(?:data-path|src)=["'](https:\/\/[^"']+)["']/i)?.[1] || '';
-        if (!href || !labelClean) continue;
+      for (const item of rawCats) {
+        const catId = String(item?.id ?? '').trim();
+        const rawCat = String(item?.category || '').trim();
+        if (!catId || !rawCat) continue;
+        if (/\b(18[-_\s]?25|180-1|360-1)\b/i.test(rawCat)) continue;
 
         const mapped = PORNHUB_ID_TO_UNIFIED_SLUG[catId];
-        const slug = (mapped?.slug || slugifyAdultCategory(labelClean || href)).toLowerCase();
-        const finalLabel = mapped?.label || labelClean;
-        if (!slug || !isSafeAdultText(`${slug} ${finalLabel} ${href}`)) continue;
+        const fallbackLabel = rawCat
+          .replace(/-\d+$/, '')
+          .replace(/[-_]+/g, ' ')
+          .replace(/\b\w/g, (c) => c.toUpperCase())
+          .trim();
+        const slug = (mapped?.slug || slugifyAdultCategory(rawCat)).toLowerCase();
+        const finalLabel = mapped?.label || fallbackLabel;
+        if (!slug || !finalLabel || !isSafeAdultText(`${slug} ${finalLabel} ${rawCat}`)) continue;
 
         const prev = bySlug.get(slug);
         bySlug.set(slug, {
           slug,
           label: finalLabel,
-          path: href.startsWith('/') ? href : `/video?c=${catId}`,
-          thumbnail: imgMatch || prev?.thumbnail || '',
+          path: `/video?c=${catId}`,
+          thumbnail: prev?.thumbnail || '',
         });
       }
 
@@ -18818,52 +18831,127 @@ app.post('/api/adult/admin/scrape-videos', async (req, res) => {
       return res.status(400).json({ success: false, error: 'Catégorie non autorisée.' });
     }
 
-    const urlsToTry: string[] = [];
+    let parsed: AdultVideoRecord[] = [];
+    let lastErr = '';
+    const phCacheKey = `${cleanQuery || categoryPath}:p${pageNum}`;
+
     if (cleanSource === 'pornhub') {
-      const phPage = pageNum + 1;
-      if (cleanQuery) {
-        urlsToTry.push(`https://www.pornhub.com/video/search?search=${encodeURIComponent(cleanQuery)}&page=${phPage}`);
-      } else {
-        const cleanPath = String(categoryPath || '/video?c=3').replace(/&page=\d+/i, '').replace(/\?page=\d+/i, '');
-        const sep = cleanPath.includes('?') ? '&' : '?';
-        urlsToTry.push(`https://www.pornhub.com${cleanPath}${sep}page=${phPage}`);
-      }
-    } else {
-      if (cleanQuery) {
-        urlsToTry.push(`https://www.xvideos.com/?k=${encodeURIComponent(cleanQuery)}&p=${pageNum}`);
-      } else {
-        const cleanPath = String(categoryPath || '/c/Amateur-65').replace(/\/+$/, '');
-        if (pageNum === 0) {
-          urlsToTry.push(`https://www.xvideos.com${cleanPath}`);
-        } else {
-          urlsToTry.push(`https://www.xvideos.com${cleanPath}/${pageNum}`);
-          urlsToTry.push(`https://www.xvideos.com/c/s:views${cleanPath.replace(/^\/c/, '')}/${pageNum}`);
-          urlsToTry.push(`https://www.xvideos.com/?k=${encodeURIComponent(categorySlug)}&p=${pageNum}`);
-        }
+      const cachedPage = pornhubPageCache.get(phCacheKey);
+      if (cachedPage && cachedPage.expiresAt > Date.now() && cachedPage.data.length > 0) {
+        parsed = cachedPage.data.map((item) => ({
+          ...item,
+          categorySlug: categorySlug || item.categorySlug,
+          categoryLabel: categoryLabel || item.categoryLabel,
+          categories: [categorySlug || item.categorySlug],
+        }));
       }
     }
 
-    let parsed: AdultVideoRecord[] = [];
-    for (const target of urlsToTry) {
-      try {
-        const r = await fetch(target, {
-          headers:
-            cleanSource === 'pornhub'
-              ? PORNHUB_HEADERS
-              : { 'User-Agent': XV_UA, 'Accept-Language': 'fr-FR,fr;q=0.9,en;q=0.8' },
-          signal: AbortSignal.timeout(20000),
-        });
-        if (!r.ok) continue;
-        const html = await r.text();
-        const cards =
-          cleanSource === 'pornhub'
-            ? parsePornhubCardsFromHtml(html, categorySlug, categoryLabel)
-            : parseXvideosCardsFromHtml(html, categorySlug, categoryLabel);
-        if (cards.length > 0) {
-          parsed = cards;
-          break;
+    if (parsed.length === 0) {
+      const urlsToTry: string[] = [];
+      if (cleanSource === 'pornhub') {
+        const phPage = pageNum + 1;
+        if (cleanQuery) {
+          urlsToTry.push(`https://fr.pornhub.com/video/search?search=${encodeURIComponent(cleanQuery)}&page=${phPage}`);
+        } else {
+          const cleanPath = String(categoryPath || '/video?c=3').replace(/&page=\d+/i, '').replace(/\?page=\d+/i, '');
+          const sep = cleanPath.includes('?') ? '&' : '?';
+          urlsToTry.push(`https://fr.pornhub.com${cleanPath}${sep}page=${phPage}`);
         }
-      } catch {}
+      } else {
+        if (cleanQuery) {
+          urlsToTry.push(`https://www.xvideos.com/?k=${encodeURIComponent(cleanQuery)}&p=${pageNum}`);
+        } else {
+          const cleanPath = String(categoryPath || '/c/Amateur-65').replace(/\/+$/, '');
+          if (pageNum === 0) {
+            urlsToTry.push(`https://www.xvideos.com${cleanPath}`);
+          } else {
+            urlsToTry.push(`https://www.xvideos.com${cleanPath}/${pageNum}`);
+            urlsToTry.push(`https://www.xvideos.com/c/s:views${cleanPath.replace(/^\/c/, '')}/${pageNum}`);
+            urlsToTry.push(`https://www.xvideos.com/?k=${encodeURIComponent(categorySlug)}&p=${pageNum}`);
+          }
+        }
+      }
+
+      for (const target of urlsToTry) {
+        try {
+          const r = await fetch(target, {
+            headers:
+              cleanSource === 'pornhub'
+                ? PORNHUB_HEADERS
+                : { 'User-Agent': XV_UA, 'Accept-Language': 'fr-FR,fr;q=0.9,en;q=0.8' },
+            signal: AbortSignal.timeout(cleanSource === 'pornhub' ? 50000 : 20000),
+          });
+          if (!r.ok) {
+            lastErr = `HTTP ${r.status} sur ${target}`;
+            continue;
+          }
+          const html = await r.text();
+          const cards =
+            cleanSource === 'pornhub'
+              ? parsePornhubCardsFromHtml(html, categorySlug, categoryLabel)
+              : parseXvideosCardsFromHtml(html, categorySlug, categoryLabel);
+          if (cards.length > 0) {
+            parsed = cards;
+            break;
+          }
+        } catch (err: any) {
+          lastErr = err?.message || 'Timeout lors du téléchargement';
+        }
+      }
+
+      // Fallback Webmasters JSON search API if Pornhub HTML scrape failed/empty
+      if (cleanSource === 'pornhub' && parsed.length === 0) {
+        const phPage = pageNum + 1;
+        const wmUrl = cleanQuery
+          ? `https://www.pornhub.com/webmasters/search?search=${encodeURIComponent(cleanQuery)}&page=${phPage}&thumbsize=medium`
+          : `https://www.pornhub.com/webmasters/search?category=${encodeURIComponent(String(categorySlug || 'amateur').replace(/_/g, '-'))}&page=${phPage}&thumbsize=medium`;
+        try {
+          const wr = await fetch(wmUrl, {
+            headers: { 'User-Agent': XV_UA, Accept: 'application/json' },
+            signal: AbortSignal.timeout(45000),
+          });
+          if (wr.ok) {
+            const wData: any = await wr.json();
+            const rawVids: any[] = Array.isArray(wData?.videos) ? wData.videos : [];
+            const nowIso = new Date().toISOString();
+            parsed = rawVids
+              .filter((v) => v && v.video_id && v.title && isSafeAdultText(`${v.title} ${v.video_id}`))
+              .map((v) => {
+                const vkey = String(v.video_id);
+                return {
+                  id: `ph-${vkey}`,
+                  sourceId: vkey,
+                  eid: vkey,
+                  title: decodeHtmlEntities(String(v.title)).replace(/\s+/g, ' ').trim(),
+                  thumbnail: String(v.default_thumb || v.thumb || ''),
+                  duration: String(v.duration || '10:00'),
+                  quality: 'HD',
+                  categorySlug: categorySlug || 'amateur',
+                  categoryLabel: categoryLabel || 'Amateur',
+                  categories: [categorySlug || 'amateur'],
+                  sourceUrl: `https://www.pornhub.com/view_video.php?viewkey=${vkey}`,
+                  embedUrl: `https://www.pornhub.com/embed/${vkey}`,
+                  source: 'pornhub' as const,
+                  addedAt: nowIso,
+                  isPublished: true,
+                };
+              });
+          } else {
+            lastErr = `HTTP ${wr.status} webmasters/search`;
+          }
+        } catch (err: any) {
+          lastErr = err?.message || lastErr;
+        }
+      }
+
+      if (cleanSource === 'pornhub' && parsed.length > 0) {
+        pornhubPageCache.set(phCacheKey, { data: parsed, expiresAt: Date.now() + 3 * 60 * 1000 });
+      }
+    }
+
+    if (cleanSource === 'pornhub' && parsed.length === 0 && lastErr) {
+      return res.status(502).json({ success: false, error: `Pornhub indisponible : ${lastErr}` });
     }
 
     const existingCatalog = readAdultCatalog();
