@@ -229,6 +229,7 @@ function syncItemToFirestore(item: any) {
 
 async function syncBatchToFirestore(items: any[]) {
   if (!firestoreDb || firestoreQuotaExceeded || isQuotaExceededToday() || !Array.isArray(items) || items.length === 0) return;
+  if (items.length > 50) return;
   try {
     const chunkSize = 20;
     for (let i = 0; i < items.length; i += chunkSize) {
@@ -247,11 +248,23 @@ async function syncBatchToFirestore(items: any[]) {
           batch.set(doc(firestoreDb, 'catalog', docId), cleaned, { merge: true });
         }
       }
+      const commitPromise = batch.commit();
+      commitPromise.catch((err: any) => checkQuotaError(err));
+      let timer: NodeJS.Timeout | null = null;
       try {
-        await batch.commit();
+        await Promise.race([
+          commitPromise,
+          new Promise<never>((_, reject) => {
+            timer = setTimeout(() => reject(new Error('Firestore write timeout/quota exhausted')), 5000);
+          }),
+        ]);
+        if (timer) clearTimeout(timer);
       } catch (commitErr: any) {
-        if (checkQuotaError(commitErr)) {
-          break; // Stop all further writes immediately on quota limit
+        if (timer) clearTimeout(timer);
+        if (String(commitErr?.message || '').includes('timeout') || checkQuotaError(commitErr)) {
+          firestoreQuotaExceeded = true;
+          markQuotaExceededOnDisk(String(commitErr?.message || 'Firestore write timeout/quota exhausted'));
+          break; // Stop all further writes immediately on quota limit or stall
         }
       }
     }
@@ -293,10 +306,27 @@ function safeFirestoreSet(collectionName: string, docId: string, data: any) {
   if (!firestoreDb || firestoreQuotaExceeded || isQuotaExceededToday() || !collectionName || !docId) return;
   try {
     const cleaned = cleanForFirestore(data);
-    setDoc(doc(firestoreDb, collectionName, String(docId)), cleaned, { merge: true }).catch(err => {
-      if (checkQuotaError(err)) return;
-      console.error(`[Firebase Set Error: ${collectionName}/${docId}]`, err?.message || err);
+    let timer: NodeJS.Timeout | null = null;
+    const writePromise = setDoc(doc(firestoreDb, collectionName, String(docId)), cleaned, { merge: true });
+    writePromise.catch((err) => {
+      checkQuotaError(err);
     });
+    const timeoutPromise = new Promise<never>((_, reject) => {
+      timer = setTimeout(() => reject(new Error('Firestore write timeout/quota exhausted')), 5000);
+    });
+    Promise.race([writePromise, timeoutPromise])
+      .then(() => {
+        if (timer) clearTimeout(timer);
+      })
+      .catch((err) => {
+        if (timer) clearTimeout(timer);
+        if (String(err?.message || '').includes('timeout') || checkQuotaError(err)) {
+          firestoreQuotaExceeded = true;
+          markQuotaExceededOnDisk(String(err?.message || 'Firestore write timeout/quota exhausted'));
+          return;
+        }
+        console.error(`[Firebase Set Error: ${collectionName}/${docId}]`, err?.message || err);
+      });
   } catch (e: any) {
     checkQuotaError(e);
   }
@@ -12897,26 +12927,33 @@ app.post('/api/search-source', async (req, res) => {
       const startPage = ((pageNum - 1) * pagesCountToFetch) + 1;
       const pagesToFetch = Array.from({ length: pagesCountToFetch }, (_, idx) => startPage + idx);
 
-      for (const pNum of pagesToFetch) {
-        if (results.length >= maxResults) break;
-        const pageHtmls = await Promise.all(
-          platDef.paths.map((basePath) => {
-            const url =
-              pNum === 1
-                ? `https://french-stream.net${basePath}`
-                : `https://french-stream.net${basePath.replace(/\/+$/, '')}/page/${pNum}/`;
-            return fetchFromFS(url).catch(() => '').then((html) => ({ basePath, html }));
-          })
-        );
+      const urlTasks = pagesToFetch.flatMap((pNum) =>
+        platDef.paths.map((basePath) => ({
+          pNum,
+          basePath,
+          url:
+            pNum === 1
+              ? `https://french-stream.net${basePath}`
+              : `https://french-stream.net${basePath.replace(/\/+$/, '')}/page/${pNum}/`,
+        }))
+      );
 
-        for (const { basePath, html } of pageHtmls) {
-          if (!html || html.length < 300) continue;
-          const isStv = basePath.includes('/s-tv/') || basePath.includes('/k-drama-');
-          const blocks = html.split(/<div\s+class=["']short["']>/i).slice(1);
-          for (const rawBlock of blocks) {
-            if (results.length >= maxResults) break;
-            addCandidate(rawBlock.slice(0, 3000), basePath, isStv ? true : undefined, requestedPlatformId);
-          }
+      const fetchedPages = await Promise.all(
+        urlTasks.map(async (t) => ({
+          ...t,
+          html: await fetchPlatformHtml(t.url),
+        }))
+      );
+      fetchedPages.sort((a, b) => a.pNum - b.pNum);
+
+      for (const { basePath, html } of fetchedPages) {
+        if (results.length >= maxResults) break;
+        if (!html || html.length < 300) continue;
+        const isStv = basePath.includes('/s-tv/') || basePath.includes('/k-drama-');
+        const blocks = html.split(/<div\s+class=["']short["']>/i).slice(1);
+        for (const rawBlock of blocks) {
+          if (results.length >= maxResults) break;
+          addCandidate(rawBlock.slice(0, 3000), basePath, isStv ? true : undefined, requestedPlatformId);
         }
       }
     } else if (category || type === 'category') {
