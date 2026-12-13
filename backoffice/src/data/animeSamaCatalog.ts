@@ -57,7 +57,7 @@ export const ANIME_SAMA_MASTER_CATALOG: AnimeSamaItem[] = [
     totalSeasons: 2,
     totalEpisodes: 24,
     popularityBadge: '🔥 #1 Anime-Sama 2024-2025',
-    animeSamaUrl: 'https://anime-sama.to/catalogue/solo-leveling/',
+    animeSamaUrl: 'https://anime-sama.tv/catalogue/solo-leveling/',
     availableHosts: ['VIDZY (1080p VF)', 'Sendvid (VOSTFR)', 'Sibnet (VOSTFR)', 'VOE Fast'],
     seasonsList: [
       {
@@ -116,7 +116,7 @@ export const ANIME_SAMA_MASTER_CATALOG: AnimeSamaItem[] = [
     totalSeasons: 1,
     totalEpisodes: 12,
     popularityBadge: '⚡ Succès Planétaire Simulcast',
-    animeSamaUrl: 'https://anime-sama.to/catalogue/dandadan/',
+    animeSamaUrl: 'https://anime-sama.tv/catalogue/dandadan/',
     availableHosts: ['VIDZY (1080p VF)', 'Sendvid (VOSTFR)', 'Sibnet', 'VOE HD'],
     seasonsList: [
       {
@@ -156,7 +156,7 @@ export const ANIME_SAMA_MASTER_CATALOG: AnimeSamaItem[] = [
     totalSeasons: 2,
     totalEpisodes: 47,
     popularityBadge: '🏆 Anime le plus regardé au monde',
-    animeSamaUrl: 'https://anime-sama.to/catalogue/jujutsu-kaisen/',
+    animeSamaUrl: 'https://anime-sama.tv/catalogue/jujutsu-kaisen/',
     availableHosts: ['VIDZY (1080p VF)', 'Sendvid (VOSTFR)', 'Sibnet', 'VOE Fast'],
     seasonsList: [
       {
@@ -205,7 +205,7 @@ export const ANIME_SAMA_MASTER_CATALOG: AnimeSamaItem[] = [
     totalSeasons: 4,
     totalEpisodes: 55,
     popularityBadge: '💎 Masterclass Animation Ufotable',
-    animeSamaUrl: 'https://anime-sama.to/catalogue/demon-slayer/',
+    animeSamaUrl: 'https://anime-sama.tv/catalogue/demon-slayer/',
     availableHosts: ['VIDZY (1080p VF)', 'Sendvid (VOSTFR)', 'Sibnet', 'VOE HD'],
     seasonsList: [
       {
@@ -262,7 +262,7 @@ export const ANIME_SAMA_MASTER_CATALOG: AnimeSamaItem[] = [
     totalSeasons: 1,
     totalEpisodes: 12,
     popularityBadge: '💥 Phénomène Shonen 2024',
-    animeSamaUrl: 'https://anime-sama.to/catalogue/kaiju-no-8/',
+    animeSamaUrl: 'https://anime-sama.tv/catalogue/kaiju-no-8/',
     availableHosts: ['VIDZY (1080p VF)', 'Sendvid (VOSTFR)', 'Sibnet', 'VOE Fast'],
     seasonsList: [
       {
@@ -295,7 +295,7 @@ export const ANIME_SAMA_MASTER_CATALOG: AnimeSamaItem[] = [
     totalSeasons: 21,
     totalEpisodes: 1120,
     popularityBadge: '👑 Roi des Mangas Absolu',
-    animeSamaUrl: 'https://anime-sama.to/catalogue/one-piece/',
+    animeSamaUrl: 'https://anime-sama.tv/catalogue/one-piece/',
     availableHosts: ['VIDZY (1080p VF)', 'Sendvid (VOSTFR)', 'Sibnet (VOSTFR)', 'VOE Fast'],
     seasonsList: [
       {
@@ -336,7 +336,7 @@ export const ANIME_SAMA_MASTER_CATALOG: AnimeSamaItem[] = [
     totalSeasons: 4,
     totalEpisodes: 89,
     popularityBadge: '⚔️ Chef d\'œuvre Légendaire',
-    animeSamaUrl: 'https://anime-sama.to/catalogue/shingeki-no-kyojin/',
+    animeSamaUrl: 'https://anime-sama.tv/catalogue/shingeki-no-kyojin/',
     availableHosts: ['VIDZY (1080p VF)', 'Sendvid (VOSTFR)', 'Sibnet', 'VOE HD'],
     seasonsList: [
       {
@@ -393,7 +393,7 @@ export const ANIME_SAMA_MASTER_CATALOG: AnimeSamaItem[] = [
     totalSeasons: 1,
     totalEpisodes: 28,
     popularityBadge: '⭐ #1 Top All-Time MyAnimeList',
-    animeSamaUrl: 'https://anime-sama.to/catalogue/frieren/',
+    animeSamaUrl: 'https://anime-sama.tv/catalogue/frieren/',
     availableHosts: ['VIDZY (1080p VF)', 'Sendvid (VOSTFR)', 'Sibnet', 'VOE HD'],
     seasonsList: [
       {
@@ -426,7 +426,7 @@ export const ANIME_SAMA_MASTER_CATALOG: AnimeSamaItem[] = [
     totalSeasons: 3,
     totalEpisodes: 39,
     popularityBadge: '⚡ Arc Ultime Épique',
-    animeSamaUrl: 'https://anime-sama.to/catalogue/bleach-thousand-year-blood-war/',
+    animeSamaUrl: 'https://anime-sama.tv/catalogue/bleach-thousand-year-blood-war/',
     availableHosts: ['VIDZY (1080p VF)', 'Sendvid (VOSTFR)', 'Sibnet', 'VOE Fast'],
     seasonsList: [
       {
@@ -475,7 +475,7 @@ export const ANIME_SAMA_MASTER_CATALOG: AnimeSamaItem[] = [
     totalSeasons: 1,
     totalEpisodes: 12,
     popularityBadge: '🪚 Carnage & Frénésie MAPPA',
-    animeSamaUrl: 'https://anime-sama.to/catalogue/chainsaw-man/',
+    animeSamaUrl: 'https://anime-sama.tv/catalogue/chainsaw-man/',
     availableHosts: ['VIDZY (1080p VF)', 'Sendvid (VOSTFR)', 'Sibnet', 'VOE HD'],
     seasonsList: [
       {
@@ -508,7 +508,7 @@ export const ANIME_SAMA_MASTER_CATALOG: AnimeSamaItem[] = [
     totalSeasons: 21,
     totalEpisodes: 500,
     popularityBadge: '🍥 Mythique & Intemporel',
-    animeSamaUrl: 'https://anime-sama.to/catalogue/naruto-shippuden/',
+    animeSamaUrl: 'https://anime-sama.tv/catalogue/naruto-shippuden/',
     availableHosts: ['VIDZY (1080p VF)', 'Sendvid (VOSTFR)', 'Sibnet (VOSTFR)', 'VOE Fast'],
     seasonsList: [
       {
@@ -549,7 +549,7 @@ export const ANIME_SAMA_MASTER_CATALOG: AnimeSamaItem[] = [
     totalSeasons: 9,
     totalEpisodes: 291,
     popularityBadge: '🔥 Monument du Manga',
-    animeSamaUrl: 'https://anime-sama.to/catalogue/dragon-ball-z/',
+    animeSamaUrl: 'https://anime-sama.tv/catalogue/dragon-ball-z/',
     availableHosts: ['VIDZY (1080p VF)', 'Sendvid (VOSTFR)', 'Sibnet', 'VOE Fast'],
     seasonsList: [
       {
@@ -598,7 +598,7 @@ export const ANIME_SAMA_MASTER_CATALOG: AnimeSamaItem[] = [
     totalSeasons: 1,
     totalEpisodes: 37,
     popularityBadge: '🧠 Duel Psychologique Ultime',
-    animeSamaUrl: 'https://anime-sama.to/catalogue/death-note/',
+    animeSamaUrl: 'https://anime-sama.tv/catalogue/death-note/',
     availableHosts: ['VIDZY (1080p VF)', 'Sendvid (VOSTFR)', 'Sibnet', 'VOE HD'],
     seasonsList: [
       {
@@ -631,7 +631,7 @@ export const ANIME_SAMA_MASTER_CATALOG: AnimeSamaItem[] = [
     totalSeasons: 6,
     totalEpisodes: 148,
     popularityBadge: '🐜 Arc Fourmis Chimères Masterclass',
-    animeSamaUrl: 'https://anime-sama.to/catalogue/hunter-x-hunter/',
+    animeSamaUrl: 'https://anime-sama.tv/catalogue/hunter-x-hunter/',
     availableHosts: ['VIDZY (1080p VF)', 'Sendvid (VOSTFR)', 'Sibnet', 'VOE Fast'],
     seasonsList: [
       {
@@ -688,7 +688,7 @@ export const ANIME_SAMA_MASTER_CATALOG: AnimeSamaItem[] = [
     totalSeasons: 2,
     totalEpisodes: 38,
     popularityBadge: '⚽ Égoïsme & Football Explosif',
-    animeSamaUrl: 'https://anime-sama.to/catalogue/blue-lock/',
+    animeSamaUrl: 'https://anime-sama.tv/catalogue/blue-lock/',
     availableHosts: ['VIDZY (1080p VF)', 'Sendvid (VOSTFR)', 'Sibnet', 'VOE HD'],
     seasonsList: [
       {
@@ -729,7 +729,7 @@ export const ANIME_SAMA_MASTER_CATALOG: AnimeSamaItem[] = [
     totalSeasons: 2,
     totalEpisodes: 37,
     popularityBadge: '🥜 Anya & Famille Forger',
-    animeSamaUrl: 'https://anime-sama.to/catalogue/spy-x-family/',
+    animeSamaUrl: 'https://anime-sama.tv/catalogue/spy-x-family/',
     availableHosts: ['VIDZY (1080p VF)', 'Sendvid (VOSTFR)', 'Sibnet', 'VOE Fast'],
     seasonsList: [
       {
@@ -770,7 +770,7 @@ export const ANIME_SAMA_MASTER_CATALOG: AnimeSamaItem[] = [
     totalSeasons: 1,
     totalEpisodes: 13,
     popularityBadge: '👊 Combats Explosifs CloverWorks',
-    animeSamaUrl: 'https://anime-sama.to/catalogue/wind-breaker/',
+    animeSamaUrl: 'https://anime-sama.tv/catalogue/wind-breaker/',
     availableHosts: ['VIDZY (1080p VF)', 'Sendvid (VOSTFR)', 'Sibnet', 'VOE Fast'],
     seasonsList: [
       {
@@ -803,7 +803,7 @@ export const ANIME_SAMA_MASTER_CATALOG: AnimeSamaItem[] = [
     totalSeasons: 3,
     totalEpisodes: 48,
     popularityBadge: '🩸 Unravel & Goules de Tokyo',
-    animeSamaUrl: 'https://anime-sama.to/catalogue/tokyo-ghoul/',
+    animeSamaUrl: 'https://anime-sama.tv/catalogue/tokyo-ghoul/',
     availableHosts: ['VIDZY (1080p VF)', 'Sendvid (VOSTFR)', 'Sibnet', 'VOE Fast'],
     seasonsList: [
       {
@@ -852,7 +852,7 @@ export const ANIME_SAMA_MASTER_CATALOG: AnimeSamaItem[] = [
     totalSeasons: 7,
     totalEpisodes: 159,
     popularityBadge: '🦸 Plus Ultra ! Saison 7',
-    animeSamaUrl: 'https://anime-sama.to/catalogue/boku-no-hero-academia/',
+    animeSamaUrl: 'https://anime-sama.tv/catalogue/boku-no-hero-academia/',
     availableHosts: ['VIDZY (1080p VF)', 'Sendvid (VOSTFR)', 'Sibnet', 'VOE HD'],
     seasonsList: [
       {
@@ -893,7 +893,7 @@ export const ANIME_SAMA_MASTER_CATALOG: AnimeSamaItem[] = [
     totalSeasons: 2,
     totalEpisodes: 48,
     popularityBadge: '⚔️ Épopée Historique Masterclass',
-    animeSamaUrl: 'https://anime-sama.to/catalogue/vinland-saga/',
+    animeSamaUrl: 'https://anime-sama.tv/catalogue/vinland-saga/',
     availableHosts: ['VIDZY (1080p VF)', 'Sendvid (VOSTFR)', 'Sibnet', 'VOE HD'],
     seasonsList: [
       {
@@ -934,7 +934,7 @@ export const ANIME_SAMA_MASTER_CATALOG: AnimeSamaItem[] = [
     totalSeasons: 1,
     totalEpisodes: 64,
     popularityBadge: '🏆 L\'Anime Parfait (Note 9.8/10)',
-    animeSamaUrl: 'https://anime-sama.to/catalogue/fullmetal-alchemist-brotherhood/',
+    animeSamaUrl: 'https://anime-sama.tv/catalogue/fullmetal-alchemist-brotherhood/',
     availableHosts: ['VIDZY (1080p VF)', 'Sendvid (VOSTFR)', 'Sibnet', 'VOE Fast'],
     seasonsList: [
       {
@@ -967,7 +967,7 @@ export const ANIME_SAMA_MASTER_CATALOG: AnimeSamaItem[] = [
     totalSeasons: 0,
     totalEpisodes: 1,
     popularityBadge: '🌸 Chef d’œuvre de Makoto Shinkai',
-    animeSamaUrl: 'https://anime-sama.to/catalogue/kimi-no-na-wa/',
+    animeSamaUrl: 'https://anime-sama.tv/catalogue/kimi-no-na-wa/',
     availableHosts: ['VIDZY (1080p VF)', 'Sendvid (VOSTFR)', 'Sibnet', 'VOE Fast'],
     seasonsList: []
   },
@@ -991,7 +991,7 @@ export const ANIME_SAMA_MASTER_CATALOG: AnimeSamaItem[] = [
     totalSeasons: 0,
     totalEpisodes: 1,
     popularityBadge: '🏰 Oscar du Meilleur Film d\'Animation',
-    animeSamaUrl: 'https://anime-sama.to/catalogue/le-voyage-de-chihiro/',
+    animeSamaUrl: 'https://anime-sama.tv/catalogue/le-voyage-de-chihiro/',
     availableHosts: ['VIDZY (1080p VF)', 'Sendvid (VOSTFR)', 'Sibnet', 'VOE Fast'],
     seasonsList: []
   }

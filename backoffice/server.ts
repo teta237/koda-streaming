@@ -970,7 +970,7 @@ function isExtractablePlayableUrl(url: string): boolean {
   if (isServerUrlDown(low)) return false;
   if (low.includes('.m3u8') || low.includes('.mp4') || low.includes('.webm')) return true;
   if (
-    low.includes('anime-sama.to/catalogue/') && low.includes('#lien=') ||
+    /anime-sama\.[a-z]+\/catalogue\/.*#lien=/i.test(low) ||
     low.includes('ansembed.') ||
     low.includes('vidmoly.') ||
     low.includes('fsvid.') ||
@@ -2144,8 +2144,8 @@ const DEFAULT_SOURCES: ScrapingSourceConfig[] = [
   {
     id: 'anime-sama',
     name: 'Anime-Sama (Mangas & Animes)',
-    domain: 'anime-sama.to',
-    searchUrlTemplate: 'https://anime-sama.to/catalogue/?search={query}',
+    domain: 'anime-sama.tv',
+    searchUrlTemplate: 'https://anime-sama.tv/catalogue/?search={query}',
     category: 'anime',
     engine: 'custom',
     enabled: true,
@@ -2701,12 +2701,12 @@ app.post('/api/multi-inspect', async (req, res) => {
         sourceCandidates.push({
           sourceId: 'anime-sama',
           sourceName: 'Anime-Sama (Mangas & Animes)',
-          domain: 'anime-sama.to',
+          domain: 'anime-sama.tv',
           pingMs: 18,
           status: 'online',
           statusDetails: '🟢 Passerelle Anime Active',
           quality: '1080p FHD (VF & VOSTFR)',
-          url: `https://anime-sama.to/catalogue/?search=${encodeURIComponent(targetQuery)}`,
+          url: `https://anime-sama.tv/catalogue/?search=${encodeURIComponent(targetQuery)}`,
           availableHosts: ['VIDZY (1080p)', 'Sendvid', 'Sibnet']
         });
       } else {
@@ -2729,8 +2729,8 @@ app.post('/api/multi-inspect', async (req, res) => {
       selectedSource = {
         sourceId: mediaType === 'anime' ? 'anime-sama' : 'french-stream',
         sourceName: mediaType === 'anime' ? 'Anime-Sama (Mangas & Animes)' : 'French-Stream (Films & Séries HD)',
-        domain: mediaType === 'anime' ? 'anime-sama.to' : 'french-stream.net',
-        url: mediaType === 'anime' ? `https://anime-sama.to/catalogue/?search=${encodeURIComponent(targetQuery)}` : `https://french-stream.net`
+        domain: mediaType === 'anime' ? 'anime-sama.tv' : 'french-stream.net',
+        url: mediaType === 'anime' ? `https://anime-sama.tv/catalogue/?search=${encodeURIComponent(targetQuery)}` : `https://french-stream.net`
       };
     }
 
@@ -10867,19 +10867,20 @@ async function resolveStreamFromEmbed(embedUrl: string): Promise<{ streamUrl: st
   }
 
   // Anime-Sama on-demand token (#lien=<id>)
-  if (embedUrl.includes('anime-sama.to/catalogue/') && embedUrl.includes('#lien=')) {
+  if (/anime-sama\.[a-z]+\/catalogue\/.*#lien=/i.test(embedUrl)) {
     try {
-      const [pageUrl, hashPart] = embedUrl.split('#lien=');
+      const [rawPageUrl, hashPart] = embedUrl.split('#lien=');
+      const pageUrl = normalizeAnimeSamaUrl(rawPageUrl || '');
       const lid = (hashPart || '').trim();
       if (pageUrl && lid) {
-        const asUa = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36';
-        const pr = await fetch(pageUrl, { headers: { 'User-Agent': asUa, Referer: 'https://anime-sama.to/' }, signal: AbortSignal.timeout(7000) });
+        const asUa = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36';
+        const pr = await fetch(pageUrl, { headers: { 'User-Agent': asUa, Referer: 'https://anime-sama.tv/' }, signal: AbortSignal.timeout(7000) });
         if (pr.ok) {
           const pHtml = await pr.text();
           const cookies = (pr.headers.get('set-cookie') || '').split(',').map(c => c.split(';')[0].trim()).filter(Boolean).join('; ');
           const jm = pHtml.match(/epsJeton\s*=\s*["']([^"']+)["']/);
           if (jm && jm[1]) {
-            const lr = await fetch(`https://anime-sama.to/api/lien.php?j=${encodeURIComponent(jm[1])}&l=${encodeURIComponent(lid)}`, {
+            const lr = await fetch(`https://anime-sama.tv/api/lien.php?j=${encodeURIComponent(jm[1])}&l=${encodeURIComponent(lid)}`, {
               headers: { 'User-Agent': asUa, Referer: pageUrl, ...(cookies ? { Cookie: cookies } : {}) },
               signal: AbortSignal.timeout(6000)
             });
@@ -11222,7 +11223,7 @@ async function resolveStreamFromEmbed(embedUrl: string): Promise<{ streamUrl: st
         headers: {
           'User-Agent': chromeUa,
           'Referer': isAnimeSamaHost
-            ? 'https://anime-sama.to/'
+            ? 'https://anime-sama.tv/'
             : isLuluHost
             ? 'https://w16.french-manga.net/'
             : 'https://french-stream.net/'
@@ -12864,23 +12865,87 @@ app.post('/api/web-radar/resolve-source', async (req, res) => {
 });
 
 // ============================================================================
-// 8. ANIME-SAMA DEDICATED SCRAPING & MASS EXPORT/IMPORT ENGINE (https://anime-sama.to)
+// 8. ANIME-SAMA DEDICATED SCRAPING & MASS EXPORT/IMPORT ENGINE (https://anime-sama.tv)
 // ============================================================================
+
+const ANIME_SAMA_DOMAIN = 'anime-sama.tv';
+function normalizeAnimeSamaUrl(url: string): string {
+  return String(url || '').replace(/anime-sama\.(?:to|fr|me|org|eu|si)/gi, ANIME_SAMA_DOMAIN);
+}
+
+const animeSamaPosterCache = new Map<string, string>();
+
+function extractVerticalPosterFromAnimeSamaHtml(catHtml: string, slug: string): { poster: string; backdrop: string } {
+  const h1Idx = catHtml.indexOf('<h1');
+  const heroHtml = h1Idx > 0 ? catHtml.slice(Math.max(0, h1Idx - 1800), h1Idx + 200) : catHtml.slice(0, 2500);
+
+  const heroTmdb = heroHtml.match(/<img[^>]+src=["'](https:\/\/image\.tmdb\.org\/t\/p\/[^"']+)["']/i)?.[1];
+  const anyTmdb = catHtml.match(/<img[^>]+src=["'](https:\/\/image\.tmdb\.org\/t\/p\/[^"']+)["']/i)?.[1];
+  const heroAnilist = heroHtml.match(/<img[^>]+src=["'](https:\/\/s4\.anilist\.co\/file\/anilistcdn\/media\/anime\/cover\/[^"']+)["']/i)?.[1];
+  const rawGhImg = catHtml.match(/https:\/\/raw\.githubusercontent\.com\/Anime-Sama\/IMG\/img\/contenu\/[^"'\s<>]+\.(?:jpg|jpeg|png|webp)/i)?.[0];
+  const ogImg = catHtml.match(/<meta[^>]+property=["']og:image["'][^>]+content=["']([^"']+)["']/i)?.[1];
+  const imgOeuvre = catHtml.match(/<img[^>]+id=["']imgOeuvre["'][^>]+src=["']([^"']+)["']/i)?.[1];
+  const grandImg = catHtml.match(/\/img\/grandes\/[^"'\s<>]+\.(?:webp|jpg|jpeg|png)/i)?.[0];
+
+  const poster =
+    heroTmdb ||
+    anyTmdb ||
+    heroAnilist ||
+    rawGhImg ||
+    (ogImg && !ogImg.includes('logo') ? ogImg : '') ||
+    imgOeuvre ||
+    `https://cdn.jsdelivr.net/gh/Anime-Sama/IMG@img/contenu/thumb/${slug}.webp`;
+
+  if (slug && (heroTmdb || anyTmdb || heroAnilist)) {
+    animeSamaPosterCache.set(slug, poster);
+  }
+
+  const backdrop = grandImg
+    ? `https://${ANIME_SAMA_DOMAIN}${grandImg}`
+    : `https://${ANIME_SAMA_DOMAIN}/img/grandes/${slug}-1280.webp`;
+
+  return { poster, backdrop };
+}
+
+async function fetchAnimeSamaVerticalPoster(slug: string): Promise<string | null> {
+  if (!slug) return null;
+  const cached = animeSamaPosterCache.get(slug);
+  if (cached) return cached;
+  try {
+    const res = await fetch(`https://${ANIME_SAMA_DOMAIN}/catalogue/${slug}/`, {
+      headers: {
+        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
+        'Referer': `https://${ANIME_SAMA_DOMAIN}/`,
+      },
+      signal: AbortSignal.timeout(5000),
+    });
+    if (!res.ok) return null;
+    const html = await res.text();
+    const { poster } = extractVerticalPosterFromAnimeSamaHtml(html, slug);
+    if (poster && (poster.includes('image.tmdb.org') || poster.includes('anilist'))) {
+      animeSamaPosterCache.set(slug, poster);
+      return poster;
+    }
+    return poster || null;
+  } catch {
+    return null;
+  }
+}
 
 // Live HTTP fetcher for Anime-Sama
 async function fetchFromAnimeSamaLive(urlOrSlug: string): Promise<string> {
   let targetUrl = urlOrSlug.trim();
   if (!targetUrl.startsWith('http')) {
     const cleanSlug = targetUrl.toLowerCase().replace(/[^a-z0-9-]/g, '-').replace(/-+/g, '-');
-    targetUrl = `https://anime-sama.to/catalogue/${cleanSlug}/`;
+    targetUrl = `https://${ANIME_SAMA_DOMAIN}/catalogue/${cleanSlug}/`;
   } else {
-    targetUrl = targetUrl.replace(/anime-sama\.(?:fr|me|org)/g, 'anime-sama.to');
+    targetUrl = normalizeAnimeSamaUrl(targetUrl);
   }
 
   const res = await fetch(targetUrl, {
     headers: {
-      'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
-      'Referer': 'https://anime-sama.to/',
+      'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
+      'Referer': `https://${ANIME_SAMA_DOMAIN}/`,
       'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,image/webp,*/*;q=0.8',
       'Accept-Language': 'fr-FR,fr;q=0.9,en-US;q=0.8,en;q=0.7'
     },
@@ -12903,7 +12968,7 @@ async function scrapeAnimeSamaLiveItem(urlOrSlug: string, publishImmediately: bo
   }
   slug = slug.replace(/^https?:\/\/[^/]+\//, '').replace(/[^a-z0-9-]/gi, '-').toLowerCase().replace(/-+/g, '-').replace(/^-|-$/g, '');
 
-  const baseUrl = `https://anime-sama.to/catalogue/${slug}/`;
+  const baseUrl = `https://${ANIME_SAMA_DOMAIN}/catalogue/${slug}/`;
   logs.push(`[1/4 Connexion Anime-Sama] Analyse de la fiche officielle : ${baseUrl}`);
 
   let catHtml = '';
@@ -12930,20 +12995,13 @@ async function scrapeAnimeSamaLiveItem(urlOrSlug: string, publishImmediately: bo
     title = slug.split('-').map(w => w.charAt(0).toUpperCase() + w.slice(1)).join(' ');
   }
 
-  // 2. Extract Posters & Covers directly from Anime-Sama HTML (prioritizing the exact left poster TMDB/IMG card)
+  // 2. Extract Posters & Covers directly from Anime-Sama HTML (prioritizing the exact left vertical poster TMDB/IMG card)
   let poster = '';
   let backdrop = '';
   if (catHtml) {
-    const tmdbPoster = catHtml.match(/<img[^>]+src=["'](https:\/\/image\.tmdb\.org\/t\/p\/[^"']+)["']/i);
-    const rawGhImg = catHtml.match(/https:\/\/raw\.githubusercontent\.com\/Anime-Sama\/IMG\/img\/contenu\/[^"'\s<>]+\.(?:jpg|jpeg|png|webp)/i);
-    const grandImg = catHtml.match(/\/img\/grandes\/[^"'\s<>]+\.(?:webp|jpg|jpeg|png)/i);
-    const ogImg = catHtml.match(/<meta[^>]+property=["']og:image["'][^>]+content=["']([^"']+)["']/i);
-    const imgOeuvre = catHtml.match(/<img[^>]+id=["']imgOeuvre["'][^>]+src=["']([^"']+)["']/i);
-    if (tmdbPoster) poster = tmdbPoster[1];
-    else if (rawGhImg) poster = rawGhImg[0];
-    else if (ogImg && !ogImg[1].includes('logo')) poster = ogImg[1];
-    else if (imgOeuvre) poster = imgOeuvre[1];
-    if (grandImg) backdrop = `https://anime-sama.to${grandImg[0]}`;
+    const extracted = extractVerticalPosterFromAnimeSamaHtml(catHtml, slug);
+    poster = extracted.poster;
+    backdrop = extracted.backdrop;
   }
   if (!poster) {
     poster = `https://cdn.jsdelivr.net/gh/Anime-Sama/IMG@img/contenu/thumb/${slug}.webp`;
@@ -12954,7 +13012,7 @@ async function scrapeAnimeSamaLiveItem(urlOrSlug: string, publishImmediately: bo
     poster = official.poster;
   }
   if (!backdrop) {
-    backdrop = official?.backdrop || `https://anime-sama.to/img/grandes/${slug}-1280.webp`;
+    backdrop = official?.backdrop || `https://${ANIME_SAMA_DOMAIN}/img/grandes/${slug}-1280.webp`;
   }
 
   // 3. Extract Synopsis & Genres
@@ -13039,23 +13097,43 @@ async function scrapeAnimeSamaLiveItem(urlOrSlug: string, publishImmediately: bo
     return { host: 'ansembed', hostLabel: `Lecteur ${pIdx + 1}` };
   };
 
-  for (const sub of subPathsToProbe) {
-    const subPageUrl = `${baseUrl}${sub.path}/`;
-    try {
-      const pageRes = await fetch(subPageUrl, {
-        headers: { 'User-Agent': asUa, 'Referer': baseUrl },
-        signal: AbortSignal.timeout(8000)
-      });
-      if (!pageRes.ok) continue;
+  // Parallel fetch of all subpaths in batches of 6 (~2-3s instead of ~30s for multi-season animes)
+  const fetchedSubPages: Array<{ sub: typeof subPathsToProbe[number]; subPageUrl: string; pageHtml: string; fallbackEpCode: string }> = [];
+  for (let b = 0; b < subPathsToProbe.length; b += 6) {
+    const batch = subPathsToProbe.slice(b, b + 6);
+    const batchResults = await Promise.all(
+      batch.map(async (sub) => {
+        const subPageUrl = `${baseUrl}${sub.path}/`;
+        try {
+          const pageRes = await fetch(subPageUrl, {
+            headers: { 'User-Agent': asUa, 'Referer': baseUrl },
+            signal: AbortSignal.timeout(8000)
+          });
+          if (!pageRes.ok) return null;
+          const pageHtml = await pageRes.text();
+          let fallbackEpCode = '';
+          if (!/var\s+eps\d+\s*=/i.test(pageHtml)) {
+            const epJsRes = await fetch(`${subPageUrl}episodes.js`, {
+              headers: { 'User-Agent': asUa, 'Referer': baseUrl },
+              signal: AbortSignal.timeout(4000)
+            }).catch(() => null);
+            if (epJsRes && epJsRes.ok) {
+              fallbackEpCode = await epJsRes.text();
+            }
+          }
+          return { sub, subPageUrl, pageHtml, fallbackEpCode };
+        } catch {
+          return null;
+        }
+      })
+    );
+    for (const r of batchResults) {
+      if (r) fetchedSubPages.push(r);
+    }
+  }
 
-      const pageHtml = await pageRes.text();
-      const cookies = (pageRes.headers.get('set-cookie') || '')
-        .split(',')
-        .map((c) => c.split(';')[0].trim())
-        .filter(Boolean)
-        .join('; ');
-      const jetonMatch = pageHtml.match(/epsJeton\s*=\s*["']([^"']+)["']/);
-      const epsJeton = jetonMatch ? jetonMatch[1] : '';
+  for (const { sub, subPageUrl, pageHtml, fallbackEpCode } of fetchedSubPages) {
+    try {
       let epsMeta: Record<string, any> = {};
       try {
         const metaM = pageHtml.match(/epsMeta\s*=\s*(\{[\s\S]*?\});/);
@@ -13063,15 +13141,8 @@ async function scrapeAnimeSamaLiveItem(urlOrSlug: string, publishImmediately: bo
       } catch {}
 
       let varMatches = [...pageHtml.matchAll(/var\s+(eps\d+)\s*=\s*\[([\s\S]*?)\];/g)];
-      if (varMatches.length === 0) {
-        const epJsRes = await fetch(`${subPageUrl}episodes.js`, {
-          headers: { 'User-Agent': asUa, 'Referer': baseUrl },
-          signal: AbortSignal.timeout(4000)
-        }).catch(() => null);
-        if (epJsRes && epJsRes.ok) {
-          const epCode = await epJsRes.text();
-          varMatches = [...epCode.matchAll(/var\s+(eps\d+)\s*=\s*\[([\s\S]*?)\];/g)];
-        }
+      if (varMatches.length === 0 && fallbackEpCode) {
+        varMatches = [...fallbackEpCode.matchAll(/var\s+(eps\d+)\s*=\s*\[([\s\S]*?)\];/g)];
       }
       if (varMatches.length === 0) continue;
 
@@ -13148,7 +13219,7 @@ async function scrapeAnimeSamaLiveItem(urlOrSlug: string, publishImmediately: bo
 
       totalDiscoveredEpisodes += maxEpisodes;
     } catch {
-      // Continue probing other subpaths
+      // Continue processing other subpaths
     }
   }
 
@@ -13272,7 +13343,7 @@ async function scrapeAnimeSamaLiveItem(urlOrSlug: string, publishImmediately: bo
     seasons: assembledSeasons,
     cast: [masterMatch?.studio || 'Studio Animation', 'Doublage VF Officiel', 'Seiyū Japonais'],
     director: masterMatch?.studio || 'Production Anime-Sama',
-    sourceSite: 'anime-sama.to',
+    sourceSite: 'anime-sama.tv',
     grabbedAt: new Date().toISOString(),
     isPublished: publishImmediately === true,
     publishedAt: publishImmediately === true ? new Date().toISOString() : undefined,
@@ -13361,7 +13432,7 @@ async function findAnimeSamaSlugForTitle(rawTitle: string): Promise<string | nul
   });
   if (master) return master.slug;
 
-  const asUa = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36';
+  const asUa = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36';
   const slugify = (s: string) =>
     s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
 
@@ -13373,8 +13444,8 @@ async function findAnimeSamaSlugForTitle(rawTitle: string): Promise<string | nul
     const directSlug = slugify(cand);
     if (directSlug.length >= 2) {
       try {
-        const probe = await fetch(`https://anime-sama.to/catalogue/${directSlug}/`, {
-          headers: { 'User-Agent': asUa, 'Referer': 'https://anime-sama.to/' },
+        const probe = await fetch(`https://${ANIME_SAMA_DOMAIN}/catalogue/${directSlug}/`, {
+          headers: { 'User-Agent': asUa, 'Referer': `https://${ANIME_SAMA_DOMAIN}/` },
           signal: AbortSignal.timeout(4500),
         });
         if (probe.ok) {
@@ -13387,14 +13458,14 @@ async function findAnimeSamaSlugForTitle(rawTitle: string): Promise<string | nul
 
   for (const cand of candidates) {
     try {
-      const searchUrl = `https://anime-sama.to/catalogue/?search=${encodeURIComponent(cand)}`;
+      const searchUrl = `https://${ANIME_SAMA_DOMAIN}/catalogue/?search=${encodeURIComponent(cand)}`;
       const sRes = await fetch(searchUrl, {
-        headers: { 'User-Agent': asUa, 'Referer': 'https://anime-sama.to/catalogue/' },
+        headers: { 'User-Agent': asUa, 'Referer': `https://${ANIME_SAMA_DOMAIN}/catalogue/` },
         signal: AbortSignal.timeout(5500),
       });
       if (sRes.ok) {
         const sHtml = await sRes.text();
-        const cardMatches = [...sHtml.matchAll(/href=["']https?:\/\/anime-sama\.to\/catalogue\/([a-z0-9-]+)\/?["']/gi)];
+        const cardMatches = [...sHtml.matchAll(/href=["']https?:\/\/anime-sama\.[a-z]+\/catalogue\/([a-z0-9-]+)\/?["']/gi)];
         const seen = new Set<string>();
         for (const cm of cardMatches) {
           const candSlug = cm[1].toLowerCase();
@@ -13424,7 +13495,7 @@ function isAnimeMigratedToAnimeSama(item: any): boolean {
       }
     }
   }
-  return allUrls.some((u) => /ansembed\.|vidmoly\.|anime-sama\.to\/catalogue\/.*#lien=/i.test(u));
+  return allUrls.some((u) => /ansembed\.|vidmoly\.|anime-sama\.[a-z]+\/catalogue\/.*#lien=/i.test(u));
 }
 
 app.get('/api/animes/migration-status', (_req, res) => {
@@ -13498,21 +13569,24 @@ app.post('/api/animes/migrate-to-anime-sama', async (req, res) => {
 
       const alreadyHasAnsembed = isAnimeMigratedToAnimeSama(item);
       if (alreadyHasAnsembed && req.body?.force !== true && !slugOverride) {
-        // Still re-sort servers so Anime-Sama is #1 and Vidzy is last
+        // Rewrite any legacy anime-sama.to links to anime-sama.tv & re-sort servers (Anime-Sama #1, Vidzy last)
+        const rewriteSrv = (s: any) => s?.embedUrl ? { ...s, embedUrl: normalizeAnimeSamaUrl(String(s.embedUrl)) } : s;
         if (Array.isArray(item.seasons)) {
           item.seasons = item.seasons.map((s: any) => ({
             ...s,
             episodes: Array.isArray(s.episodes)
               ? s.episodes.map((ep: any) => {
-                  const sorted = prioritizeWorkingServers(ep.servers || []);
-                  return { ...ep, servers: sorted, directVideoUrl: sorted[0]?.embedUrl || ep.directVideoUrl };
+                  const sorted = prioritizeWorkingServers((ep.servers || []).map(rewriteSrv));
+                  const normalizedDirect = ep.directVideoUrl ? normalizeAnimeSamaUrl(String(ep.directVideoUrl)) : '';
+                  return { ...ep, servers: sorted, directVideoUrl: sorted[0]?.embedUrl || normalizedDirect };
                 })
               : s.episodes,
           }));
         }
         if (Array.isArray(item.servers)) {
-          item.servers = prioritizeWorkingServers(item.servers);
-          item.directVideoUrl = item.servers[0]?.embedUrl || item.seasons?.[0]?.episodes?.[0]?.directVideoUrl || item.directVideoUrl;
+          item.servers = prioritizeWorkingServers(item.servers.map(rewriteSrv));
+          const normalizedTopDirect = item.directVideoUrl ? normalizeAnimeSamaUrl(String(item.directVideoUrl)) : '';
+          item.directVideoUrl = item.servers[0]?.embedUrl || item.seasons?.[0]?.episodes?.[0]?.directVideoUrl || normalizedTopDirect;
         }
         skippedCount++;
         details.push({ title: item.title, status: 'already_migrated' });
@@ -13683,34 +13757,36 @@ app.post('/api/anime-sama/search', async (req, res) => {
       return true;
     });
 
-    // Mark existing matches in catalog
+    // Mark existing matches in catalog (restore vertical poster priority!)
     const enrichedResults = results.map(a => {
       const existingMatch = findExistingMedia({ title: a.title, url: a.animeSamaUrl }, currentCatalog);
       const official = findOfficialCover(a.title);
       const thumbPoster = `https://cdn.jsdelivr.net/gh/Anime-Sama/IMG@img/contenu/thumb/${a.slug}.webp`;
+      const verticalPoster = animeSamaPosterCache.get(a.slug) || (official ? official.poster : a.poster) || thumbPoster;
       return {
         ...a,
-        animeSamaUrl: `https://anime-sama.to/catalogue/${a.slug}/`,
-        poster: thumbPoster || (official ? official.poster : a.poster),
-        backdrop: official ? official.backdrop : `https://anime-sama.to/img/grandes/${a.slug}-1280.webp`,
+        animeSamaUrl: `https://${ANIME_SAMA_DOMAIN}/catalogue/${a.slug}/`,
+        poster: verticalPoster,
+        backdrop: official ? official.backdrop : `https://${ANIME_SAMA_DOMAIN}/img/grandes/${a.slug}-1280.webp`,
         alreadyImported: Boolean(existingMatch),
         existingCatalogTitle: existingMatch?.title,
         existingCatalogId: existingMatch?.id
       };
     });
 
-    // Live search on anime-sama.to/catalogue/?search=... when user types a query
+    // Live search on anime-sama.tv/catalogue/?search=... when user types a query
     if (cleanQ.length >= 2) {
       try {
-        const asUa = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36';
-        const liveRes = await fetch(`https://anime-sama.to/catalogue/?search=${encodeURIComponent(cleanQ)}`, {
-          headers: { 'User-Agent': asUa, 'Referer': 'https://anime-sama.to/catalogue/' },
+        const asUa = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36';
+        const liveRes = await fetch(`https://${ANIME_SAMA_DOMAIN}/catalogue/?search=${encodeURIComponent(cleanQ)}`, {
+          headers: { 'User-Agent': asUa, 'Referer': `https://${ANIME_SAMA_DOMAIN}/catalogue/` },
           signal: AbortSignal.timeout(6000)
         });
         if (liveRes.ok) {
           const liveHtml = await liveRes.text();
           const seenSlugs = new Set(enrichedResults.map((x: any) => x.slug));
-          const cardRe = /<a[^>]+href=["']https?:\/\/anime-sama\.to\/catalogue\/([a-z0-9-]+)\/?["'][^>]*>([\s\S]*?)<\/a>/gi;
+          const cardRe = /<a[^>]+href=["']https?:\/\/anime-sama\.[a-z]+\/catalogue\/([a-z0-9-]+)\/?["'][^>]*>([\s\S]*?)<\/a>/gi;
+          const liveCandidates: Array<{ cSlug: string; cTitle: string; cPoster: string }> = [];
           let cm;
           while ((cm = cardRe.exec(liveHtml)) !== null) {
             const cSlug = cm[1].toLowerCase();
@@ -13720,9 +13796,20 @@ app.post('/api/anime-sama/search', async (req, res) => {
             const tMatch = inner.match(/<h[12][^>]*>([\s\S]*?)<\/h[12]>/i) || inner.match(/alt=["']([^"']+)["']/i);
             const cTitle = (tMatch ? tMatch[1].replace(/<[^>]+>/g, '').trim() : '') || cSlug.split('-').map((w: string) => w.charAt(0).toUpperCase() + w.slice(1)).join(' ');
             const imgMatch = inner.match(/<img[^>]+src=["']([^"']+)["']/i);
-            const cPoster = imgMatch ? imgMatch[1] : `https://raw.githubusercontent.com/Anime-Sama/IMG/img/contenu/${cSlug}.jpg`;
-            const existingMatch = findExistingMedia({ title: cTitle, url: `https://anime-sama.to/catalogue/${cSlug}/` }, currentCatalog);
+            const cPoster = imgMatch ? imgMatch[1] : `https://cdn.jsdelivr.net/gh/Anime-Sama/IMG@img/contenu/thumb/${cSlug}.webp`;
+            liveCandidates.push({ cSlug, cTitle, cPoster });
+          }
+
+          // Enrich the first 12 live hits with exact vertical TMDB/AniList posters from each fiche in parallel
+          const verticalPosters = await Promise.all(
+            liveCandidates.slice(0, 12).map(({ cSlug }) => fetchAnimeSamaVerticalPoster(cSlug).catch(() => null))
+          );
+
+          liveCandidates.forEach(({ cSlug, cTitle, cPoster }, idx) => {
+            const existingMatch = findExistingMedia({ title: cTitle, url: `https://${ANIME_SAMA_DOMAIN}/catalogue/${cSlug}/` }, currentCatalog);
             const official = findOfficialCover(cTitle);
+            const resolvedVertical = (idx < 12 ? verticalPosters[idx] : null) || animeSamaPosterCache.get(cSlug);
+            const finalPoster = resolvedVertical || (official ? official.poster : cPoster);
             enrichedResults.push({
               id: `as-${cSlug}`,
               slug: cSlug,
@@ -13736,14 +13823,14 @@ app.post('/api/anime-sama/search', async (req, res) => {
               totalSeasons: 1,
               totalEpisodes: 24,
               synopsis: `Animé disponible sur Anime-Sama (${cTitle}).`,
-              animeSamaUrl: `https://anime-sama.to/catalogue/${cSlug}/`,
-              poster: official ? official.poster : cPoster,
-              backdrop: official ? official.backdrop : cPoster,
+              animeSamaUrl: `https://${ANIME_SAMA_DOMAIN}/catalogue/${cSlug}/`,
+              poster: finalPoster,
+              backdrop: official ? official.backdrop : `https://${ANIME_SAMA_DOMAIN}/img/grandes/${cSlug}-1280.webp`,
               alreadyImported: Boolean(existingMatch),
               existingCatalogTitle: existingMatch?.title,
               existingCatalogId: existingMatch?.id
             } as any);
-          }
+          });
         }
       } catch {}
     }
@@ -13760,7 +13847,7 @@ app.post('/api/anime-sama/search', async (req, res) => {
   }
 });
 
-// 8b. Anime-Sama Deep Inspect API (Live Scrape https://anime-sama.to + Seasons, episodes & video server details)
+// 8b. Anime-Sama Deep Inspect API (Live Scrape https://anime-sama.tv + Seasons, episodes & video server details)
 app.post('/api/anime-sama/inspect', async (req, res) => {
   try {
     const { slug, title, url } = req.body;

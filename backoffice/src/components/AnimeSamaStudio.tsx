@@ -523,7 +523,7 @@ export const AnimeSamaStudio: React.FC<AnimeSamaStudioProps> = ({
             <Link className="w-4 h-4 text-purple-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
             <input
               type="text"
-              placeholder="Coller un lien officiel Anime-Sama (ex: https://anime-sama.to/catalogue/solo-leveling/) ou un nom d'animé..."
+              placeholder="Coller un lien officiel Anime-Sama (ex: https://anime-sama.tv/catalogue/solo-leveling/) ou un nom d'animé..."
               value={directScrapeUrl}
               onChange={(e) => setDirectScrapeUrl(e.target.value)}
               className="w-full pl-10 pr-4 py-2.5 bg-zinc-950 border border-zinc-800 rounded-xl text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-purple-500 focus:ring-1 focus:ring-purple-500 transition-all"
@@ -862,13 +862,13 @@ export const AnimeSamaStudio: React.FC<AnimeSamaStudioProps> = ({
 
                   <div className="flex items-center gap-2 pt-2">
                     <a
-                      href={inspectingItem.animeSamaUrl || `https://anime-sama.to/catalogue/${inspectingItem.slug}/`}
+                      href={inspectingItem.animeSamaUrl || `https://anime-sama.tv/catalogue/${inspectingItem.slug}/`}
                       target="_blank"
                       rel="noopener noreferrer"
                       className="text-xs text-purple-400 hover:text-purple-300 flex items-center gap-1 font-semibold underline"
                     >
                       <ExternalLink className="w-3.5 h-3.5" />
-                      Voir la fiche source sur Anime-Sama (https://anime-sama.to)
+                      Voir la fiche source sur Anime-Sama (https://anime-sama.tv)
                     </a>
                   </div>
                 </div>

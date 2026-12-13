@@ -135,8 +135,8 @@ export const FrenchMangaStudio: React.FC<FrenchMangaStudioProps> = ({
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [isSearching, setIsSearching] = useState<boolean>(false);
 
-  // Direct Scrape Input (URL or newsId, e.g. https://anime-sama.to/catalogue/solo-leveling/ or https://w16.french-manga.net/index.php?newsid=1499021)
-  const [directUrl, setDirectUrl] = useState<string>('https://anime-sama.to/catalogue/solo-leveling/');
+  // Direct Scrape Input (URL or newsId, e.g. https://anime-sama.tv/catalogue/solo-leveling/ or https://w16.french-manga.net/index.php?newsid=1499021)
+  const [directUrl, setDirectUrl] = useState<string>('https://anime-sama.tv/catalogue/solo-leveling/');
   const [isDirectScraping, setIsDirectScraping] = useState<boolean>(false);
 
   // Mass Selection State
@@ -316,7 +316,7 @@ export const FrenchMangaStudio: React.FC<FrenchMangaStudioProps> = ({
       rawTitle: a.originalTitle || a.title,
       year: a.year || 2025,
       poster: a.poster,
-      url: a.animeSamaUrl || `https://anime-sama.to/catalogue/${a.slug}/`,
+      url: a.animeSamaUrl || `https://anime-sama.tv/catalogue/${a.slug}/`,
       version: Array.isArray(a.languages) ? a.languages.join(' • ') : 'VOSTFR • VF',
       eps: `${a.totalEpisodes || 24} éps`,
       sourceSite: 'anime-sama',
@@ -397,7 +397,7 @@ export const FrenchMangaStudio: React.FC<FrenchMangaStudioProps> = ({
     setCurrentPage(1);
     setDirectUrl(
       nextSource === 'anime-sama'
-        ? 'https://anime-sama.to/catalogue/solo-leveling/'
+        ? 'https://anime-sama.tv/catalogue/solo-leveling/'
         : 'https://w16.french-manga.net/index.php?newsid=1499021'
     );
     if (searchQuery.trim()) {
@@ -690,7 +690,7 @@ export const FrenchMangaStudio: React.FC<FrenchMangaStudioProps> = ({
 
           <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3 shrink-0">
             <a
-              href={animeSource === 'anime-sama' ? 'https://anime-sama.to/catalogue/' : 'https://w16.french-manga.net/'}
+              href={animeSource === 'anime-sama' ? 'https://anime-sama.tv/catalogue/' : 'https://w16.french-manga.net/'}
               target="_blank"
               rel="noreferrer"
               className="flex items-center justify-center gap-2 px-4 py-2.5 rounded-2xl bg-zinc-800/80 hover:bg-zinc-700 text-zinc-200 text-xs font-bold border border-zinc-700/80 transition-all cursor-pointer"
@@ -724,7 +724,7 @@ export const FrenchMangaStudio: React.FC<FrenchMangaStudioProps> = ({
                   : 'bg-zinc-900 text-zinc-400 hover:text-white border border-zinc-800'
               }`}
             >
-              <span>🔥 Anime-Sama (anime-sama.to)</span>
+              <span>🔥 Anime-Sama (anime-sama.tv)</span>
               <span className="px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300 text-[10px]">Recommandé</span>
             </button>
             <button

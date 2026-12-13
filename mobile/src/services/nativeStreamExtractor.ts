@@ -140,14 +140,15 @@ export async function extractStreamLocally(embedUrl: string): Promise<ExtractedS
   }
 
   // 0. Anime-Sama on-demand link token (#lien=<id>) -> resolve real embed on the phone (zero VPS 429 rate-limit!)
-  if (embedUrl.includes('anime-sama.to/catalogue/') && embedUrl.includes('#lien=')) {
+  if (/anime-sama\.[a-z]+\/catalogue\/.*#lien=/i.test(embedUrl)) {
     try {
-      const [pageUrl, hashPart] = embedUrl.split('#lien=');
+      const [rawPageUrl, hashPart] = embedUrl.split('#lien=');
+      const pageUrl = (rawPageUrl || '').replace(/anime-sama\.(?:to|fr|me|org|eu|si)/gi, 'anime-sama.tv');
       const lid = (hashPart || '').trim();
       if (pageUrl && lid) {
         let jetonEntry = animeSamaJetonCache.get(pageUrl);
         if (!jetonEntry || jetonEntry.expiresAt <= now) {
-          const pageHtml = await nativeGetText(pageUrl, { Referer: 'https://anime-sama.to/' }, 8000);
+          const pageHtml = await nativeGetText(pageUrl, { Referer: 'https://anime-sama.tv/' }, 8000);
           const jm = pageHtml.match(/epsJeton\s*=\s*["']([^"']+)["']/);
           if (jm && jm[1]) {
             jetonEntry = { jeton: jm[1], expiresAt: now + 3600000 };
@@ -155,7 +156,7 @@ export async function extractStreamLocally(embedUrl: string): Promise<ExtractedS
           }
         }
         if (jetonEntry?.jeton) {
-          const apiUrl = `https://anime-sama.to/api/lien.php?j=${encodeURIComponent(jetonEntry.jeton)}&l=${encodeURIComponent(lid)}`;
+          const apiUrl = `https://anime-sama.tv/api/lien.php?j=${encodeURIComponent(jetonEntry.jeton)}&l=${encodeURIComponent(lid)}`;
           const rawJson = await nativeGetText(apiUrl, { Referer: pageUrl }, 7000);
           const parsed = JSON.parse(rawJson);
           if (parsed && typeof parsed.u === 'string' && parsed.u.startsWith('http')) {
@@ -497,7 +498,7 @@ export async function extractStreamLocally(embedUrl: string): Promise<ExtractedS
       const referers = isLuluFamily
         ? ['https://french-stream.net/', 'https://w16.french-manga.net/', `${origin}/`]
         : isAnimeSamaHost
-        ? ['https://anime-sama.to/', `${origin}/`]
+        ? ['https://anime-sama.tv/', `${origin}/`]
         : ['https://french-stream.net/'];
       let html = '';
       let unpackedMedia: { url: string; type: 'hls' | 'mp4' } | null = null;
