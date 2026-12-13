@@ -53792,8 +53792,10 @@ var _catalogDbCache = null;
 var _adminCatalogResponseCache = null;
 var _mobileCatalogResponseCache = null;
 var _mobileCatalogLiteResponseCache = null;
-function invalidateCatalogCaches() {
-  _catalogDbCache = null;
+var _lastBackupCatalogCount = 0;
+var _lastBackupWriteAt = 0;
+var _deferredCatalogBroadcastTimer = null;
+function invalidateResponseCachesOnly() {
   _adminCatalogResponseCache = null;
   _mobileCatalogResponseCache = null;
   _mobileCatalogLiteResponseCache = null;
@@ -53806,6 +53808,7 @@ function readCatalogDb() {
       const parsed = JSON.parse(data);
       if (Array.isArray(parsed)) {
         _catalogDbCache = parsed.filter((m) => m && !DEAD_SHORT_IDS.has(String(m.id || "")));
+        if (_lastBackupCatalogCount === 0) _lastBackupCatalogCount = _catalogDbCache.length;
         return _catalogDbCache;
       }
     }
@@ -53814,6 +53817,7 @@ function readCatalogDb() {
       const backupParsed = JSON.parse(backupData);
       if (Array.isArray(backupParsed)) {
         _catalogDbCache = backupParsed.filter((m) => m && !DEAD_SHORT_IDS.has(String(m.id || "")));
+        if (_lastBackupCatalogCount === 0) _lastBackupCatalogCount = _catalogDbCache.length;
         return _catalogDbCache;
       }
     }
@@ -53835,21 +53839,13 @@ async function flushCatalogToDiskAsync() {
     const tmpPath = `${CATALOG_DB_PATH}.tmp`;
     await import_fs.default.promises.writeFile(tmpPath, jsonStr, "utf8");
     await import_fs.default.promises.rename(tmpPath, CATALOG_DB_PATH);
-    let allowBackupOverwrite = true;
-    try {
-      if (import_fs.default.existsSync(CATALOG_BACKUP_PATH)) {
-        const prevRaw = await import_fs.default.promises.readFile(CATALOG_BACKUP_PATH, "utf8");
-        const prevArr = JSON.parse(prevRaw);
-        if (Array.isArray(prevArr) && prevArr.length > 50 && snapshot.length < prevArr.length * 0.7) {
-          allowBackupOverwrite = false;
-          console.warn(`[DB Safety] Backup pr\xE9serv\xE9 (${prevArr.length} titres > ${snapshot.length})`);
-        }
-      }
-    } catch {
-    }
-    if (allowBackupOverwrite) {
-      await import_fs.default.promises.writeFile(CATALOG_BACKUP_PATH, jsonStr, "utf8").catch(() => {
-      });
+    const now = Date.now();
+    if (now - _lastBackupWriteAt >= 6e4 && (_lastBackupCatalogCount <= 50 || snapshot.length >= _lastBackupCatalogCount * 0.7)) {
+      const tmpBackupPath = `${CATALOG_BACKUP_PATH}.tmp`;
+      await import_fs.default.promises.copyFile(CATALOG_DB_PATH, tmpBackupPath);
+      await import_fs.default.promises.rename(tmpBackupPath, CATALOG_BACKUP_PATH);
+      _lastBackupCatalogCount = snapshot.length;
+      _lastBackupWriteAt = now;
     }
   } catch (err) {
     console.error("[DB] Erreur \xE9criture asynchrone catalogue:", err);
@@ -53858,7 +53854,7 @@ async function flushCatalogToDiskAsync() {
     if (_pendingCatalogWriteData) {
       setTimeout(() => {
         flushCatalogToDiskAsync();
-      }, 200);
+      }, 500);
     }
   }
 }
@@ -53867,11 +53863,21 @@ function flushCatalogWriteSync() {
     clearTimeout(_pendingCatalogWriteTimer);
     _pendingCatalogWriteTimer = null;
   }
+  if (_deferredCatalogBroadcastTimer) {
+    clearTimeout(_deferredCatalogBroadcastTimer);
+    _deferredCatalogBroadcastTimer = null;
+  }
   if (_pendingCatalogWriteData) {
     try {
       const jsonStr = JSON.stringify(_pendingCatalogWriteData);
-      import_fs.default.writeFileSync(CATALOG_DB_PATH, jsonStr, "utf8");
-      import_fs.default.writeFileSync(CATALOG_BACKUP_PATH, jsonStr, "utf8");
+      const tmpPath = `${CATALOG_DB_PATH}.tmp`;
+      import_fs.default.writeFileSync(tmpPath, jsonStr, "utf8");
+      import_fs.default.renameSync(tmpPath, CATALOG_DB_PATH);
+      if (_lastBackupCatalogCount <= 50 || _pendingCatalogWriteData.length >= _lastBackupCatalogCount * 0.7) {
+        const tmpBackupPath = `${CATALOG_BACKUP_PATH}.tmp`;
+        import_fs.default.copyFileSync(CATALOG_DB_PATH, tmpBackupPath);
+        import_fs.default.renameSync(tmpBackupPath, CATALOG_BACKUP_PATH);
+      }
       _pendingCatalogWriteData = null;
     } catch {
     }
@@ -53885,26 +53891,41 @@ process.on("SIGTERM", () => {
   flushCatalogWriteSync();
   process.exit(0);
 });
-function writeCatalogDb(catalog) {
+function writeCatalogDb(catalog, opts) {
   try {
     if (Array.isArray(catalog)) {
-      invalidateCatalogCaches();
       const filtered = catalog.filter((m) => m && !DEAD_SHORT_IDS.has(String(m.id || "")));
       _catalogDbCache = filtered;
       _pendingCatalogWriteData = filtered;
       if (_pendingCatalogWriteTimer) clearTimeout(_pendingCatalogWriteTimer);
+      const debounceMs = Math.max(500, opts?.debounceMs ?? 4e3);
       _pendingCatalogWriteTimer = setTimeout(() => {
         _pendingCatalogWriteTimer = null;
         flushCatalogToDiskAsync();
-      }, 1200);
-      if (firestoreDb && !firestoreQuotaExceeded && !isQuotaExceededToday()) {
-        syncBatchToFirestore(filtered);
+      }, debounceMs);
+      if (opts?.skipBroadcast) {
+        if (_deferredCatalogBroadcastTimer) clearTimeout(_deferredCatalogBroadcastTimer);
+        _deferredCatalogBroadcastTimer = setTimeout(() => {
+          _deferredCatalogBroadcastTimer = null;
+          invalidateResponseCachesOnly();
+          const current = _catalogDbCache || filtered;
+          broadcastMobileSync("catalog_updated", {
+            count: current.length,
+            publishedCount: current.filter((m) => m.isPublished !== false).length,
+            lastUpdated: (/* @__PURE__ */ new Date()).toISOString()
+          });
+        }, 1e4);
+      } else {
+        invalidateResponseCachesOnly();
+        if (firestoreDb && !firestoreQuotaExceeded && !isQuotaExceededToday()) {
+          syncBatchToFirestore(filtered);
+        }
+        broadcastMobileSync("catalog_updated", {
+          count: filtered.length,
+          publishedCount: filtered.filter((m) => m.isPublished !== false).length,
+          lastUpdated: (/* @__PURE__ */ new Date()).toISOString()
+        });
       }
-      broadcastMobileSync("catalog_updated", {
-        count: filtered.length,
-        publishedCount: filtered.filter((m) => m.isPublished !== false).length,
-        lastUpdated: (/* @__PURE__ */ new Date()).toISOString()
-      });
       return true;
     }
   } catch (err) {
@@ -65932,6 +65953,7 @@ async function findAnimeSamaSlugForTitle(rawTitle) {
 }
 function isAnimeMigratedToAnimeSama(item) {
   if (!item) return false;
+  if (item.migratedToAnimeSama === true) return true;
   const allUrls = [];
   if (typeof item.directVideoUrl === "string") allUrls.push(item.directVideoUrl);
   if (Array.isArray(item.servers)) {
@@ -66196,6 +66218,10 @@ app.post("/api/animes/migrate-to-anime-sama", async (req, res) => {
         const mergedTop = prioritizeWorkingServers(combinedTop);
         item.servers = mergedTop;
         item.directVideoUrl = mergedTop[0]?.embedUrl || item.seasons?.[0]?.episodes?.[0]?.directVideoUrl || item.directVideoUrl;
+        if (addedServers > 0) {
+          item.migratedToAnimeSama = true;
+          item.animeSamaSlug = slug;
+        }
         if (!isAnimeMigratedToAnimeSama(item)) {
           notFoundCount++;
           details.push({ id: item.id, title: item.title, status: "merge_no_matching_episodes", slug });
@@ -66220,11 +66246,7 @@ app.post("/api/animes/migrate-to-anime-sama", async (req, res) => {
       await Promise.all(chunk.map((catIdx) => migrateOneAnime(catIdx)));
     }
     if (migratedCount > 0 || rewrittenCount > 0) {
-      writeCatalogDb(catalog);
-      _mobileCatalogResponseCache = null;
-      _mobileCatalogLiteResponseCache = null;
-      _adminCatalogResponseCache = null;
-      broadcastMobileSync("catalog_updated", { count: catalog.length, lastUpdated: (/* @__PURE__ */ new Date()).toISOString() });
+      writeCatalogDb(catalog, { skipBroadcast: true, debounceMs: 5e3 });
     }
     return res.json({
       success: true,
