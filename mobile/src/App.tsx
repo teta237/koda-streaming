@@ -61,6 +61,7 @@ export const App: React.FC = () => {
   });
   const [otaUpdate, setOtaUpdate] = useState<OtaUpdateInfo | null>(null);
   const [isApplyingOta, setIsApplyingOta] = useState<boolean>(false);
+  const [otaError, setOtaError] = useState<string | null>(null);
   const [apkUpdate, setApkUpdate] = useState<ApkUpdateInfo | null>(null);
   const [isDownloadingApk, setIsDownloadingApk] = useState<boolean>(false);
   const [apkDownloadProgress, setApkDownloadProgress] = useState<number>(0);
@@ -471,27 +472,47 @@ export const App: React.FC = () => {
       }
     };
 
+    const handleIncomingPush = (push: any) => {
+      if (push?.actionType === 'apk_update') {
+        checkApkUpdate().then((info) => {
+          setApkUpdate(info);
+        }).catch(() => {});
+        return;
+      }
+      if (push?.actionType === 'ota_update') {
+        checkOtaUpdate().then((info) => {
+          setOtaUpdate(info);
+        }).catch(() => {});
+        return;
+      }
+      const img = resolvePushThumb(push);
+      const enriched = { ...push, imageUrl: img || push.imageUrl };
+      setActivePushNotification(enriched);
+      pushAppNotification({
+        id: push.id || `push_${Date.now()}`,
+        title: push.title || 'Koda',
+        body: push.body || '',
+        type: push.targetMediaId ? 'media' : 'info',
+        imageUrl: img || undefined,
+        actionType: push.actionType,
+        targetMediaId: push.targetMediaId,
+        targetUrl: push.targetUrl,
+        targetTab: push.targetTab,
+      });
+    };
+
     const unsubscribeAnnouncements = subscribeToLiveAnnouncements(
-      (push) => {
-        const img = resolvePushThumb(push);
-        const enriched = { ...push, imageUrl: img || push.imageUrl };
-        setActivePushNotification(enriched);
-        pushAppNotification({
-          id: push.id || `push_${Date.now()}`,
-          title: push.title || 'Koda',
-          body: push.body || '',
-          type: push.targetMediaId ? 'media' : 'info',
-          imageUrl: img || undefined,
-          actionType: push.actionType,
-          targetMediaId: push.targetMediaId,
-          targetUrl: push.targetUrl,
-          targetTab: push.targetTab,
-        });
-      },
+      handleIncomingPush,
       (inApp) => {
         // Only show live Back-Office announcement when triggered
         markInAppSeen(inApp?.id);
         setActiveInAppAnnouncement(inApp);
+      },
+      () => {
+        checkApkUpdate().then((info) => setApkUpdate(info)).catch(() => {});
+      },
+      () => {
+        checkOtaUpdate().then((info) => setOtaUpdate(info)).catch(() => {});
       }
     );
 
@@ -499,28 +520,15 @@ export const App: React.FC = () => {
     let cleanupNativePush: (() => void) | undefined;
     initNativePushNotifications(
       (push) => {
-        const img = resolvePushThumb(push);
-        const payload = {
+        handleIncomingPush({
           id: push.id || `push-${Date.now()}`,
           title: push.title || 'Koda',
           body: push.body || '',
-          imageUrl: img || push.imageUrl,
+          imageUrl: push.imageUrl,
           actionType: (push.actionType as any) || (push.targetMediaId ? 'media' : 'none'),
           targetMediaId: push.targetMediaId,
           targetUrl: push.targetUrl,
           targetTab: push.targetTab,
-        };
-        setActivePushNotification(payload);
-        pushAppNotification({
-          id: payload.id,
-          title: payload.title,
-          body: payload.body,
-          type: payload.targetMediaId ? 'media' : 'info',
-          imageUrl: payload.imageUrl || undefined,
-          actionType: payload.actionType,
-          targetMediaId: payload.targetMediaId,
-          targetUrl: payload.targetUrl,
-          targetTab: payload.targetTab,
         });
       },
       (tapPush) => handleAnnouncementAction({
@@ -575,12 +583,20 @@ export const App: React.FC = () => {
       if (cfg) setServerAdConfig(cfg);
     });
     checkOtaUpdate().then((info) => {
-      if (info) setOtaUpdate(info);
+      setOtaUpdate(info);
     });
     checkApkUpdate().then((info) => {
-      if (info) setApkUpdate(info);
+      setApkUpdate(info);
     });
     pingBackOffice().then((status) => setServerStatus((prev) => (prev.ok ? prev : status)));
+
+    const handleVisibilityChange = () => {
+      if (!document.hidden) {
+        checkApkUpdate().then((info) => setApkUpdate(info)).catch(() => {});
+        checkOtaUpdate().then((info) => setOtaUpdate(info)).catch(() => {});
+      }
+    };
+    document.addEventListener('visibilitychange', handleVisibilityChange);
 
     const interval = setInterval(async () => {
       const status = await pingBackOffice();
@@ -588,10 +604,10 @@ export const App: React.FC = () => {
     }, 20000);
     const otaInterval = setInterval(() => {
       checkOtaUpdate().then((info) => {
-        if (info) setOtaUpdate(info);
+        setOtaUpdate((prev) => (info ? (prev?.publishedAt === info.publishedAt ? prev : info) : null));
       });
       checkApkUpdate().then((info) => {
-        if (info) setApkUpdate(info);
+        setApkUpdate(info);
       });
     }, 60000);
 
@@ -599,6 +615,7 @@ export const App: React.FC = () => {
       unsubscribe();
       unsubscribeAnnouncements();
       if (cleanupNativePush) cleanupNativePush();
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
       clearInterval(interval);
       clearInterval(otaInterval);
     };
@@ -1409,7 +1426,10 @@ export const App: React.FC = () => {
                     setIsDownloadingApk(true);
                     setApkDownloadProgress(0);
                     try {
-                      await installApkUpdate(apkUpdate.apkUrl, (pct) => setApkDownloadProgress(pct));
+                      await installApkUpdate(apkUpdate.apkUrl, (pct) => setApkDownloadProgress(pct), {
+                        releaseId: apkUpdate.releaseId,
+                        version: apkUpdate.latestVersion,
+                      });
                     } catch (err: any) {
                       setApkDownloadError(err?.message || 'Erreur lors du téléchargement.');
                     } finally {
@@ -1432,16 +1452,21 @@ export const App: React.FC = () => {
               <p className="text-xs font-black text-white truncate">
                 Mise à jour Koda v{otaUpdate.latestVersion} disponible
               </p>
-              <p className="text-[10px] text-slate-300 truncate">
-                {isApplyingOta
-                  ? 'Mise à jour en arrière-plan...'
-                  : otaUpdate.notes || 'Nouvelles fonctionnalités prêtes.'}
+              <p className={`text-[10px] truncate ${otaError ? 'text-rose-400 font-bold' : 'text-slate-300'}`}>
+                {otaError
+                  ? otaError
+                  : isApplyingOta
+                    ? 'Mise à jour en arrière-plan...'
+                    : otaUpdate.notes || 'Nouvelles fonctionnalités prêtes.'}
               </p>
             </div>
             <div className="flex items-center gap-1.5 shrink-0">
               {!isApplyingOta && (
                 <button
-                  onClick={() => setOtaUpdate(null)}
+                  onClick={() => {
+                    setOtaError(null);
+                    setOtaUpdate(null);
+                  }}
                   className="px-2.5 py-1.5 rounded-xl bg-white/10 text-[10px] font-bold text-slate-300 cursor-pointer"
                 >
                   Plus tard
@@ -1450,17 +1475,19 @@ export const App: React.FC = () => {
               <button
                 disabled={isApplyingOta}
                 onClick={async () => {
+                  setOtaError(null);
                   setIsApplyingOta(true);
                   try {
                     await applyOtaUpdate(otaUpdate);
                     setOtaUpdate(null);
-                  } catch {
+                  } catch (err: any) {
+                    setOtaError(err?.message || 'Erreur lors de la mise à jour OTA.');
                     setIsApplyingOta(false);
                   }
                 }}
                 className="px-3 py-1.5 rounded-xl bg-gradient-to-r from-emerald-400 to-teal-400 text-black font-black text-[11px] cursor-pointer disabled:opacity-60"
               >
-                {isApplyingOta ? 'Mise à jour...' : 'Mettre à jour'}
+                {isApplyingOta ? 'Mise à jour...' : otaError ? 'Réessayer' : 'Mettre à jour'}
               </button>
             </div>
           </div>

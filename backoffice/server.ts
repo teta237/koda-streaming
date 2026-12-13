@@ -9939,12 +9939,18 @@ function writePushTokens(tokens: string[]) {
 }
 
 // 1a-bis. OTA LIVE WEB BUNDLE UPDATES (Sans recompiler l'APK)
-const MOBILE_DIST_DIR = fs.existsSync(path.resolve('ota-dist'))
-  ? path.resolve('ota-dist')
-  : path.resolve('../mobile/dist');
+const OTA_DIST_DIR = path.resolve('ota-dist');
+const LEGACY_MOBILE_DIST_DIR = path.resolve('../mobile/dist');
+const MOBILE_DIST_DIR = (fs.existsSync(OTA_DIST_DIR) || !fs.existsSync(LEGACY_MOBILE_DIST_DIR))
+  ? OTA_DIST_DIR
+  : LEGACY_MOBILE_DIST_DIR;
 const OTA_MANIFEST_PATH = path.resolve('data/ota_manifest.json');
+const OTA_EXCLUDED_FILES = new Set(['sample.mp4', 'ref_moviebox.jpg', 'view_ref.html', '_redirects']);
 
-app.use('/ota-files', express.static(MOBILE_DIST_DIR));
+app.use('/ota-files', (req, res, next) => {
+  res.setHeader('Cache-Control', 'no-store');
+  express.static(MOBILE_DIST_DIR)(req, res, next);
+});
 
 function readOtaManifest(): { version: string; notes: string; publishedAt: string } {
   try {
@@ -9952,7 +9958,7 @@ function readOtaManifest(): { version: string; notes: string; publishedAt: strin
       return JSON.parse(fs.readFileSync(OTA_MANIFEST_PATH, 'utf8'));
     }
   } catch {}
-  return { version: '1.0.0', notes: 'Version initiale Koda', publishedAt: new Date().toISOString() };
+  return { version: '1.0.0', notes: 'Version initiale Koda', publishedAt: '' };
 }
 
 function listDistFilesRecursively(dir: string, baseDir: string = dir): string[] {
@@ -9963,49 +9969,37 @@ function listDistFilesRecursively(dir: string, baseDir: string = dir): string[] 
     if (entry.isDirectory()) {
       results.push(...listDistFilesRecursively(fullPath, baseDir));
     } else {
+      const baseName = entry.name.toLowerCase();
+      if (OTA_EXCLUDED_FILES.has(baseName) || baseName.endsWith('.map')) continue;
       results.push(path.relative(baseDir, fullPath).replace(/\\/g, '/'));
     }
   }
   return results;
 }
 
-app.get('/api/mobile/ota/check', (req, res) => {
-  const currentVersion = String(req.query.currentVersion || '1.0.0').trim();
-  const manifest = readOtaManifest();
-  const updateAvailable = Boolean(manifest.version && manifest.version !== currentVersion);
-  const proto = (req.headers['x-forwarded-proto'] as string) || req.protocol || 'http';
-  const host = req.get('host') || 'localhost:3005';
-  const files = updateAvailable
-    ? listDistFilesRecursively(MOBILE_DIST_DIR).map((relPath) => ({
-        path: relPath,
-        url: `${proto}://${host}/ota-files/${relPath}`
-      }))
-    : [];
-  res.json({
-    success: true,
-    updateAvailable,
-    latestVersion: manifest.version,
-    notes: manifest.notes,
-    publishedAt: manifest.publishedAt,
-    files
-  });
-});
-
-const PUSH_TOKEN_VERSIONS_PATH = path.resolve('push_token_versions.json');
-function readPushTokenVersions(): Record<string, string> {
-  try {
-    if (fs.existsSync(PUSH_TOKEN_VERSIONS_PATH)) {
-      const parsed = JSON.parse(fs.readFileSync(PUSH_TOKEN_VERSIONS_PATH, 'utf8'));
-      if (parsed && typeof parsed === 'object') return parsed;
+function syncDistToOtaDir(srcDir: string, destDir: string) {
+  if (!fs.existsSync(srcDir) || path.resolve(srcDir) === path.resolve(destDir)) return;
+  fs.mkdirSync(destDir, { recursive: true });
+  const keepPaths = new Set(listDistFilesRecursively(srcDir));
+  for (const existing of listDistFilesRecursively(destDir)) {
+    if (!keepPaths.has(existing)) {
+      try { fs.unlinkSync(path.join(destDir, existing)); } catch {}
     }
-  } catch {}
-  return {};
+  }
+  for (const extra of OTA_EXCLUDED_FILES) {
+    const extraPath = path.join(destDir, extra);
+    if (fs.existsSync(extraPath)) {
+      try { fs.unlinkSync(extraPath); } catch {}
+    }
+  }
+  for (const relPath of keepPaths) {
+    const srcFile = path.join(srcDir, relPath);
+    const dstFile = path.join(destDir, relPath);
+    fs.mkdirSync(path.dirname(dstFile), { recursive: true });
+    fs.copyFileSync(srcFile, dstFile);
+  }
 }
-function writePushTokenVersions(map: Record<string, string>) {
-  try {
-    fs.writeFileSync(PUSH_TOKEN_VERSIONS_PATH, JSON.stringify(map, null, 2), 'utf8');
-  } catch {}
-}
+
 function compareSemver(a: string, b: string): number {
   const pa = String(a || '0.0.0').replace(/^v/i, '').split('.').map((n) => parseInt(n, 10) || 0);
   const pb = String(b || '0.0.0').replace(/^v/i, '').split('.').map((n) => parseInt(n, 10) || 0);
@@ -10017,6 +10011,101 @@ function compareSemver(a: string, b: string): number {
     if (da < db) return -1;
   }
   return 0;
+}
+
+function maxSemver(...versions: Array<string | undefined | null>): string {
+  let best = '0.0.0';
+  for (const v of versions) {
+    const s = String(v || '').trim();
+    if (s && compareSemver(s, best) > 0) best = s;
+  }
+  return best;
+}
+
+app.get('/api/mobile/ota/manifest', (_req, res) => {
+  const manifest = readOtaManifest();
+  const fileCount = listDistFilesRecursively(MOBILE_DIST_DIR).length;
+  res.json({ success: true, manifest, fileCount });
+});
+
+app.get('/api/mobile/ota/check', (req, res) => {
+  const currentVersion = String(req.query.currentVersion || '1.0.0').trim();
+  const publishedAt = String(req.query.publishedAt || '').trim();
+  const apkVersion = String(req.query.apkVersion || '').trim();
+  const apkBuiltAt = String(req.query.apkBuiltAt || '').trim();
+
+  const effectiveVersion = apkVersion && compareSemver(apkVersion, currentVersion) > 0
+    ? apkVersion
+    : currentVersion;
+
+  const manifest = readOtaManifest();
+  const distFiles = listDistFilesRecursively(MOBILE_DIST_DIR);
+  const hasIndex = distFiles.includes('index.html');
+
+  let updateAvailable = false;
+  if (hasIndex && manifest.version) {
+    if (publishedAt && manifest.publishedAt && publishedAt === manifest.publishedAt) {
+      updateAvailable = false;
+    } else {
+      const cmp = compareSemver(manifest.version, effectiveVersion);
+      if (cmp < 0) {
+        updateAvailable = false;
+      } else if (cmp === 0) {
+        const refTimestamp = publishedAt || apkBuiltAt;
+        updateAvailable = Boolean(manifest.publishedAt && refTimestamp && manifest.publishedAt > refTimestamp);
+      } else {
+        updateAvailable = true;
+      }
+    }
+  }
+
+  const proto = (req.headers['x-forwarded-proto'] as string) || req.protocol || 'http';
+  const host = req.get('host') || 'localhost:3005';
+  const files = updateAvailable
+    ? distFiles.map((relPath) => ({
+        path: relPath,
+        url: `${proto}://${host}/ota-files/${relPath}`
+      }))
+    : [];
+  res.setHeader('Cache-Control', 'no-store');
+  res.json({
+    success: true,
+    updateAvailable,
+    latestVersion: manifest.version,
+    notes: manifest.notes,
+    publishedAt: manifest.publishedAt,
+    files
+  });
+});
+
+interface PushTokenMeta {
+  appVersion?: string;
+  otaVersion?: string;
+  apkReleaseId?: string;
+  otaPublishedAt?: string;
+}
+
+const PUSH_TOKEN_VERSIONS_PATH = path.resolve('push_token_versions.json');
+function readPushTokenVersions(): Record<string, PushTokenMeta> {
+  try {
+    if (fs.existsSync(PUSH_TOKEN_VERSIONS_PATH)) {
+      const parsed = JSON.parse(fs.readFileSync(PUSH_TOKEN_VERSIONS_PATH, 'utf8'));
+      if (parsed && typeof parsed === 'object') {
+        const out: Record<string, PushTokenMeta> = {};
+        for (const [k, v] of Object.entries(parsed)) {
+          if (typeof v === 'string') out[k] = { appVersion: v };
+          else if (v && typeof v === 'object') out[k] = v as PushTokenMeta;
+        }
+        return out;
+      }
+    }
+  } catch {}
+  return {};
+}
+function writePushTokenVersions(map: Record<string, PushTokenMeta>) {
+  try {
+    fs.writeFileSync(PUSH_TOKEN_VERSIONS_PATH, JSON.stringify(map, null, 2), 'utf8');
+  } catch {}
 }
 
 function truncatePushDescription(text: string, maxLen = 115): string {
@@ -10154,6 +10243,8 @@ async function dispatchSystemPushToMobiles(payload: {
   targetTab?: string;
   imageUrl?: string;
   targetVersion?: string;
+  releaseId?: string;
+  otaPublishedAt?: string;
   ctaLabel?: string;
 }) {
   try {
@@ -10169,6 +10260,8 @@ async function dispatchSystemPushToMobiles(payload: {
       targetUrl: payload.targetUrl || '',
       targetTab: payload.targetTab || '',
       targetVersion: payload.targetVersion || '',
+      releaseId: payload.releaseId || '',
+      otaPublishedAt: payload.otaPublishedAt || '',
       ctaLabel,
       audience: 'all',
       priority: 'high',
@@ -10183,17 +10276,29 @@ async function dispatchSystemPushToMobiles(payload: {
 
     const allDeviceTokens = readPushTokens();
     const tokenVersions = readPushTokenVersions();
-    const deviceTokens =
-      payload.actionType === 'apk_update' && payload.targetVersion
-        ? allDeviceTokens.filter((tok) => {
-            const devVer = tokenVersions[tok];
-            if (!devVer) return true; // unknown version -> send
-            return compareSemver(payload.targetVersion!, devVer) > 0;
-          })
-        : allDeviceTokens;
-    if (payload.actionType === 'apk_update' && payload.targetVersion) {
+    const deviceTokens = allDeviceTokens.filter((tok) => {
+      const meta = tokenVersions[tok];
+      if (!meta) return true;
+      if (payload.actionType === 'apk_update') {
+        if (payload.releaseId && meta.apkReleaseId && meta.apkReleaseId === payload.releaseId) return false;
+        if (payload.targetVersion && meta.appVersion && compareSemver(payload.targetVersion, meta.appVersion) <= 0) {
+          return false;
+        }
+        return true;
+      }
+      if (payload.actionType === 'ota_update') {
+        if (payload.otaPublishedAt && meta.otaPublishedAt && meta.otaPublishedAt === payload.otaPublishedAt) return false;
+        const devEffVer = maxSemver(meta.otaVersion, meta.appVersion);
+        if (payload.targetVersion && devEffVer !== '0.0.0' && compareSemver(payload.targetVersion, devEffVer) <= 0) {
+          return false;
+        }
+        return true;
+      }
+      return true;
+    });
+    if ((payload.actionType === 'apk_update' || payload.actionType === 'ota_update') && payload.targetVersion) {
       console.log(
-        `[System Push] apk_update v${payload.targetVersion}: ${deviceTokens.length}/${allDeviceTokens.length} appareils ciblés (${allDeviceTokens.length - deviceTokens.length} déjà à jour ignorés)`
+        `[System Push] ${payload.actionType} v${payload.targetVersion}: ${deviceTokens.length}/${allDeviceTokens.length} appareils ciblés (${allDeviceTokens.length - deviceTokens.length} déjà à jour ignorés)`
       );
     }
     const saPath = path.resolve(process.env.FIREBASE_SERVICE_ACCOUNT_PATH || 'firebase-service-account.json');
@@ -10248,6 +10353,9 @@ async function dispatchSystemPushToMobiles(payload: {
                     targetMediaId: String(newPush.targetMediaId || ''),
                     targetUrl: String(newPush.targetUrl || ''),
                     targetTab: String(newPush.targetTab || ''),
+                    targetVersion: String(payload.targetVersion || ''),
+                    releaseId: String(payload.releaseId || ''),
+                    otaPublishedAt: String(payload.otaPublishedAt || ''),
                   },
                 },
               }),
@@ -10275,6 +10383,7 @@ app.post('/api/mobile/ota/publish', async (req, res) => {
           resolve();
         });
       });
+      syncDistToOtaDir(path.join(mobileDir, 'dist'), MOBILE_DIST_DIR);
     }
 
     const manifest = {
@@ -10291,6 +10400,8 @@ app.post('/api/mobile/ota/publish', async (req, res) => {
       title: `⚡ Mise à jour rapide Koda v${targetVersion}`,
       body: `${notes} — Touchez pour installer en arrière-plan.`,
       actionType: 'ota_update',
+      targetVersion,
+      otaPublishedAt: manifest.publishedAt,
     }).catch(() => {});
 
     res.json({ success: true, manifest, fileCount: listDistFilesRecursively(MOBILE_DIST_DIR).length });
@@ -10302,6 +10413,108 @@ app.post('/api/mobile/ota/publish', async (req, res) => {
 // 1c. Upload & Publish Native Android APK directly from Back-Office (Parallel Chunked + Direct + URL)
 const APK_STORAGE_PATH = path.resolve('public/koda-latest.apk');
 const APK_PART_PATH = path.resolve('public/koda-latest.apk.part');
+
+function extractKodaBuildInfoFromApk(apkPath: string): { apkVersion?: string; versionCode?: number; builtAt?: string } | null {
+  try {
+    if (!fs.existsSync(apkPath)) return null;
+    const buf = fs.readFileSync(apkPath);
+    const searchStart = Math.max(0, buf.length - 65557);
+    let eocdPos = -1;
+    for (let i = buf.length - 22; i >= searchStart; i--) {
+      if (buf.readUInt32LE(i) === 0x06054b50) {
+        eocdPos = i;
+        break;
+      }
+    }
+    if (eocdPos < 0) return null;
+
+    const cdEntries = buf.readUInt16LE(eocdPos + 10);
+    let pos = buf.readUInt32LE(eocdPos + 16);
+    for (let idx = 0; idx < cdEntries && pos + 46 <= eocdPos; idx++) {
+      if (buf.readUInt32LE(pos) !== 0x02014b50) break;
+      const method = buf.readUInt16LE(pos + 10);
+      const compSize = buf.readUInt32LE(pos + 20);
+      const nameLen = buf.readUInt16LE(pos + 28);
+      const extraLen = buf.readUInt16LE(pos + 30);
+      const commentLen = buf.readUInt16LE(pos + 32);
+      const localHeaderOffset = buf.readUInt32LE(pos + 42);
+      const fileName = buf.subarray(pos + 46, pos + 46 + nameLen).toString('utf8');
+
+      if (fileName === 'assets/public/koda-build.json') {
+        if (localHeaderOffset + 30 <= buf.length && buf.readUInt32LE(localHeaderOffset) === 0x04034b50) {
+          const lfNameLen = buf.readUInt16LE(localHeaderOffset + 26);
+          const lfExtraLen = buf.readUInt16LE(localHeaderOffset + 28);
+          const dataStart = localHeaderOffset + 30 + lfNameLen + lfExtraLen;
+          const rawData = buf.subarray(dataStart, dataStart + compSize);
+          const jsonBuf = method === 0 ? rawData : method === 8 ? zlib.inflateRawSync(rawData) : null;
+          if (jsonBuf) {
+            const parsed = JSON.parse(jsonBuf.toString('utf8'));
+            if (parsed && typeof parsed === 'object') {
+              return {
+                apkVersion: parsed.apkVersion ? String(parsed.apkVersion).trim() : undefined,
+                versionCode: Number.isFinite(Number(parsed.versionCode)) ? Number(parsed.versionCode) : undefined,
+                builtAt: parsed.builtAt ? String(parsed.builtAt).trim() : undefined,
+              };
+            }
+          }
+        }
+        break;
+      }
+
+      pos += 46 + nameLen + extraLen + commentLen;
+    }
+  } catch {}
+  return null;
+}
+
+function publishApkReleaseMetadata(requestedVersion: string, changelog: string, forceUpdate: boolean, sizeBytes: number) {
+  const buildInfo = extractKodaBuildInfoFromApk(APK_STORAGE_PATH);
+  const currentConfig = readAppConfig();
+  const resolvedVersion = buildInfo?.apkVersion || String(requestedVersion || '').trim() || currentConfig.latestAppVersion || '1.0.10';
+  const latestVersionCode = buildInfo?.versionCode || 0;
+  const apkPublishedAt = new Date().toISOString();
+
+  const updatedConfig = {
+    ...currentConfig,
+    latestAppVersion: resolvedVersion,
+    latestVersionCode,
+    minAppVersion: forceUpdate ? resolvedVersion : (currentConfig.minAppVersion || '1.0.0'),
+    forceUpdate: Boolean(forceUpdate),
+    updateUrl: '/api/mobile/apk/download',
+    updateChangelog: String(changelog || 'Nouvelle mise à jour Koda disponible.'),
+    apkPublishedAt,
+    apkBuiltAt: buildInfo?.builtAt || '',
+  };
+  writeAppConfig(updatedConfig);
+
+  broadcastMobileSync('apk_update_available', {
+    version: resolvedVersion,
+    versionCode: latestVersionCode,
+    releaseId: apkPublishedAt,
+    forceUpdate: updatedConfig.forceUpdate,
+    changelog: updatedConfig.updateChangelog,
+    updateUrl: '/api/mobile/apk/download',
+  });
+  dispatchSystemPushToMobiles({
+    title: `🚀 Mise à jour Koda v${resolvedVersion} disponible !`,
+    body: `${updatedConfig.updateChangelog} — Touchez pour installer.`,
+    actionType: 'apk_update',
+    targetUrl: '/api/mobile/apk/download',
+    targetVersion: resolvedVersion,
+    releaseId: apkPublishedAt,
+  }).catch(() => {});
+
+  return {
+    success: true,
+    version: resolvedVersion,
+    detectedVersion: buildInfo?.apkVersion || null,
+    versionCode: latestVersionCode,
+    releaseId: apkPublishedAt,
+    forceUpdate: updatedConfig.forceUpdate,
+    sizeBytes,
+    downloadUrl: '/api/mobile/apk/download',
+  };
+}
 
 app.post('/api/mobile/apk/init', (_req, res) => {
   try {
@@ -10346,7 +10559,7 @@ app.post('/api/mobile/apk/upload-chunk', express.raw({ type: '*/*', limit: '5mb'
 
 app.post('/api/mobile/apk/publish-url', async (req, res) => {
   try {
-    const { apkUrl, version = '1.0.6', changelog = 'Nouvelle mise à jour Koda disponible.', forceUpdate = false } = req.body || {};
+    const { apkUrl, version = '1.0.10', changelog = 'Nouvelle mise à jour Koda disponible.', forceUpdate = false } = req.body || {};
     if (!apkUrl || !/^https?:\/\//i.test(String(apkUrl).trim())) {
       return res.status(400).json({ success: false, error: 'URL directe .apk invalide (doit commencer par http:// ou https://).' });
     }
@@ -10365,38 +10578,7 @@ app.post('/api/mobile/apk/publish-url', async (req, res) => {
     fs.mkdirSync(path.dirname(APK_STORAGE_PATH), { recursive: true });
     fs.writeFileSync(APK_STORAGE_PATH, buf);
 
-    const currentConfig = readAppConfig();
-    const updatedConfig = {
-      ...currentConfig,
-      latestAppVersion: String(version).trim(),
-      minAppVersion: forceUpdate ? String(version).trim() : (currentConfig.minAppVersion || '1.0.0'),
-      forceUpdate: Boolean(forceUpdate),
-      updateUrl: '/api/mobile/apk/download',
-      updateChangelog: String(changelog),
-      apkPublishedAt: new Date().toISOString(),
-    };
-    writeAppConfig(updatedConfig);
-    broadcastMobileSync('apk_update_available', {
-      version: updatedConfig.latestAppVersion,
-      forceUpdate: updatedConfig.forceUpdate,
-      changelog: updatedConfig.updateChangelog,
-      updateUrl: '/api/mobile/apk/download',
-    });
-    dispatchSystemPushToMobiles({
-      title: `🚀 Mise à jour Koda v${updatedConfig.latestAppVersion} disponible !`,
-      body: `${updatedConfig.updateChangelog} — Touchez pour installer.`,
-      actionType: 'apk_update',
-      targetUrl: '/api/mobile/apk/download',
-      targetVersion: updatedConfig.latestAppVersion,
-    }).catch(() => {});
-
-    return res.json({
-      success: true,
-      version: updatedConfig.latestAppVersion,
-      forceUpdate: updatedConfig.forceUpdate,
-      sizeBytes: buf.length,
-      downloadUrl: '/api/mobile/apk/download',
-    });
+    return res.json(publishApkReleaseMetadata(String(version || '').trim(), String(changelog), Boolean(forceUpdate), buf.length));
   } catch (err: any) {
     return res.status(500).json({ success: false, error: err.message });
   }
@@ -10409,40 +10591,9 @@ app.post('/api/mobile/apk/finalize', (req, res) => {
     }
     fs.renameSync(APK_PART_PATH, APK_STORAGE_PATH);
     const stat = fs.statSync(APK_STORAGE_PATH);
-    const { version = '1.0.1', changelog = 'Nouvelle mise à jour Koda disponible.', forceUpdate = false } = req.body || {};
+    const { version = '1.0.10', changelog = 'Nouvelle mise à jour Koda disponible.', forceUpdate = false } = req.body || {};
 
-    const currentConfig = readAppConfig();
-    const updatedConfig = {
-      ...currentConfig,
-      latestAppVersion: String(version).trim(),
-      minAppVersion: forceUpdate ? String(version).trim() : (currentConfig.minAppVersion || '1.0.0'),
-      forceUpdate: Boolean(forceUpdate),
-      updateUrl: '/api/mobile/apk/download',
-      updateChangelog: String(changelog),
-      apkPublishedAt: new Date().toISOString(),
-    };
-    writeAppConfig(updatedConfig);
-    broadcastMobileSync('apk_update_available', {
-      version: updatedConfig.latestAppVersion,
-      forceUpdate: updatedConfig.forceUpdate,
-      changelog: updatedConfig.updateChangelog,
-      updateUrl: '/api/mobile/apk/download',
-    });
-    dispatchSystemPushToMobiles({
-      title: `🚀 Mise à jour Koda v${updatedConfig.latestAppVersion} disponible !`,
-      body: `${updatedConfig.updateChangelog} — Touchez pour installer.`,
-      actionType: 'apk_update',
-      targetUrl: '/api/mobile/apk/download',
-      targetVersion: updatedConfig.latestAppVersion,
-    }).catch(() => {});
-
-    return res.json({
-      success: true,
-      version: updatedConfig.latestAppVersion,
-      forceUpdate: updatedConfig.forceUpdate,
-      sizeBytes: stat.size,
-      downloadUrl: '/api/mobile/apk/download',
-    });
+    return res.json(publishApkReleaseMetadata(String(version || '').trim(), String(changelog), Boolean(forceUpdate), stat.size));
   } catch (err: any) {
     return res.status(500).json({ success: false, error: err.message });
   }
@@ -10457,35 +10608,11 @@ app.post('/api/mobile/apk/upload', express.raw({ type: '*/*', limit: '150mb' }),
     fs.mkdirSync(path.dirname(APK_STORAGE_PATH), { recursive: true });
     fs.writeFileSync(APK_STORAGE_PATH, buf);
 
-    const version = decodeURIComponent(String(req.headers['x-apk-version'] || '1.0.1')).trim();
+    const version = decodeURIComponent(String(req.headers['x-apk-version'] || '1.0.10')).trim();
     const changelog = decodeURIComponent(String(req.headers['x-apk-changelog'] || 'Nouvelle mise à jour Koda disponible.')).trim();
     const forceUpdate = String(req.headers['x-apk-force'] || 'false') === 'true';
 
-    const currentConfig = readAppConfig();
-    const updatedConfig = {
-      ...currentConfig,
-      latestAppVersion: version,
-      minAppVersion: forceUpdate ? version : (currentConfig.minAppVersion || '1.0.0'),
-      forceUpdate,
-      updateUrl: '/api/mobile/apk/download',
-      updateChangelog: changelog,
-      apkPublishedAt: new Date().toISOString(),
-    };
-    writeAppConfig(updatedConfig);
-    broadcastMobileSync('apk_update_available', {
-      version,
-      forceUpdate,
-      changelog,
-      updateUrl: '/api/mobile/apk/download',
-    });
-
-    return res.json({
-      success: true,
-      version,
-      forceUpdate,
-      sizeBytes: buf.length,
-      downloadUrl: '/api/mobile/apk/download',
-    });
+    return res.json(publishApkReleaseMetadata(version, changelog, forceUpdate, buf.length));
   } catch (err: any) {
     return res.status(500).json({ success: false, error: err.message });
   }
@@ -10503,10 +10630,10 @@ app.get('/api/mobile/apk/download', (req, res) => {
   fs.createReadStream(APK_STORAGE_PATH).pipe(res);
 });
 
-// 1b. POST register native Android/iOS FCM push token (with installed appVersion)
+// 1b. POST register native Android/iOS FCM push token (with installed versions & release IDs)
 app.post('/api/mobile/register-push-token', (req, res) => {
   try {
-    const { token, appVersion } = req.body || {};
+    const { token, appVersion, otaVersion, apkReleaseId, otaPublishedAt } = req.body || {};
     if (!token || typeof token !== 'string') {
       return res.status(400).json({ success: false, error: 'Token FCM requis' });
     }
@@ -10516,13 +10643,22 @@ app.post('/api/mobile/register-push-token', (req, res) => {
       writePushTokens(tokens);
       safeFirestoreSet('config', 'push_tokens', { tokens });
     }
-    if (appVersion && typeof appVersion === 'string') {
-      const versions = readPushTokenVersions();
-      const cleanVer = appVersion.trim();
-      if (versions[token] !== cleanVer) {
-        versions[token] = cleanVer;
-        writePushTokenVersions(versions);
-      }
+    const versions = readPushTokenVersions();
+    const prev = versions[token] || {};
+    const nextMeta: PushTokenMeta = {
+      appVersion: appVersion && typeof appVersion === 'string' ? appVersion.trim() : prev.appVersion,
+      otaVersion: otaVersion && typeof otaVersion === 'string' ? otaVersion.trim() : prev.otaVersion,
+      apkReleaseId: apkReleaseId && typeof apkReleaseId === 'string' ? apkReleaseId.trim() : prev.apkReleaseId,
+      otaPublishedAt: otaPublishedAt && typeof otaPublishedAt === 'string' ? otaPublishedAt.trim() : prev.otaPublishedAt,
+    };
+    if (
+      nextMeta.appVersion !== prev.appVersion ||
+      nextMeta.otaVersion !== prev.otaVersion ||
+      nextMeta.apkReleaseId !== prev.apkReleaseId ||
+      nextMeta.otaPublishedAt !== prev.otaPublishedAt
+    ) {
+      versions[token] = nextMeta;
+      writePushTokenVersions(versions);
     }
     return res.json({ success: true, totalTokens: tokens.length });
   } catch (err: any) {
@@ -13388,13 +13524,116 @@ async function scrapeAnimeSamaLiveItem(urlOrSlug: string, publishImmediately: bo
   return { mediaItem, asItem, logs };
 }
 
-async function findAnimeSamaSlugForTitle(rawTitle: string): Promise<string | null> {
-  const cleanTitle = String(rawTitle || '')
-    .replace(/\((?:vf|vostfr|hd|4k|intégrale|saison\s*\d+)\)/gi, '')
-    .replace(/\s*[-:]\s*(?:saison|season)\s*\d+.*$/i, '')
-    .trim();
-  if (!cleanTitle) return null;
+const animeSamaSlugValidCache = new Map<string, boolean>();
 
+async function verifyAnimeSamaSlugLive(slug: string): Promise<boolean> {
+  const cleanSlug = String(slug || '').trim().toLowerCase();
+  if (!cleanSlug || cleanSlug === 'catalogue') return false;
+  if (animeSamaSlugValidCache.has(cleanSlug)) {
+    return Boolean(animeSamaSlugValidCache.get(cleanSlug));
+  }
+  const asUa = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36';
+  try {
+    const probe = await fetch(`https://${ANIME_SAMA_DOMAIN}/catalogue/${cleanSlug}/`, {
+      headers: { 'User-Agent': asUa, 'Referer': `https://${ANIME_SAMA_DOMAIN}/` },
+      signal: AbortSignal.timeout(4500),
+    });
+    if (!probe.ok) {
+      animeSamaSlugValidCache.set(cleanSlug, false);
+      return false;
+    }
+    const html = await probe.text();
+    const ok = /panneauAnime\s*\(/i.test(html);
+    animeSamaSlugValidCache.set(cleanSlug, ok);
+    return ok;
+  } catch {
+    return false;
+  }
+}
+
+function buildAnimeTitleCandidates(rawTitle: string): string[] {
+  const cleanTitle = String(rawTitle || '')
+    .replace(/\((?:vf|vostfr|hd|4k|intégrale|integrale|saison\s*\d+|\d{4})\)/gi, '')
+    .replace(/\s*[-:]\s*(?:saison|season)\s*\d+.*$/i, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (!cleanTitle) return [];
+
+  const seen = new Set<string>();
+  const out: string[] = [];
+  const push = (v?: string) => {
+    const s = String(v || '').replace(/\s+/g, ' ').trim();
+    if (s.length >= 2 && !seen.has(s.toLowerCase())) {
+      seen.add(s.toLowerCase());
+      out.push(s);
+    }
+  };
+
+  push(cleanTitle);
+
+  const noParens = cleanTitle.replace(/\([^)]*\)/g, ' ').replace(/\s+/g, ' ').trim();
+  push(noParens);
+
+  for (const pm of cleanTitle.matchAll(/\(([^)]+)\)/g)) {
+    const inner = String(pm[1] || '').trim();
+    if (inner.length >= 4 && !/^(?:vf|vostfr|hd|4k|\d{4})$/i.test(inner)) {
+      push(inner);
+    }
+  }
+
+  const colonPrefix = cleanTitle.split(/\s*(?::|–| - )\s*/)[0]?.trim();
+  if (colonPrefix && colonPrefix.length >= 4) {
+    push(colonPrefix);
+  }
+
+  const noSuffix = noParens
+    .replace(/\b(?:the\s+movie|movie|film|ova|oav|special)\b.*$/i, '')
+    .replace(/\s*[:\-–]\s*$/, '')
+    .trim();
+  if (noSuffix.length >= 4) {
+    push(noSuffix);
+  }
+
+  return out;
+}
+
+function scoreAnimeSamaSearchCandidate(candidates: string[], candSlug: string, cardText: string): number {
+  const tok = (s: string) =>
+    String(s || '')
+      .toLowerCase()
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .replace(/[^a-z0-9]+/g, ' ')
+      .trim()
+      .split(/\s+/)
+      .filter((w) => w.length >= 3);
+
+  const targetWords = new Set([...tok(candSlug), ...tok(cardText)]);
+  const targetJoined = Array.from(targetWords).join('');
+  let best = 0;
+
+  for (const c of candidates) {
+    const cWords = tok(c);
+    if (cWords.length === 0) continue;
+    const cJoined = cWords.join('');
+    if (cJoined === candSlug.replace(/-/g, '')) return 1;
+    if (cJoined.length >= 6 && targetJoined.includes(cJoined)) {
+      best = Math.max(best, 0.9);
+    }
+    let hits = 0;
+    for (const w of cWords) {
+      if (targetWords.has(w)) hits++;
+    }
+    best = Math.max(best, hits / cWords.length);
+  }
+  return best;
+}
+
+async function findAnimeSamaSlugForTitle(rawTitle: string): Promise<string | null> {
+  const candidates = buildAnimeTitleCandidates(rawTitle);
+  if (candidates.length === 0) return null;
+
+  const cleanTitle = candidates[0];
   const norm = normalizeMediaTitle(cleanTitle);
   const aliasSlugs: Array<[RegExp, string]> = [
     [/attaque des titans|shingeki no kyojin/i, 'shingeki-no-kyojin'],
@@ -13408,7 +13647,7 @@ async function findAnimeSamaSlugForTitle(rawTitle: string): Promise<string | nul
     [/apothecaire|apothecary diaries/i, 'kusuriya-no-hitorigoto'],
     [/gloutons et dragons|delicious in dungeon/i, 'dungeon-meshi'],
     [/blue box|ao no hako/i, 'ao-no-hako'],
-    [/re zero|re:zero/i, 're-zero'],
+    [/re\s*:?\s*zero/i, 're-zero'],
     [/mushoku tensei/i, 'mushoku-tensei'],
     [/kaguya-sama|kaguya sama/i, 'kaguya-sama'],
     [/cyberpunk edgerunners/i, 'cyberpunk-edgerunners'],
@@ -13420,9 +13659,22 @@ async function findAnimeSamaSlugForTitle(rawTitle: string): Promise<string | nul
     [/vinland saga/i, 'vinland-saga'],
     [/dr\.?\s*stone/i, 'dr-stone'],
     [/fire force/i, 'fire-force'],
+    [/bleach/i, 'bleach'],
+    [/kaiju\s*n[o°.]*\s*8/i, 'kaiju-n8'],
+    [/u[̈u]?bel\s*blatt/i, 'ubel-blatt'],
+    [/sol[o0]\s*leveling/i, 'solo-leveling'],
+    [/jujutsu\s*kaisen/i, 'jujutsu-kaisen'],
+    [/dan\s*da\s*dan/i, 'dandadan'],
+    [/blue\s*lock/i, 'blue-lock'],
+    [/chainsaw\s*man/i, 'chainsaw-man'],
+    [/one\s*piece/i, 'one-piece'],
+    [/naruto/i, 'naruto'],
   ];
+
   for (const [rx, sl] of aliasSlugs) {
-    if (rx.test(cleanTitle)) return sl;
+    if (rx.test(rawTitle) || rx.test(cleanTitle)) {
+      if (await verifyAnimeSamaSlugLive(sl)) return sl;
+    }
   }
 
   const master = ANIME_SAMA_MASTER_CATALOG.find((a) => {
@@ -13430,49 +13682,66 @@ async function findAnimeSamaSlugForTitle(rawTitle: string): Promise<string | nul
     const t2 = normalizeMediaTitle(a.originalTitle || '');
     return t1 === norm || t2 === norm || (norm.length >= 5 && (t1.includes(norm) || norm.includes(t1)));
   });
-  if (master) return master.slug;
+  if (master?.slug && (await verifyAnimeSamaSlugLive(master.slug))) {
+    return master.slug;
+  }
 
-  const asUa = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36';
   const slugify = (s: string) =>
     s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
 
-  const candidates = [cleanTitle];
-  const shortColon = cleanTitle.split(/[:–-]/)[0]?.trim();
-  if (shortColon && shortColon.length >= 4 && shortColon !== cleanTitle) candidates.push(shortColon);
-
-  for (const cand of candidates) {
-    const directSlug = slugify(cand);
-    if (directSlug.length >= 2) {
-      try {
-        const probe = await fetch(`https://${ANIME_SAMA_DOMAIN}/catalogue/${directSlug}/`, {
-          headers: { 'User-Agent': asUa, 'Referer': `https://${ANIME_SAMA_DOMAIN}/` },
-          signal: AbortSignal.timeout(4500),
-        });
-        if (probe.ok) {
-          const html = await probe.text();
-          if (/panneauAnime\s*\(/i.test(html)) return directSlug;
-        }
-      } catch {}
+  const directSlugs: string[] = [];
+  const seenSlugs = new Set<string>();
+  for (const cand of candidates.slice(0, 5)) {
+    const s = slugify(cand);
+    if (s.length >= 2 && !seenSlugs.has(s)) {
+      seenSlugs.add(s);
+      directSlugs.push(s);
     }
   }
+  if (directSlugs.length > 0) {
+    const probeResults = await Promise.all(
+      directSlugs.map(async (s) => ((await verifyAnimeSamaSlugLive(s)) ? s : null))
+    );
+    const firstValid = probeResults.find(Boolean);
+    if (firstValid) return firstValid;
+  }
 
-  for (const cand of candidates) {
+  const asUa = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36';
+  for (const cand of candidates.slice(0, 2)) {
     try {
       const searchUrl = `https://${ANIME_SAMA_DOMAIN}/catalogue/?search=${encodeURIComponent(cand)}`;
       const sRes = await fetch(searchUrl, {
         headers: { 'User-Agent': asUa, 'Referer': `https://${ANIME_SAMA_DOMAIN}/catalogue/` },
         signal: AbortSignal.timeout(5500),
       });
-      if (sRes.ok) {
-        const sHtml = await sRes.text();
-        const cardMatches = [...sHtml.matchAll(/href=["']https?:\/\/anime-sama\.[a-z]+\/catalogue\/([a-z0-9-]+)\/?["']/gi)];
-        const seen = new Set<string>();
-        for (const cm of cardMatches) {
-          const candSlug = cm[1].toLowerCase();
-          if (!candSlug || candSlug === 'catalogue' || seen.has(candSlug)) continue;
-          seen.add(candSlug);
-          return candSlug;
+      if (!sRes.ok) continue;
+      const sHtml = await sRes.text();
+      const listIdx = sHtml.indexOf('id="list_catalog"');
+      if (listIdx < 0) continue;
+
+      const tail = sHtml.slice(listIdx, listIdx + 120000);
+      const endMarkers = [tail.indexOf('<footer'), tail.indexOf('</main>'), tail.indexOf('id="blocBottom"')].filter((x) => x > 0);
+      const catalogBlock = endMarkers.length > 0 ? tail.slice(0, Math.min(...endMarkers)) : tail;
+
+      const cardMatches = [
+        ...catalogBlock.matchAll(/<a\b[^>]*href=["'](?:https?:\/\/anime-sama\.[a-z]+)?\/catalogue\/([a-z0-9-]+)\/?["'][^>]*>([\s\S]*?)<\/a>/gi),
+      ];
+      let bestSlug = '';
+      let bestScore = 0;
+      const seenCardSlugs = new Set<string>();
+      for (const cm of cardMatches) {
+        const candSlug = String(cm[1] || '').toLowerCase();
+        if (!candSlug || candSlug === 'catalogue' || seenCardSlugs.has(candSlug)) continue;
+        seenCardSlugs.add(candSlug);
+        const cardText = String(cm[2] || '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+        const sc = scoreAnimeSamaSearchCandidate(candidates, candSlug, cardText);
+        if (sc > bestScore) {
+          bestScore = sc;
+          bestSlug = candSlug;
         }
+      }
+      if (bestSlug && bestScore >= 0.5 && (await verifyAnimeSamaSlugLive(bestSlug))) {
+        return bestSlug;
       }
     } catch {}
   }
@@ -13542,41 +13811,96 @@ function isAnimeCatalogEntry(m: any): boolean {
   return Array.isArray(m.genres) && m.genres.some((g: any) => /anime|manga|animation|shonen|seinen/i.test(String(g || '')));
 }
 
-// 8z. Safe Non-Destructive Migration of Existing Animes to Anime-Sama Servers (Batchable or Single targetId/slugOverride)
+// 8z. Safe Non-Destructive Migration of Existing Animes to Anime-Sama Servers (Batchable, TargetIds, OnlyPending, Concurrency=3, Timeout=18s)
+function pickMatchingAnimeSamaSeason(itemTitle: string, localSeasonTitle: string, asSeasons: any[], fallbackIdx: number): any | null {
+  if (!Array.isArray(asSeasons) || asSeasons.length === 0) return null;
+  const tok = (s: string) =>
+    String(s || '')
+      .toLowerCase()
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .replace(/[^a-z0-9]+/g, ' ')
+      .trim()
+      .split(/\s+/)
+      .filter((w) => w.length >= 3 && !/^(?:saison|season|partie|part|film|movie|anime)$/.test(w));
+
+  const queryWords = new Set([...tok(localSeasonTitle), ...tok(itemTitle)]);
+  if (queryWords.size > 0) {
+    let best: any = null;
+    let bestScore = 0;
+    for (const s of asSeasons) {
+      const sWords = tok(String(s?.title || ''));
+      let score = 0;
+      for (const w of sWords) {
+        if (queryWords.has(w)) score++;
+      }
+      if (score > bestScore && (s?.episodes?.length || 0) > 0) {
+        bestScore = score;
+        best = s;
+      }
+    }
+    if (best) return best;
+  }
+  return asSeasons[Math.min(fallbackIdx, asSeasons.length - 1)] || asSeasons[0];
+}
+
 app.post('/api/animes/migrate-to-anime-sama', async (req, res) => {
   try {
     const offset = Math.max(0, Number(req.body?.offset || 0));
-    const batchSize = Math.min(20, Math.max(1, Number(req.body?.batchSize || 8)));
+    const batchSize = Math.min(10, Math.max(1, Number(req.body?.batchSize || 4)));
     const targetId = req.body?.targetId ? String(req.body.targetId) : '';
+    const targetIds: string[] = Array.isArray(req.body?.targetIds)
+      ? req.body.targetIds.map((x: any) => String(x || '').trim()).filter(Boolean)
+      : [];
+    const onlyPending = req.body?.onlyPending === true;
     const slugOverride = req.body?.slugOverride ? String(req.body.slugOverride).trim() : '';
+
     const catalog = readCatalogDb();
     const animeIndices: number[] = [];
     catalog.forEach((item, idx) => {
       if (isAnimeCatalogEntry(item)) animeIndices.push(idx);
     });
 
-    const sliceIndices = targetId
-      ? animeIndices.filter((idx) => String(catalog[idx]?.id) === targetId)
-      : animeIndices.slice(offset, offset + batchSize);
+    let sliceIndices: number[];
+    let poolLength = animeIndices.length;
+    if (targetIds.length > 0) {
+      const idSet = new Set(targetIds);
+      sliceIndices = animeIndices.filter((idx) => idSet.has(String(catalog[idx]?.id || '')));
+      poolLength = sliceIndices.length;
+    } else if (targetId) {
+      sliceIndices = animeIndices.filter((idx) => String(catalog[idx]?.id || '') === targetId);
+      poolLength = sliceIndices.length;
+    } else if (onlyPending) {
+      const pendingIndices = animeIndices.filter((idx) => !isAnimeMigratedToAnimeSama(catalog[idx]));
+      poolLength = pendingIndices.length;
+      sliceIndices = pendingIndices.slice(offset, offset + batchSize);
+    } else {
+      sliceIndices = animeIndices.slice(offset, offset + batchSize);
+    }
+
     let migratedCount = 0;
     let skippedCount = 0;
     let notFoundCount = 0;
-    const details: Array<{ title: string; status: string; slug?: string; addedServers?: number }> = [];
+    let rewrittenCount = 0;
+    const details: Array<{ id?: string; title: string; status: string; slug?: string; addedServers?: number }> = [];
 
-    for (const catIdx of sliceIndices) {
+    const migrateOneAnime = async (catIdx: number) => {
       const item = catalog[catIdx];
-      if (!item) continue;
+      if (!item) return;
 
       const alreadyHasAnsembed = isAnimeMigratedToAnimeSama(item);
       if (alreadyHasAnsembed && req.body?.force !== true && !slugOverride) {
-        // Rewrite any legacy anime-sama.to links to anime-sama.tv & re-sort servers (Anime-Sama #1, Vidzy last)
-        const rewriteSrv = (s: any) => s?.embedUrl ? { ...s, embedUrl: normalizeAnimeSamaUrl(String(s.embedUrl)) } : s;
+        const rewriteSrv = (s: any) => (s?.embedUrl ? { ...s, embedUrl: normalizeAnimeSamaUrl(String(s.embedUrl)) } : s);
+        let didRewrite = false;
         if (Array.isArray(item.seasons)) {
           item.seasons = item.seasons.map((s: any) => ({
             ...s,
             episodes: Array.isArray(s.episodes)
               ? s.episodes.map((ep: any) => {
-                  const sorted = prioritizeWorkingServers((ep.servers || []).map(rewriteSrv));
+                  const rawSrvs = ep.servers || [];
+                  const mappedSrvs = rawSrvs.map(rewriteSrv);
+                  if (mappedSrvs.some((ms: any, k: number) => ms?.embedUrl !== rawSrvs[k]?.embedUrl)) didRewrite = true;
+                  const sorted = prioritizeWorkingServers(mappedSrvs);
                   const normalizedDirect = ep.directVideoUrl ? normalizeAnimeSamaUrl(String(ep.directVideoUrl)) : '';
                   return { ...ep, servers: sorted, directVideoUrl: sorted[0]?.embedUrl || normalizedDirect };
                 })
@@ -13584,47 +13908,46 @@ app.post('/api/animes/migrate-to-anime-sama', async (req, res) => {
           }));
         }
         if (Array.isArray(item.servers)) {
-          item.servers = prioritizeWorkingServers(item.servers.map(rewriteSrv));
+          const mappedTop = item.servers.map(rewriteSrv);
+          if (mappedTop.some((ms: any, k: number) => ms?.embedUrl !== item.servers[k]?.embedUrl)) didRewrite = true;
+          item.servers = prioritizeWorkingServers(mappedTop);
           const normalizedTopDirect = item.directVideoUrl ? normalizeAnimeSamaUrl(String(item.directVideoUrl)) : '';
           item.directVideoUrl = item.servers[0]?.embedUrl || item.seasons?.[0]?.episodes?.[0]?.directVideoUrl || normalizedTopDirect;
         }
+        if (didRewrite) rewrittenCount++;
         skippedCount++;
-        details.push({ title: item.title, status: 'already_migrated' });
-        continue;
+        details.push({ id: item.id, title: item.title, status: 'already_migrated' });
+        return;
       }
 
-      const slug = slugOverride || (await findAnimeSamaSlugForTitle(item.title));
-      if (!slug) {
-        notFoundCount++;
-        details.push({ title: item.title, status: 'not_found_on_anime_sama' });
-        continue;
-      }
+      const workPromise = (async () => {
+        const slug = slugOverride || (await findAnimeSamaSlugForTitle(item.title));
+        if (!slug) {
+          notFoundCount++;
+          details.push({ id: item.id, title: item.title, status: 'not_found_on_anime_sama' });
+          return;
+        }
 
-      try {
         const scraped = await scrapeAnimeSamaLiveItem(slug, item.isPublished !== false);
         const asSeasons = Array.isArray(scraped.mediaItem?.seasons) ? scraped.mediaItem.seasons : [];
-        // Verify real non-fallback servers were extracted
+        const filterRealServers = (srvs: any[]) =>
+          (Array.isArray(srvs) ? srvs : []).filter(
+            (srv: any) =>
+              srv?.embedUrl &&
+              !srv.embedUrl.includes(`vidzy.cc/embed-${slug}-`) &&
+              !srv.embedUrl.includes(`ansembed.net/embed-${slug}`)
+          );
+
         const realAsServersCount = asSeasons.reduce(
           (acc: number, s: any) =>
-            acc +
-            (s.episodes || []).reduce(
-              (eAcc: number, ep: any) =>
-                eAcc +
-                (ep.servers || []).filter(
-                  (srv: any) =>
-                    srv?.embedUrl &&
-                    !srv.embedUrl.includes(`vidzy.cc/embed-${slug}-`) &&
-                    !srv.embedUrl.includes('ansembed.net/embed-' + slug)
-                ).length,
-              0
-            ),
+            acc + (s.episodes || []).reduce((eAcc: number, ep: any) => eAcc + filterRealServers(ep.servers).length, 0),
           0
         );
 
         if (realAsServersCount === 0) {
           notFoundCount++;
-          details.push({ title: item.title, status: 'no_live_servers', slug });
-          continue;
+          details.push({ id: item.id, title: item.title, status: 'no_live_servers', slug });
+          return;
         }
 
         const asEpLookup = new Map<string, any[]>();
@@ -13632,9 +13955,7 @@ app.post('/api/animes/migrate-to-anime-sama', async (req, res) => {
           const sNum = Number(s.seasonNumber || 1);
           for (const ep of s.episodes || []) {
             const eNum = Number(ep.episodeNumber || 1);
-            const validSrvs = (ep.servers || []).filter(
-              (srv: any) => srv?.embedUrl && !srv.embedUrl.includes(`vidzy.cc/embed-${slug}-`)
-            );
+            const validSrvs = filterRealServers(ep.servers);
             if (validSrvs.length > 0) {
               asEpLookup.set(`${sNum}:${eNum}`, validSrvs);
             }
@@ -13642,8 +13963,22 @@ app.post('/api/animes/migrate-to-anime-sama', async (req, res) => {
         }
 
         let addedServers = 0;
+        const mergeEpisodeServers = (prevSrvs: any[], newSrvs: any[]) => {
+          const seenUrls = new Set(prevSrvs.map((x: any) => x?.embedUrl).filter(Boolean));
+          const merged = [...prevSrvs];
+          for (const ns of newSrvs) {
+            if (ns?.embedUrl && !seenUrls.has(ns.embedUrl)) {
+              merged.push(ns);
+              seenUrls.add(ns.embedUrl);
+              addedServers++;
+            }
+          }
+          return prioritizeWorkingServers(merged);
+        };
+
         const currentSeasons = Array.isArray(item.seasons) ? item.seasons : [];
         if (currentSeasons.length > 0) {
+          // Pass 1: Match by exact (seasonNumber, episodeNumber)
           item.seasons = currentSeasons.map((s: any, sIdx: number) => {
             const sNum = Number(s.seasonNumber || sIdx + 1);
             return {
@@ -13652,17 +13987,7 @@ app.post('/api/animes/migrate-to-anime-sama', async (req, res) => {
                 ? s.episodes.map((ep: any, eIdx: number) => {
                     const eNum = Number(ep.episodeNumber || eIdx + 1);
                     const newAsSrvs = asEpLookup.get(`${sNum}:${eNum}`) || [];
-                    const prevSrvs = Array.isArray(ep.servers) ? ep.servers : [];
-                    const seenUrls = new Set(prevSrvs.map((x: any) => x.embedUrl));
-                    const merged = [...prevSrvs];
-                    for (const ns of newAsSrvs) {
-                      if (!seenUrls.has(ns.embedUrl)) {
-                        merged.push(ns);
-                        seenUrls.add(ns.embedUrl);
-                        addedServers++;
-                      }
-                    }
-                    const sorted = prioritizeWorkingServers(merged);
+                    const sorted = mergeEpisodeServers(Array.isArray(ep.servers) ? ep.servers : [], newAsSrvs);
                     return {
                       ...ep,
                       servers: sorted,
@@ -13672,38 +13997,114 @@ app.post('/api/animes/migrate-to-anime-sama', async (req, res) => {
                 : s.episodes,
             };
           });
+
+          // Pass 2 fallback: Season number mismatch (e.g. Bleach TYBW local S1 vs Anime-Sama S2)
+          if (addedServers === 0) {
+            item.seasons = item.seasons.map((s: any, sIdx: number) => {
+              const targetAsSeason = pickMatchingAnimeSamaSeason(item.title, String(s?.title || ''), asSeasons, sIdx);
+              if (!targetAsSeason) return s;
+              const targetAsEps = Array.isArray(targetAsSeason.episodes) ? targetAsSeason.episodes : [];
+              return {
+                ...s,
+                episodes: Array.isArray(s.episodes) && s.episodes.length > 0
+                  ? s.episodes.map((ep: any, eIdx: number) => {
+                      const eNum = Number(ep.episodeNumber || eIdx + 1);
+                      const asEp = targetAsEps.find((x: any) => Number(x.episodeNumber) === eNum) || targetAsEps[eIdx];
+                      const validSrvs = filterRealServers(asEp?.servers || []);
+                      const sorted = mergeEpisodeServers(Array.isArray(ep.servers) ? ep.servers : [], validSrvs);
+                      return {
+                        ...ep,
+                        servers: sorted,
+                        directVideoUrl: sorted[0]?.embedUrl || ep.directVideoUrl,
+                      };
+                    })
+                  : targetAsEps,
+              };
+            });
+          }
+
+          // Pass 3 fallback: Flat episode-by-episode merge across all seasons while keeping prior servers
+          if (addedServers === 0) {
+            const flatAsEps = asSeasons.flatMap((s: any) =>
+              (s.episodes || []).filter((ep: any) => filterRealServers(ep.servers).length > 0)
+            );
+            let flatIdx = 0;
+            item.seasons = item.seasons.map((s: any) => ({
+              ...s,
+              episodes: Array.isArray(s.episodes)
+                ? s.episodes.map((ep: any) => {
+                    const asEp = flatAsEps[flatIdx++];
+                    if (!asEp) return ep;
+                    const sorted = mergeEpisodeServers(Array.isArray(ep.servers) ? ep.servers : [], filterRealServers(asEp.servers));
+                    return {
+                      ...ep,
+                      servers: sorted,
+                      directVideoUrl: sorted[0]?.embedUrl || ep.directVideoUrl,
+                    };
+                  })
+                : s.episodes,
+            }));
+          }
         } else if (asSeasons.length > 0) {
           item.seasons = asSeasons;
           addedServers = realAsServersCount;
         }
 
         const ep0Servers = item.seasons?.[0]?.episodes?.[0]?.servers || [];
-        const mergedTop = prioritizeWorkingServers([
-          ...(Array.isArray(item.servers) ? item.servers : []),
-          ...ep0Servers.slice(0, 4),
-        ]);
+        const seenTop = new Set<string>();
+        const combinedTop: any[] = [];
+        for (const s of [...ep0Servers.slice(0, 4), ...(Array.isArray(item.servers) ? item.servers : [])]) {
+          if (s?.embedUrl && !seenTop.has(s.embedUrl)) {
+            seenTop.add(s.embedUrl);
+            combinedTop.push(s);
+          }
+        }
+        const mergedTop = prioritizeWorkingServers(combinedTop);
         item.servers = mergedTop;
         item.directVideoUrl = mergedTop[0]?.embedUrl || item.seasons?.[0]?.episodes?.[0]?.directVideoUrl || item.directVideoUrl;
+
+        if (!isAnimeMigratedToAnimeSama(item)) {
+          notFoundCount++;
+          details.push({ id: item.id, title: item.title, status: 'merge_no_matching_episodes', slug });
+          return;
+        }
+
         migratedCount++;
-        details.push({ title: item.title, status: 'migrated', slug, addedServers });
+        details.push({ id: item.id, title: item.title, status: 'migrated', slug, addedServers });
+      })();
+
+      try {
+        await Promise.race([
+          workPromise,
+          new Promise<never>((_, reject) => setTimeout(() => reject(new Error('timeout_18s')), 18000)),
+        ]);
       } catch (err: any) {
         notFoundCount++;
-        details.push({ title: item.title, status: 'error: ' + err.message, slug });
+        details.push({ id: item.id, title: item.title, status: 'error: ' + (err?.message || 'unknown') });
       }
+    };
+
+    const CONCURRENCY = 3;
+    for (let i = 0; i < sliceIndices.length; i += CONCURRENCY) {
+      const chunk = sliceIndices.slice(i, i + CONCURRENCY);
+      await Promise.all(chunk.map((catIdx) => migrateOneAnime(catIdx)));
     }
 
-    writeCatalogDb(catalog);
-    _mobileCatalogResponseCache = null;
-    _mobileCatalogLiteResponseCache = null;
-    _adminCatalogResponseCache = null;
-    broadcastMobileSync('catalog_updated', { count: catalog.length, lastUpdated: new Date().toISOString() });
+    if (migratedCount > 0 || rewrittenCount > 0) {
+      writeCatalogDb(catalog);
+      _mobileCatalogResponseCache = null;
+      _mobileCatalogLiteResponseCache = null;
+      _adminCatalogResponseCache = null;
+      broadcastMobileSync('catalog_updated', { count: catalog.length, lastUpdated: new Date().toISOString() });
+    }
 
     return res.json({
       success: true,
       totalAnimes: animeIndices.length,
+      poolLength,
       processed: sliceIndices.length,
       nextOffset: offset + sliceIndices.length,
-      done: offset + sliceIndices.length >= animeIndices.length,
+      done: targetIds.length > 0 || Boolean(targetId) || offset + sliceIndices.length >= poolLength,
       migratedCount,
       skippedCount,
       notFoundCount,

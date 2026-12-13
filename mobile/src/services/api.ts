@@ -687,7 +687,9 @@ export async function fetchLatestPushNotifications(): Promise<any[]> {
  */
 export function subscribeToLiveAnnouncements(
   onPush: (push: any) => void,
-  onInApp: (announcement: any) => void
+  onInApp: (announcement: any) => void,
+  onApkUpdateAvailable?: () => void,
+  onOtaUpdateAvailable?: () => void
 ): () => void {
   const base = getBaseApiUrl();
   const sseUrl = `${base}/api/mobile/stream`;
@@ -737,6 +739,18 @@ export function subscribeToLiveAnnouncements(
         } catch (err) {
           console.warn('[SSE] Error parsing in-app announcement:', err);
         }
+      });
+
+      evtSource.addEventListener('apk_update_available', () => {
+        try {
+          onApkUpdateAvailable?.();
+        } catch {}
+      });
+
+      evtSource.addEventListener('ota_update_available', () => {
+        try {
+          onOtaUpdateAvailable?.();
+        } catch {}
       });
 
       evtSource.onerror = () => {

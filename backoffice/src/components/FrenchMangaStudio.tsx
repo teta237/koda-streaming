@@ -202,35 +202,83 @@ export const FrenchMangaStudio: React.FC<FrenchMangaStudioProps> = ({
   const handleMigrateAllToAnimeSama = async () => {
     if (isMigratingAnimeSama) return;
     setIsMigratingAnimeSama(true);
-    setMigrateStatusText('Initialisation de la bascule vers Anime-Sama...');
-    let offset = 0;
+    setMigrateStatusText('Analyse du catalogue des animés en attente...');
     let totalMigrated = 0;
     let totalSkipped = 0;
     let totalNotFound = 0;
+    let totalErrors = 0;
     try {
-      while (true) {
-        const res = await fetch('/api/animes/migrate-to-anime-sama', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ offset, batchSize: 8 }),
-        });
-        const data = await res.json();
-        if (!res.ok || !data.success) {
-          throw new Error(data.error || `HTTP ${res.status}`);
-        }
-        totalMigrated += Number(data.migratedCount || 0);
-        totalSkipped += Number(data.skippedCount || 0);
-        totalNotFound += Number(data.notFoundCount || 0);
-        const total = Number(data.totalAnimes || 0);
-        const doneCount = Math.min(Number(data.nextOffset || 0), total);
-        const pct = total > 0 ? Math.round((doneCount / total) * 100) : 100;
-        setMigrateStatusText(`Bascule Anime-Sama : ${doneCount}/${total} (${pct}%) • ${totalMigrated} migrés`);
-        if (data.done || total === 0) break;
-        offset = data.nextOffset;
+      const statusRes = await fetch('/api/animes/migration-status');
+      const statusData = await statusRes.json();
+      if (!statusRes.ok || !statusData.success) {
+        throw new Error(statusData.error || `HTTP ${statusRes.status}`);
       }
+      const pendingList: Array<{ id: string; title: string }> = Array.isArray(statusData.pending) ? statusData.pending : [];
+      if (pendingList.length === 0) {
+        showToast('✅ Tous les animés du catalogue sont déjà migrés vers Anime-Sama !', 'success');
+        setMigrateStatusText('');
+        return;
+      }
+
+      const CHUNK_SIZE = 3;
+      const total = pendingList.length;
+      let doneCount = 0;
+      let chunkIndex = 0;
+
+      for (let i = 0; i < total; i += CHUNK_SIZE) {
+        const chunk = pendingList.slice(i, i + CHUNK_SIZE);
+        const ids = chunk.map((p) => p.id);
+        let chunkData: any = null;
+
+        for (let attempt = 0; attempt < 2; attempt++) {
+          const controller = new AbortController();
+          const timer = setTimeout(() => controller.abort(), 45000);
+          try {
+            const res = await fetch('/api/animes/migrate-to-anime-sama', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ targetIds: ids }),
+              signal: controller.signal,
+            });
+            const data = await res.json();
+            if (!res.ok || !data.success) {
+              throw new Error(data.error || `HTTP ${res.status}`);
+            }
+            chunkData = data;
+            break;
+          } catch {
+            if (attempt === 0) {
+              await new Promise((r) => setTimeout(r, 1500));
+            }
+          } finally {
+            clearTimeout(timer);
+          }
+        }
+
+        if (chunkData) {
+          totalMigrated += Number(chunkData.migratedCount || 0);
+          totalSkipped += Number(chunkData.skippedCount || 0);
+          totalNotFound += Number(chunkData.notFoundCount || 0);
+        } else {
+          totalErrors += chunk.length;
+        }
+
+        doneCount += chunk.length;
+        chunkIndex++;
+        const pct = Math.min(100, Math.round((doneCount / total) * 100));
+        setMigrateStatusText(
+          `Bascule Anime-Sama : ${doneCount}/${total} (${pct}%) • +${totalMigrated} migrés • ${totalNotFound} absents`
+        );
+
+        if (chunkIndex % 10 === 0) {
+          await loadMigrationStatus();
+        }
+      }
+
+      const errSuffix = totalErrors > 0 ? `, ${totalErrors} erreur(s) réseau` : '';
       showToast(
-        `✅ Migration Anime-Sama terminée : ${totalMigrated} animés basculés, ${totalSkipped} déjà à jour, ${totalNotFound} non trouvés (aucune donnée perdue).`,
-        'success'
+        `✅ Migration Anime-Sama terminée : +${totalMigrated} animés basculés, ${totalSkipped} déjà à jour, ${totalNotFound} absents sur Anime-Sama${errSuffix} (aucune donnée perdue).`,
+        totalErrors > 0 && totalMigrated === 0 ? 'error' : 'success'
       );
       setMigrateStatusText('');
       await loadMigrationStatus();

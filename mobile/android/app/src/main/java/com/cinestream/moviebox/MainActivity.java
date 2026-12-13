@@ -62,11 +62,27 @@ public class MainActivity extends BridgeActivity {
             getBridge().setWebViewClient(new StreamInterceptWebViewClient(getBridge()));
         }
 
+        OtaUpdatePlugin.promotePendingApkInstallIfCompleted(this);
         SharedPreferences prefs = getSharedPreferences(OtaUpdatePlugin.PREFS_NAME, Context.MODE_PRIVATE);
         String otaPath = prefs.getString(OtaUpdatePlugin.KEY_BUNDLE_PATH, "");
         if (otaPath != null && !otaPath.isEmpty()) {
+            long currentVersionCode = OtaUpdatePlugin.getPackageVersionCode(this);
+            long currentLastUpdateTime = OtaUpdatePlugin.getPackageLastUpdateTime(this);
+            long otaHostCode = prefs.getLong(OtaUpdatePlugin.KEY_OTA_HOST_APK_VERSION_CODE, -1L);
+            long otaHostTime = prefs.getLong(OtaUpdatePlugin.KEY_OTA_HOST_APK_UPDATE_TIME, -1L);
+            boolean isStaleOta = (otaHostCode <= 0L)
+                || (currentVersionCode > otaHostCode)
+                || (otaHostTime > 0L && currentLastUpdateTime > otaHostTime);
             File indexFile = new File(otaPath, "index.html");
-            if (indexFile.exists()) {
+            if (isStaleOta || !indexFile.exists()) {
+                prefs.edit()
+                    .remove(OtaUpdatePlugin.KEY_BUNDLE_PATH)
+                    .remove(OtaUpdatePlugin.KEY_BUNDLE_VERSION)
+                    .remove(OtaUpdatePlugin.KEY_OTA_PUBLISHED_AT)
+                    .remove(OtaUpdatePlugin.KEY_OTA_HOST_APK_VERSION_CODE)
+                    .remove(OtaUpdatePlugin.KEY_OTA_HOST_APK_UPDATE_TIME)
+                    .commit();
+            } else {
                 getBridge().setServerBasePath(otaPath);
             }
         }

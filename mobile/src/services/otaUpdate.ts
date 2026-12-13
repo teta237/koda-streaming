@@ -1,14 +1,26 @@
 import { Capacitor, registerPlugin } from '@capacitor/core';
 import { getBaseApiUrl } from './api';
 
+export interface NativeAppIdentity {
+  versionName: string;
+  versionCode: number;
+  lastUpdateTime: number;
+  otaVersion: string;
+  otaPublishedAt: string;
+  installedApkReleaseId: string;
+  installedApkVersion: string;
+}
+
 interface OtaUpdateNativePlugin {
-  getCurrentVersion(): Promise<{ version: string; path: string }>;
+  getAppIdentity(): Promise<NativeAppIdentity>;
+  getCurrentVersion(): Promise<{ version: string; publishedAt?: string; path: string }>;
   downloadAndApply(options: {
     version: string;
+    publishedAt?: string;
     files: Array<{ path: string; url: string }>;
-  }): Promise<{ success: boolean; version: string; path: string }>;
+  }): Promise<{ success: boolean; version: string; publishedAt?: string; path: string }>;
   setOrientation(options: { mode: 'landscape' | 'portrait' }): Promise<void>;
-  installApk(options: { url: string }): Promise<{ success: boolean }>;
+  installApk(options: { url: string; releaseId?: string; version?: string }): Promise<{ success: boolean }>;
   addListener(
     eventName: 'apkDownloadProgress',
     listenerFunc: (data: { percent: number }) => void
@@ -16,6 +28,75 @@ interface OtaUpdateNativePlugin {
 }
 
 const OtaUpdate = registerPlugin<OtaUpdateNativePlugin>('OtaUpdate');
+
+export const CURRENT_APK_VERSION = '1.0.10';
+export const CURRENT_VERSION_CODE = 10;
+export const CURRENT_BUILD_TIMESTAMP = '2026-12-13T10:05:48.760Z';
+
+const LOCAL_VERSION_KEY = 'koda_ota_version';
+const LOCAL_OTA_PUBLISHED_AT_KEY = 'koda_ota_published_at';
+const LOCAL_APK_VERSION_KEY = 'koda_apk_version';
+const LOCAL_APK_RELEASE_KEY = 'koda_installed_apk_release_id';
+
+export function compareSemver(a: string, b: string): number {
+  const pa = String(a || '0.0.0').replace(/^v/i, '').split('.').map((n) => parseInt(n, 10) || 0);
+  const pb = String(b || '0.0.0').replace(/^v/i, '').split('.').map((n) => parseInt(n, 10) || 0);
+  const len = Math.max(pa.length, pb.length, 3);
+  for (let i = 0; i < len; i++) {
+    const da = pa[i] || 0;
+    const db = pb[i] || 0;
+    if (da > db) return 1;
+    if (da < db) return -1;
+  }
+  return 0;
+}
+
+export function maxSemver(...versions: Array<string | null | undefined>): string {
+  let best = '0.0.0';
+  for (const v of versions) {
+    const clean = String(v || '').trim();
+    if (clean && compareSemver(clean, best) > 0) {
+      best = clean;
+    }
+  }
+  return best === '0.0.0' ? CURRENT_APK_VERSION : best;
+}
+
+export async function getNativeAppIdentity(): Promise<NativeAppIdentity> {
+  const safeGet = (k: string) => {
+    try {
+      return localStorage.getItem(k) || '';
+    } catch {
+      return '';
+    }
+  };
+  const fallback: NativeAppIdentity = {
+    versionName: CURRENT_APK_VERSION,
+    versionCode: CURRENT_VERSION_CODE,
+    lastUpdateTime: 0,
+    otaVersion: safeGet(LOCAL_VERSION_KEY),
+    otaPublishedAt: safeGet(LOCAL_OTA_PUBLISHED_AT_KEY),
+    installedApkReleaseId: safeGet(LOCAL_APK_RELEASE_KEY),
+    installedApkVersion: safeGet(LOCAL_APK_VERSION_KEY),
+  };
+  if (Capacitor.isNativePlatform()) {
+    try {
+      const nativeInfo = await OtaUpdate.getAppIdentity();
+      if (nativeInfo && typeof nativeInfo === 'object') {
+        return {
+          versionName: nativeInfo.versionName || CURRENT_APK_VERSION,
+          versionCode: Number(nativeInfo.versionCode || CURRENT_VERSION_CODE),
+          lastUpdateTime: Number(nativeInfo.lastUpdateTime || 0),
+          otaVersion: nativeInfo.otaVersion || '',
+          otaPublishedAt: nativeInfo.otaPublishedAt || '',
+          installedApkReleaseId: nativeInfo.installedApkReleaseId || '',
+          installedApkVersion: nativeInfo.installedApkVersion || '',
+        };
+      }
+    } catch {}
+  }
+  return fallback;
+}
 
 export async function setNativeOrientation(mode: 'landscape' | 'portrait'): Promise<void> {
   if (Capacitor.isNativePlatform()) {
@@ -42,82 +123,126 @@ export interface OtaUpdateInfo {
   files: Array<{ path: string; url: string }>;
 }
 
-const LOCAL_VERSION_KEY = 'koda_ota_version';
-
 export async function getInstalledOtaVersion(): Promise<string> {
-  if (Capacitor.isNativePlatform()) {
-    try {
-      const res = await OtaUpdate.getCurrentVersion();
-      if (res?.version) return res.version;
-    } catch {}
-  }
-  return localStorage.getItem(LOCAL_VERSION_KEY) || '1.0.0';
+  const identity = await getNativeAppIdentity();
+  let localOtaVer = '';
+  try {
+    localOtaVer = localStorage.getItem(LOCAL_VERSION_KEY) || '';
+  } catch {}
+  return maxSemver(CURRENT_APK_VERSION, identity.versionName, identity.otaVersion, localOtaVer);
 }
 
 export async function checkOtaUpdate(): Promise<OtaUpdateInfo | null> {
   try {
     const base = getBaseApiUrl();
-    const currentVersion = await getInstalledOtaVersion();
-    const resp = await fetch(
-      `${base}/api/mobile/ota/check?currentVersion=${encodeURIComponent(currentVersion)}`
-    );
+    const identity = await getNativeAppIdentity();
+    let localOtaVer = '';
+    let localOtaPub = '';
+    try {
+      localOtaVer = localStorage.getItem(LOCAL_VERSION_KEY) || '';
+      localOtaPub = localStorage.getItem(LOCAL_OTA_PUBLISHED_AT_KEY) || '';
+    } catch {}
+
+    const apkVersion = maxSemver(CURRENT_APK_VERSION, identity.versionName);
+    const effectiveVersion = maxSemver(apkVersion, identity.otaVersion, localOtaVer);
+    const effectivePublishedAt = identity.otaPublishedAt || localOtaPub || '';
+
+    const qs = new URLSearchParams({
+      currentVersion: effectiveVersion,
+      publishedAt: effectivePublishedAt,
+      apkVersion,
+      apkBuiltAt: CURRENT_BUILD_TIMESTAMP,
+      t: String(Date.now()),
+    });
+
+    const resp = await fetch(`${base}/api/mobile/ota/check?${qs.toString()}`, { cache: 'no-store' });
     if (!resp.ok) return null;
     const data = await resp.json();
-    if (data?.success && data.updateAvailable) {
-      return {
-        updateAvailable: true,
-        latestVersion: data.latestVersion,
-        notes: data.notes,
-        publishedAt: data.publishedAt,
-        files: Array.isArray(data.files) ? data.files : [],
-      };
+    const files = Array.isArray(data?.files) ? data.files : [];
+    if (!data?.success || !data.updateAvailable || files.length === 0) {
+      return null;
     }
-    return null;
+
+    const latestVersion = String(data.latestVersion || '').trim();
+    const serverPublishedAt = String(data.publishedAt || '').trim();
+    if (!latestVersion) return null;
+
+    if (serverPublishedAt && effectivePublishedAt && serverPublishedAt === effectivePublishedAt) {
+      return null;
+    }
+    const cmp = compareSemver(latestVersion, effectiveVersion);
+    if (cmp < 0) {
+      return null;
+    }
+    if (cmp === 0) {
+      const refTimestamp = effectivePublishedAt || CURRENT_BUILD_TIMESTAMP;
+      if (!serverPublishedAt || serverPublishedAt <= refTimestamp) {
+        return null;
+      }
+    }
+
+    return {
+      updateAvailable: true,
+      latestVersion,
+      notes: data.notes,
+      publishedAt: serverPublishedAt || undefined,
+      files,
+    };
   } catch {
     return null;
   }
 }
 
 export async function applyOtaUpdate(info: OtaUpdateInfo): Promise<boolean> {
-  if (Capacitor.isNativePlatform()) {
-    if (!info.files || info.files.length === 0) return false;
-    await OtaUpdate.downloadAndApply({
-      version: info.latestVersion,
-      files: info.files,
-    });
+  let prevVer: string | null = null;
+  let prevPub: string | null = null;
+  try {
+    prevVer = localStorage.getItem(LOCAL_VERSION_KEY);
+    prevPub = localStorage.getItem(LOCAL_OTA_PUBLISHED_AT_KEY);
     localStorage.setItem(LOCAL_VERSION_KEY, info.latestVersion);
-    return true;
-  } else {
-    localStorage.setItem(LOCAL_VERSION_KEY, info.latestVersion);
-    window.location.reload();
-    return true;
+    if (info.publishedAt) {
+      localStorage.setItem(LOCAL_OTA_PUBLISHED_AT_KEY, info.publishedAt);
+    } else {
+      localStorage.removeItem(LOCAL_OTA_PUBLISHED_AT_KEY);
+    }
+  } catch {}
+
+  try {
+    if (Capacitor.isNativePlatform()) {
+      if (!info.files || info.files.length === 0) {
+        throw new Error('Aucun fichier OTA disponible.');
+      }
+      await OtaUpdate.downloadAndApply({
+        version: info.latestVersion,
+        publishedAt: info.publishedAt || '',
+        files: info.files,
+      });
+      return true;
+    } else {
+      window.location.reload();
+      return true;
+    }
+  } catch (err) {
+    try {
+      if (prevVer !== null) localStorage.setItem(LOCAL_VERSION_KEY, prevVer);
+      else localStorage.removeItem(LOCAL_VERSION_KEY);
+      if (prevPub !== null) localStorage.setItem(LOCAL_OTA_PUBLISHED_AT_KEY, prevPub);
+      else localStorage.removeItem(LOCAL_OTA_PUBLISHED_AT_KEY);
+    } catch {}
+    throw err;
   }
 }
 
 export interface ApkUpdateInfo {
   updateAvailable: boolean;
   latestVersion: string;
+  releaseId?: string;
   apkUrl: string;
   changelog?: string;
   forceUpdate: boolean;
 }
 
-export const CURRENT_APK_VERSION = '1.0.9';
-
-export function compareSemver(a: string, b: string): number {
-  const pa = String(a || '0.0.0').replace(/^v/i, '').split('.').map((n) => parseInt(n, 10) || 0);
-  const pb = String(b || '0.0.0').replace(/^v/i, '').split('.').map((n) => parseInt(n, 10) || 0);
-  const len = Math.max(pa.length, pb.length, 3);
-  for (let i = 0; i < len; i++) {
-    const da = pa[i] || 0;
-    const db = pb[i] || 0;
-    if (da > db) return 1;
-    if (da < db) return -1;
-  }
-  return 0;
-}
-
-export async function checkApkUpdate(forceCheck = false): Promise<ApkUpdateInfo | null> {
+export async function checkApkUpdate(_forceCheck = false): Promise<ApkUpdateInfo | null> {
   try {
     const base = getBaseApiUrl();
     const resp = await fetch(`${base}/api/app-config?t=${Date.now()}`, { cache: 'no-store' });
@@ -127,14 +252,41 @@ export async function checkApkUpdate(forceCheck = false): Promise<ApkUpdateInfo 
     if (!cfg || !cfg.latestAppVersion || !cfg.updateUrl) return null;
 
     const latest = String(cfg.latestAppVersion).trim();
-    const saved = localStorage.getItem('koda_apk_version') || '';
-    // Always take the highest between compiled CURRENT_APK_VERSION and saved version (prevents stale localStorage loop after APK upgrade!)
-    const installed = compareSemver(CURRENT_APK_VERSION, saved) >= 0 ? CURRENT_APK_VERSION : saved;
-    if (saved !== installed) {
-      try { localStorage.setItem('koda_apk_version', installed); } catch {}
+    const latestReleaseId = String(cfg.apkPublishedAt || '').trim();
+    const latestVersionCode = Number(cfg.latestVersionCode || 0);
+
+    const identity = await getNativeAppIdentity();
+    let localVer = '';
+    let localReleaseId = '';
+    try {
+      localVer = localStorage.getItem(LOCAL_APK_VERSION_KEY) || '';
+      localReleaseId = localStorage.getItem(LOCAL_APK_RELEASE_KEY) || '';
+    } catch {}
+
+    const installed = maxSemver(
+      CURRENT_APK_VERSION,
+      identity.versionName,
+      identity.installedApkVersion,
+      localVer
+    );
+
+    try {
+      localStorage.setItem(LOCAL_APK_VERSION_KEY, installed);
+      if (identity.installedApkReleaseId) {
+        localStorage.setItem(LOCAL_APK_RELEASE_KEY, identity.installedApkReleaseId);
+      }
+    } catch {}
+
+    // Triple anti-loop guard: exact releaseId, native versionCode, and semver comparison
+    if (latestReleaseId && (identity.installedApkReleaseId === latestReleaseId || localReleaseId === latestReleaseId)) {
+      return null;
     }
-    if (!forceCheck && compareSemver(latest, installed) <= 0) return null;
-    if (forceCheck && compareSemver(latest, installed) <= 0) return null;
+    if (latestVersionCode > 0 && identity.versionCode >= latestVersionCode) {
+      return null;
+    }
+    if (compareSemver(latest, installed) <= 0) {
+      return null;
+    }
 
     const apkUrl = cfg.updateUrl.startsWith('http')
       ? cfg.updateUrl
@@ -143,6 +295,7 @@ export async function checkApkUpdate(forceCheck = false): Promise<ApkUpdateInfo 
     return {
       updateAvailable: true,
       latestVersion: latest,
+      releaseId: latestReleaseId || undefined,
       apkUrl,
       changelog: cfg.updateChangelog || 'Nouvelle mise à jour Koda disponible.',
       forceUpdate: Boolean(cfg.forceUpdate),
@@ -154,7 +307,8 @@ export async function checkApkUpdate(forceCheck = false): Promise<ApkUpdateInfo 
 
 export async function installApkUpdate(
   apkUrl: string,
-  onProgress?: (percent: number) => void
+  onProgress?: (percent: number) => void,
+  meta?: { releaseId?: string; version?: string }
 ): Promise<void> {
   if (Capacitor.isNativePlatform()) {
     let listenerHandle: { remove: () => void } | null = null;
@@ -164,7 +318,11 @@ export async function installApkUpdate(
           onProgress(data?.percent ?? 0);
         });
       }
-      await OtaUpdate.installApk({ url: apkUrl });
+      await OtaUpdate.installApk({
+        url: apkUrl,
+        releaseId: meta?.releaseId || '',
+        version: meta?.version || '',
+      });
     } finally {
       try {
         listenerHandle?.remove();

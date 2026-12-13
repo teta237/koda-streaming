@@ -20,12 +20,21 @@ import {
   Film
 } from 'lucide-react';
 
+function bumpPatchVersion(v: string): string {
+  const parts = String(v || '1.0.0').replace(/^v/i, '').split('.').map((n) => parseInt(n, 10) || 0);
+  while (parts.length < 3) parts.push(0);
+  parts[2] += 1;
+  return `${parts[0]}.${parts[1]}.${parts[2]}`;
+}
+
 interface AppConfig {
   appName: string;
   maintenanceMode: boolean;
   maintenanceMessage: string;
   minAppVersion: string;
   latestAppVersion: string;
+  latestVersionCode?: number;
+  apkPublishedAt?: string;
   updateUrl: string;
   forceUpdate: boolean;
   updateChangelog: string;
@@ -84,17 +93,19 @@ export const MobileControlStudio: React.FC<MobileControlStudioProps> = ({ showTo
   const [isLoading, setIsLoading] = useState(true);
   const [isSaving, setIsSaving] = useState(false);
   const [activeTab, setActiveTab] = useState<'overview' | 'maintenance' | 'updates' | 'announcements' | 'vip'>('overview');
-  const [otaVersion, setOtaVersion] = useState('1.0.1');
+  const [otaVersion, setOtaVersion] = useState('1.0.11');
   const [otaNotes, setOtaNotes] = useState('Nouvelles fonctionnalités, améliorations visuelles et corrections.');
   const [isPublishingOta, setIsPublishingOta] = useState(false);
+  const [currentOtaManifest, setCurrentOtaManifest] = useState<{ version: string; publishedAt: string; notes?: string; fileCount?: number } | null>(null);
   const [apkFile, setApkFile] = useState<File | null>(null);
   const [apkDirectUrl, setApkDirectUrl] = useState('');
-  const [apkVersion, setApkVersion] = useState('1.0.6');
+  const [apkVersion, setApkVersion] = useState('1.0.11');
   const [apkChangelog, setApkChangelog] = useState('Nouvelle version Koda disponible : notifications style DramaBox, lecteur et performances.');
   const [apkForceUpdate, setApkForceUpdate] = useState(true);
   const [isUploadingApk, setIsUploadingApk] = useState(false);
   const [apkUploadProgress, setApkUploadProgress] = useState(0);
   const [apkUploadStatus, setApkUploadStatus] = useState('');
+  const didInitVersionsRef = React.useRef(false);
 
   const handleUploadApkFromUrl = async () => {
     if (!apkDirectUrl.trim() || !/^https?:\/\//i.test(apkDirectUrl.trim())) {
@@ -119,7 +130,8 @@ export const MobileControlStudio: React.FC<MobileControlStudioProps> = ({ showTo
       if (data.success) {
         setApkUploadProgress(100);
         setApkUploadStatus('APK publié !');
-        showToast(`🚀 APK v${data.version} publié (${Math.round(data.sizeBytes / 1024 / 1024)} Mo) !`);
+        const detectedNote = data.detectedVersion ? ` (version détectée dans l'APK : v${data.detectedVersion})` : '';
+        showToast(`🚀 APK v${data.version} publié (${Math.round(data.sizeBytes / 1024 / 1024)} Mo)${detectedNote} !`);
         setApkDirectUrl('');
         fetchData();
       } else {
@@ -231,7 +243,8 @@ export const MobileControlStudio: React.FC<MobileControlStudioProps> = ({ showTo
       if (data.success) {
         setApkUploadProgress(100);
         setApkUploadStatus('APK publié avec succès !');
-        showToast(`🚀 APK v${data.version} publié (${Math.round(data.sizeBytes / 1024 / 1024)} Mo) ! Tous les téléphones vont recevoir la mise à jour.`);
+        const detectedNote = data.detectedVersion ? ` (auto-détectée : v${data.detectedVersion})` : '';
+        showToast(`🚀 APK v${data.version} publié (${Math.round(data.sizeBytes / 1024 / 1024)} Mo)${detectedNote} ! Tous les téléphones qui ne sont pas à jour vont recevoir la mise à jour.`);
         fetchData();
       } else {
         showToast('❌ Erreur finalisation APK : ' + (data.error || 'Échec'));
@@ -284,6 +297,13 @@ export const MobileControlStudio: React.FC<MobileControlStudioProps> = ({ showTo
       });
       const data = await res.json();
       if (data.success) {
+        setCurrentOtaManifest({
+          version: data.manifest.version,
+          publishedAt: data.manifest.publishedAt,
+          notes: data.manifest.notes,
+          fileCount: data.fileCount,
+        });
+        setOtaVersion(bumpPatchVersion(data.manifest.version));
         showToast(`🚀 Mise à jour OTA v${data.manifest.version} publiée (${data.fileCount} fichiers) et envoyée aux téléphones !`);
       } else {
         showToast('❌ Erreur OTA : ' + (data.error || 'Échec'));
@@ -299,14 +319,39 @@ export const MobileControlStudio: React.FC<MobileControlStudioProps> = ({ showTo
   const fetchData = async () => {
     try {
       setIsLoading(true);
-      const [configRes, statsRes] = await Promise.all([
+      const [configRes, statsRes, otaRes] = await Promise.all([
         fetch('/api/app-config'),
-        fetch('/api/analytics/stats')
+        fetch('/api/analytics/stats'),
+        fetch('/api/mobile/ota/manifest')
       ]);
 
+      let latestApkVer = '';
       if (configRes.ok) {
         const cData = await configRes.json();
-        if (cData.success) setConfig(cData.config);
+        if (cData.success) {
+          setConfig(cData.config);
+          latestApkVer = String(cData.config?.latestAppVersion || '').trim();
+        }
+      }
+
+      let latestOtaVer = '';
+      if (otaRes.ok) {
+        const oData = await otaRes.json();
+        if (oData.success && oData.manifest) {
+          setCurrentOtaManifest({
+            version: oData.manifest.version,
+            publishedAt: oData.manifest.publishedAt,
+            notes: oData.manifest.notes,
+            fileCount: oData.fileCount,
+          });
+          latestOtaVer = String(oData.manifest.version || '').trim();
+        }
+      }
+
+      if (!didInitVersionsRef.current) {
+        didInitVersionsRef.current = true;
+        if (latestApkVer) setApkVersion(bumpPatchVersion(latestApkVer));
+        if (latestOtaVer) setOtaVersion(bumpPatchVersion(latestOtaVer));
       }
 
       if (statsRes.ok) {
@@ -898,8 +943,17 @@ export const MobileControlStudio: React.FC<MobileControlStudioProps> = ({ showTo
                 PUBLIER UN NOUVEL APK DIRECTEMENT AUX UTILISATEURS
               </h4>
               <p className="text-xs text-zinc-300 mt-1">
-                Uploadez le fichier <code className="text-sky-300">.apk</code> compilé ici. Dès l'ouverture de l'application, tous les téléphones seront notifiés (et bloqués si « Obligatoire » est activé) pour télécharger et installer la nouvelle version automatiquement.
+                Uploadez le fichier <code className="text-sky-300">.apk</code> compilé ici. La version intégrée dans l'APK est détectée automatiquement, et seuls les téléphones ayant une version inférieure recevront l'alerte et la notification.
               </p>
+              {config.latestAppVersion && (
+                <div className="mt-2 inline-flex flex-wrap items-center gap-2 px-3 py-1 rounded-lg bg-sky-500/10 border border-sky-500/30 text-[11px] text-sky-200 font-mono">
+                  <span>Actuellement publié : <strong>v{config.latestAppVersion}</strong></span>
+                  {config.latestVersionCode ? <span>(code {config.latestVersionCode})</span> : null}
+                  {config.apkPublishedAt && (
+                    <span className="text-sky-300/70">• {new Date(config.apkPublishedAt).toLocaleString('fr-FR')}</span>
+                  )}
+                </div>
+              )}
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -1003,6 +1057,15 @@ export const MobileControlStudio: React.FC<MobileControlStudioProps> = ({ showTo
               <p className="text-xs text-zinc-300 mt-1">
                 Compile le front-end mobile et pousse la mise à jour vers tous les téléphones. L'utilisateur clique simplement sur « Mettre à jour » dans Koda sans télécharger d'APK.
               </p>
+              {currentOtaManifest?.version && (
+                <div className="mt-2 inline-flex flex-wrap items-center gap-2 px-3 py-1 rounded-lg bg-emerald-500/10 border border-emerald-500/30 text-[11px] text-emerald-200 font-mono">
+                  <span>OTA actuel : <strong>v{currentOtaManifest.version}</strong></span>
+                  {typeof currentOtaManifest.fileCount === 'number' && <span>({currentOtaManifest.fileCount} fichiers)</span>}
+                  {currentOtaManifest.publishedAt && (
+                    <span className="text-emerald-300/70">• {new Date(currentOtaManifest.publishedAt).toLocaleString('fr-FR')}</span>
+                  )}
+                </div>
+              )}
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">

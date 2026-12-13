@@ -244,7 +244,7 @@ export const ANIME_SAMA_MASTER_CATALOG: AnimeSamaItem[] = [
   },
   {
     id: 'as-kaiju-no-8',
-    slug: 'kaiju-no-8',
+    slug: 'kaiju-n8',
     title: 'Kaiju No. 8',
     originalTitle: 'Kaijuu 8-gou (Production I.G)',
     japaneseTitle: '怪獣8号',
@@ -262,7 +262,7 @@ export const ANIME_SAMA_MASTER_CATALOG: AnimeSamaItem[] = [
     totalSeasons: 1,
     totalEpisodes: 12,
     popularityBadge: '💥 Phénomène Shonen 2024',
-    animeSamaUrl: 'https://anime-sama.tv/catalogue/kaiju-no-8/',
+    animeSamaUrl: 'https://anime-sama.tv/catalogue/kaiju-n8/',
     availableHosts: ['VIDZY (1080p VF)', 'Sendvid (VOSTFR)', 'Sibnet', 'VOE Fast'],
     seasonsList: [
       {
@@ -318,7 +318,7 @@ export const ANIME_SAMA_MASTER_CATALOG: AnimeSamaItem[] = [
   },
   {
     id: 'as-attack-on-titan',
-    slug: 'attack-on-titan',
+    slug: 'shingeki-no-kyojin',
     title: 'L\'Attaque des Titans (Shingeki no Kyojin)',
     originalTitle: 'Shingeki no Kyojin (Wit Studio & MAPPA)',
     japaneseTitle: '進撃の巨人',
@@ -408,7 +408,7 @@ export const ANIME_SAMA_MASTER_CATALOG: AnimeSamaItem[] = [
   },
   {
     id: 'as-bleach-tybw',
-    slug: 'bleach-tybw',
+    slug: 'bleach',
     title: 'Bleach: Thousand-Year Blood War',
     originalTitle: 'Bleach: Sennen Kessen-hen (Studio Pierrot)',
     japaneseTitle: 'BLEACH 千年血戦篇',
@@ -426,7 +426,7 @@ export const ANIME_SAMA_MASTER_CATALOG: AnimeSamaItem[] = [
     totalSeasons: 3,
     totalEpisodes: 39,
     popularityBadge: '⚡ Arc Ultime Épique',
-    animeSamaUrl: 'https://anime-sama.tv/catalogue/bleach-thousand-year-blood-war/',
+    animeSamaUrl: 'https://anime-sama.tv/catalogue/bleach/',
     availableHosts: ['VIDZY (1080p VF)', 'Sendvid (VOSTFR)', 'Sibnet', 'VOE Fast'],
     seasonsList: [
       {

@@ -5,6 +5,7 @@ import android.app.NotificationManager;
 import android.app.PendingIntent;
 import android.content.Context;
 import android.content.Intent;
+import android.content.SharedPreferences;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.graphics.BitmapShader;
@@ -50,6 +51,30 @@ public class KodaFirebaseMessagingService extends FirebaseMessagingService {
         String targetTab = data.get("targetTab");
         String targetUrl = data.get("targetUrl");
         String pushId = data.get("pushId");
+        String targetVersion = data.get("targetVersion");
+        String releaseId = data.get("releaseId");
+        String otaPublishedAt = data.get("otaPublishedAt");
+
+        OtaUpdatePlugin.promotePendingApkInstallIfCompleted(this);
+        SharedPreferences prefs = getSharedPreferences(OtaUpdatePlugin.PREFS_NAME, Context.MODE_PRIVATE);
+        String nativeVer = OtaUpdatePlugin.getPackageVersionName(this);
+        if ("apk_update".equals(actionType)) {
+            String installedRel = prefs.getString(OtaUpdatePlugin.KEY_INSTALLED_APK_RELEASE_ID, "");
+            if ((releaseId != null && !releaseId.isEmpty() && releaseId.equals(installedRel))
+                || (targetVersion != null && !targetVersion.isEmpty() && OtaUpdatePlugin.compareSemver(targetVersion, nativeVer) <= 0)) {
+                return;
+            }
+        } else if ("ota_update".equals(actionType)) {
+            String otaVer = prefs.getString(OtaUpdatePlugin.KEY_BUNDLE_VERSION, "");
+            String otaPub = prefs.getString(OtaUpdatePlugin.KEY_OTA_PUBLISHED_AT, "");
+            String effVer = (otaVer != null && !otaVer.isEmpty() && OtaUpdatePlugin.compareSemver(otaVer, nativeVer) > 0)
+                ? otaVer
+                : nativeVer;
+            if ((otaPublishedAt != null && !otaPublishedAt.isEmpty() && otaPublishedAt.equals(otaPub))
+                || (targetVersion != null && !targetVersion.isEmpty() && OtaUpdatePlugin.compareSemver(targetVersion, effVer) < 0)) {
+                return;
+            }
+        }
 
         if (remoteMessage.getNotification() != null) {
             if (title == null || title.isEmpty()) title = remoteMessage.getNotification().getTitle();
