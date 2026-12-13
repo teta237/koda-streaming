@@ -707,6 +707,33 @@ export async function fetchMediaOverview(id: string): Promise<MediaOverviewPaylo
   return null;
 }
 
+export async function fetchMediaTrailer(
+  id: string,
+  title: string,
+  year?: number,
+  isAnime?: boolean
+): Promise<string | null> {
+  try {
+    const base = getBaseApiUrl();
+    const params = new URLSearchParams({
+      id: String(id || ''),
+      title: String(title || ''),
+      year: year ? String(year) : '',
+      isAnime: isAnime ? '1' : '0',
+    });
+    const res = await fetch(`${base}/api/media-trailer?${params.toString()}`);
+    if (res.ok) {
+      const data = await res.json();
+      if (data?.success && typeof data.trailerKey === 'string' && data.trailerKey.trim()) {
+        return data.trailerKey.trim();
+      }
+    }
+  } catch (e) {
+    console.warn('[API] Erreur recherche bande-annonce:', e);
+  }
+  return null;
+}
+
 export async function fetchLiveAdConfig(): Promise<AdConfig | null> {
   try {
     const base = getBaseApiUrl();
@@ -877,4 +904,148 @@ export async function fetchActiveInAppAnnouncements(): Promise<any[]> {
     console.warn('[API] Could not fetch in-app announcements:', e);
   }
   return [];
+}
+
+// =========================================================================
+// ADULT ZONE (18+) PIN PROTECTION & ISOLATED CATALOG CLIENT APIs
+// =========================================================================
+
+export interface AdultCategoryItem {
+  slug: string;
+  label: string;
+  path: string;
+  thumbnail: string;
+  videoCount?: number;
+}
+
+export interface AdultVideoItem {
+  id: string;
+  sourceId?: string;
+  eid?: string;
+  title: string;
+  thumbnail: string;
+  previewMp4?: string;
+  duration: string;
+  quality: string;
+  categorySlug: string;
+  categoryLabel: string;
+  categories?: string[];
+  sourceUrl: string;
+  embedUrl: string;
+  addedAt?: string;
+}
+
+export function getAdultPinKey(userId?: string): string {
+  if (userId && userId.trim()) return `user_${userId.trim()}`;
+  try {
+    let devId = localStorage.getItem('koda_adult_device_id') || localStorage.getItem('koda_device_id') || '';
+    if (!devId) {
+      devId = `dev_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
+      localStorage.setItem('koda_adult_device_id', devId);
+    }
+    return devId;
+  } catch {
+    return 'dev_default';
+  }
+}
+
+export async function fetchAdultPinStatus(
+  pinKey: string
+): Promise<{ hasPin: boolean; adultZoneEnabled: boolean }> {
+  try {
+    const resp = await resilientJsonRequest(`/api/adult/pin/status?key=${encodeURIComponent(pinKey)}`);
+    if (resp.ok && resp.data?.success) {
+      return {
+        hasPin: Boolean(resp.data.hasPin),
+        adultZoneEnabled: resp.data.adultZoneEnabled !== false,
+      };
+    }
+  } catch {}
+  return { hasPin: false, adultZoneEnabled: true };
+}
+
+export async function createAdultPin(
+  pinKey: string,
+  pin: string
+): Promise<{ success: boolean; error?: string }> {
+  try {
+    const resp = await resilientJsonRequest('/api/adult/pin/create', {
+      method: 'POST',
+      body: { key: pinKey, pin },
+    });
+    return { success: Boolean(resp.ok && resp.data?.success), error: resp.data?.error };
+  } catch (e: any) {
+    return { success: false, error: e?.message || 'Erreur réseau' };
+  }
+}
+
+export async function verifyAdultPin(
+  pinKey: string,
+  pin: string
+): Promise<{ success: boolean; valid: boolean; error?: string }> {
+  try {
+    const resp = await resilientJsonRequest('/api/adult/pin/verify', {
+      method: 'POST',
+      body: { key: pinKey, pin },
+    });
+    return {
+      success: Boolean(resp.data?.success),
+      valid: Boolean(resp.ok && resp.data?.valid),
+      error: resp.data?.error,
+    };
+  } catch (e: any) {
+    return { success: false, valid: false, error: e?.message || 'Erreur réseau' };
+  }
+}
+
+export async function changeAdultPin(
+  pinKey: string,
+  oldPin: string,
+  newPin: string
+): Promise<{ success: boolean; error?: string }> {
+  try {
+    const resp = await resilientJsonRequest('/api/adult/pin/change', {
+      method: 'POST',
+      body: { key: pinKey, oldPin, newPin },
+    });
+    return { success: Boolean(resp.ok && resp.data?.success), error: resp.data?.error };
+  } catch (e: any) {
+    return { success: false, error: e?.message || 'Erreur réseau' };
+  }
+}
+
+export async function fetchAdultCategories(): Promise<AdultCategoryItem[]> {
+  try {
+    const resp = await resilientJsonRequest('/api/adult/categories');
+    if (resp.ok && resp.data?.success && Array.isArray(resp.data.categories)) {
+      return resp.data.categories;
+    }
+  } catch {}
+  return [];
+}
+
+export async function fetchAdultVideos(opts: {
+  category?: string;
+  q?: string;
+  page?: number;
+  limit?: number;
+}): Promise<{ videos: AdultVideoItem[]; page: number; totalPages: number; hasNextPage: boolean; total: number }> {
+  const qs = new URLSearchParams();
+  if (opts.category) qs.set('category', opts.category);
+  if (opts.q) qs.set('q', opts.q);
+  qs.set('page', String(opts.page || 1));
+  qs.set('limit', String(opts.limit || 30));
+  try {
+    const resp = await resilientJsonRequest(`/api/adult/videos?${qs.toString()}`);
+    if (resp.ok && resp.data?.success) {
+      return {
+        videos: Array.isArray(resp.data.videos) ? resp.data.videos : [],
+        page: Number(resp.data.page || 1),
+        totalPages: Number(resp.data.totalPages || 1),
+        hasNextPage: Boolean(resp.data.hasNextPage),
+        total: Number(resp.data.total || 0),
+      };
+    }
+  } catch {}
+  return { videos: [], page: 1, totalPages: 1, hasNextPage: false, total: 0 };
 }

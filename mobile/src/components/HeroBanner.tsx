@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { MediaItem } from '../types';
-import { Play, Tv, Search, User, Bell } from 'lucide-react';
+import { Play, Tv, Search, Bell, Menu } from 'lucide-react';
 
 interface HeroBannerProps {
   items: MediaItem[];
@@ -82,21 +82,29 @@ export const HeroBanner: React.FC<HeroBannerProps> = ({
       <div className="absolute top-0 inset-x-0 h-16 bg-gradient-to-b from-black/70 via-black/10 to-transparent pointer-events-none" />
       <div className="absolute bottom-0 inset-x-0 h-20 bg-gradient-to-t from-black via-black/35 to-transparent pointer-events-none" />
 
-      {/* 2. EN-TÊTE UNIFIÉ STYLE DRAMA : LOGO À GAUCHE + RECHERCHE RECTANGULAIRE AU MILIEU + PROFIL/VIP À DROITE */}
-      <div className="absolute top-0 inset-x-0 z-20 px-3 pt-2.5 pb-2 bg-gradient-to-b from-black/85 via-black/55 to-transparent">
+      {/* 2. EN-TÊTE UNIFIÉ : MENU GAUCHE + LOGO KODA + RECHERCHE AU MILIEU + NOTIFICATIONS À DROITE (ICÔNE PROFIL SUPPRIMÉE) */}
+      <div className="absolute top-0 inset-x-0 z-20 px-2.5 pt-2.5 pb-2 bg-gradient-to-b from-black/85 via-black/55 to-transparent">
         <div className="flex items-center justify-between gap-2">
-          {/* Logo Koda à gauche */}
-          <div
-            onClick={onOpenAccount}
-            className="flex items-center gap-1.5 cursor-pointer active:scale-95 transition-transform shrink-0"
-            title="Koda"
-          >
-            <div className="w-7 h-7 rounded-xl bg-gradient-to-tr from-rose-500 via-amber-500 to-cyan-400 flex items-center justify-center shadow-md">
-              <span className="text-white text-xs font-black leading-none">K</span>
+          {/* Far-Left Hamburger Menu + Logo Koda */}
+          <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              onClick={onOpenAccount}
+              className="p-1.5 rounded-lg text-white hover:bg-white/10 active:scale-95 transition-transform cursor-pointer"
+              aria-label="Ouvrir le menu"
+              title="Menu Koda"
+            >
+              <Menu className="w-5 h-5" />
+            </button>
+
+            <div className="flex items-center gap-1.5 select-none">
+              <div className="w-6 h-6 rounded-lg bg-gradient-to-tr from-rose-500 via-amber-500 to-cyan-400 flex items-center justify-center shadow-md">
+                <span className="text-white text-[11px] font-black leading-none">K</span>
+              </div>
+              <span className="text-sm font-black text-white tracking-tight drop-shadow-[0_2px_8px_rgba(0,0,0,0.9)]">
+                Ko<span className="text-rose-400">da</span>
+              </span>
             </div>
-            <span className="text-sm font-black text-white tracking-tight drop-shadow-[0_2px_8px_rgba(0,0,0,0.9)]">
-              Ko<span className="text-rose-400">da</span>
-            </span>
           </div>
 
           {/* Barre de recherche rectangulaire au milieu */}
@@ -112,38 +120,21 @@ export const HeroBanner: React.FC<HeroBannerProps> = ({
             />
           </div>
 
-          {/* Cloche Notifications + Bouton Profil / VIP à l'extrême droite */}
-          <div className="flex items-center gap-1.5 shrink-0">
-            {onOpenNotifications && (
-              <button
-                onClick={onOpenNotifications}
-                className="relative p-1.5 rounded-lg bg-black/55 backdrop-blur-sm text-white hover:bg-black/75 active:scale-95 transition-all border border-white/20"
-                title="Notifications"
-              >
-                <Bell className="w-4 h-4 text-slate-200" />
-                {unreadNotificationsCount > 0 && (
-                  <span className="absolute -top-1 -right-1 min-w-[16px] h-4 px-1 rounded-full bg-rose-500 text-white text-[9px] font-black flex items-center justify-center">
-                    {unreadNotificationsCount > 99 ? '99+' : unreadNotificationsCount}
-                  </span>
-                )}
-              </button>
-            )}
-
+          {/* Cloche Notifications à droite uniquement */}
+          {onOpenNotifications && (
             <button
-              onClick={onOpenAccount}
-              className={`relative p-1.5 rounded-lg backdrop-blur-sm active:scale-95 transition-all border shrink-0 ${
-                isVip
-                  ? 'bg-amber-400/20 text-amber-300 border-amber-400/60 shadow-md shadow-amber-500/20'
-                  : 'bg-black/55 text-white border-white/20 hover:bg-black/75'
-              }`}
-              title={isVip ? 'Profil VIP' : 'Profil & Abonnement VIP'}
+              onClick={onOpenNotifications}
+              className="relative p-1.5 rounded-lg bg-black/55 backdrop-blur-sm text-white hover:bg-black/75 active:scale-95 transition-all border border-white/20 shrink-0"
+              title="Notifications"
             >
-              <User className={`w-4 h-4 ${isVip ? 'text-amber-300' : 'text-slate-200'}`} />
-              {isVip && (
-                <span className="absolute -top-1 -right-1 w-2.5 h-2.5 rounded-full bg-amber-400 border border-black" />
+              <Bell className="w-4 h-4 text-slate-200" />
+              {unreadNotificationsCount > 0 && (
+                <span className="absolute -top-1 -right-1 min-w-[16px] h-4 px-1 rounded-full bg-rose-500 text-white text-[9px] font-black flex items-center justify-center">
+                  {unreadNotificationsCount > 99 ? '99+' : unreadNotificationsCount}
+                </span>
               )}
             </button>
-          </div>
+          )}
         </div>
       </div>
 

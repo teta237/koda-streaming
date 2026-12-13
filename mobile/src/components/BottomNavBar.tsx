@@ -1,7 +1,7 @@
 import React from 'react';
 import { Home, Film, Tv, Flame, Download, Loader2 } from 'lucide-react';
 
-export type TabType = 'home' | 'shorts' | 'movies' | 'tv' | 'downloads' | 'vip' | 'mylist';
+export type TabType = 'home' | 'shorts' | 'movies' | 'tv' | 'tvshows' | 'downloads' | 'vip' | 'mylist' | 'adult';
 
 interface BottomNavBarProps {
   activeTab: TabType;

@@ -28,13 +28,13 @@ const DRAMAFRE_CDN_PLATFORMS = new Set([
 ]);
 
 const localStreamCache = new Map<string, { result: ExtractedStreamResult; expiresAt: number }>();
-const animeSamaJetonCache = new Map<string, { jeton: string; expiresAt: number }>();
+const animeSamaJetonCache = new Map<string, { jeton: string; cookies?: string; expiresAt: number }>();
 
-async function nativeGetText(
+async function nativeGetResponse(
   url: string,
   headers: Record<string, string> = {},
   timeoutMs: number = 6000
-): Promise<string> {
+): Promise<{ text: string; cookie: string }> {
   if (Capacitor.isNativePlatform()) {
     const res = await CapacitorHttp.get({
       url,
@@ -48,20 +48,36 @@ async function nativeGetText(
       responseType: 'text',
     });
     if (res.status >= 200 && res.status < 400) {
-      return typeof res.data === 'string' ? res.data : JSON.stringify(res.data ?? '');
+      const text = typeof res.data === 'string' ? res.data : JSON.stringify(res.data ?? '');
+      const rawSetCookie = String(res.headers?.['set-cookie'] || res.headers?.['Set-Cookie'] || '');
+      const cookie = rawSetCookie
+        .split(/,(?=[^;]+=[^;]+)/)
+        .map((c) => c.split(';')[0].trim())
+        .filter(Boolean)
+        .join('; ');
+      return { text, cookie };
     }
     throw new Error(`HTTP ${res.status}`);
   }
 
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 5000);
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
     const resp = await fetch(url, { headers, signal: controller.signal });
     if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
-    return await resp.text();
+    return { text: await resp.text(), cookie: '' };
   } finally {
     clearTimeout(timer);
   }
+}
+
+async function nativeGetText(
+  url: string,
+  headers: Record<string, string> = {},
+  timeoutMs: number = 6000
+): Promise<string> {
+  const { text } = await nativeGetResponse(url, headers, timeoutMs);
+  return text;
 }
 
 function decodeVidzy(s: string, hostname: string = 'vidzy.cc'): string {
@@ -146,30 +162,83 @@ export async function extractStreamLocally(embedUrl: string): Promise<ExtractedS
       const pageUrl = (rawPageUrl || '').replace(/anime-sama\.(?:to|fr|me|org|eu|si)/gi, 'anime-sama.tv');
       const lid = (hashPart || '').trim();
       if (pageUrl && lid) {
-        let jetonEntry = animeSamaJetonCache.get(pageUrl);
-        if (!jetonEntry || jetonEntry.expiresAt <= now) {
-          const pageHtml = await nativeGetText(pageUrl, { Referer: 'https://anime-sama.tv/' }, 8000);
-          const jm = pageHtml.match(/epsJeton\s*=\s*["']([^"']+)["']/);
-          if (jm && jm[1]) {
-            jetonEntry = { jeton: jm[1], expiresAt: now + 3600000 };
-            animeSamaJetonCache.set(pageUrl, jetonEntry);
-          }
-        }
-        if (jetonEntry?.jeton) {
-          const apiUrl = `https://anime-sama.tv/api/lien.php?j=${encodeURIComponent(jetonEntry.jeton)}&l=${encodeURIComponent(lid)}`;
-          const rawJson = await nativeGetText(apiUrl, { Referer: pageUrl }, 7000);
-          const parsed = JSON.parse(rawJson);
-          if (parsed && typeof parsed.u === 'string' && parsed.u.startsWith('http')) {
-            const inner = await extractStreamLocally(parsed.u);
-            if (inner) {
-              localStreamCache.set(embedUrl, { result: inner, expiresAt: now + 3600000 * 2 });
-              return inner;
+        for (let attempt = 0; attempt < 2; attempt++) {
+          let jetonEntry = animeSamaJetonCache.get(pageUrl);
+          if (!jetonEntry || jetonEntry.expiresAt <= now) {
+            const { text: pageHtml, cookie } = await nativeGetResponse(
+              pageUrl,
+              { Referer: 'https://anime-sama.tv/' },
+              8000
+            );
+            const jm = pageHtml.match(/epsJeton\s*=\s*["']([^"']+)["']/);
+            if (jm && jm[1]) {
+              jetonEntry = { jeton: jm[1], cookies: cookie, expiresAt: now + 1200000 };
+              animeSamaJetonCache.set(pageUrl, jetonEntry);
             }
+          }
+          if (!jetonEntry?.jeton) break;
+          const apiUrl = `https://anime-sama.tv/api/lien.php?j=${encodeURIComponent(jetonEntry.jeton)}&l=${encodeURIComponent(lid)}`;
+          try {
+            const rawJson = await nativeGetText(
+              apiUrl,
+              {
+                Referer: pageUrl,
+                ...(jetonEntry.cookies ? { Cookie: jetonEntry.cookies } : {}),
+              },
+              7000
+            );
+            const parsed = JSON.parse(rawJson);
+            if (parsed && typeof parsed.u === 'string' && parsed.u.startsWith('http')) {
+              const inner = await extractStreamLocally(parsed.u);
+              if (inner) {
+                localStreamCache.set(embedUrl, { result: inner, expiresAt: now + 3600000 * 2 });
+                return inner;
+              }
+            }
+            animeSamaJetonCache.delete(pageUrl);
+            break;
+          } catch {
+            animeSamaJetonCache.delete(pageUrl);
           }
         }
       }
     } catch {
       // fall through
+    }
+  }
+
+  // 0b. XVideos client-side extraction via phone IP (HLS preferred, MP4 High/Low fallback)
+  if (/xvideos\.com\/video/i.test(embedUrl)) {
+    try {
+      const pageHtml = await nativeGetText(
+        embedUrl,
+        {
+          Referer: 'https://www.xvideos.com/',
+          'Accept-Language': 'fr-FR,fr;q=0.9,en;q=0.8',
+        },
+        10000
+      );
+      const hls = pageHtml.match(/html5player\.setVideoHLS\(['"](https?:\/\/[^'"]+)['"]\)/i)?.[1] || '';
+      const mp4Hi = pageHtml.match(/html5player\.setVideoUrlHigh\(['"](https?:\/\/[^'"]+)['"]\)/i)?.[1] || '';
+      const mp4Lo = pageHtml.match(/html5player\.setVideoUrlLow\(['"](https?:\/\/[^'"]+)['"]\)/i)?.[1] || '';
+      const chosen = hls || mp4Hi || mp4Lo;
+      if (chosen) {
+        const result: ExtractedStreamResult = {
+          streamUrl: chosen,
+          type: hls && chosen === hls ? 'hls' : 'mp4',
+          host: 'xvideos',
+          headers: {
+            Referer: 'https://www.xvideos.com/',
+            'User-Agent': DEFAULT_UA,
+          },
+          requiresHeaders: true,
+          resolvedLocally: true,
+        };
+        localStreamCache.set(embedUrl, { result, expiresAt: now + 1800000 });
+        return result;
+      }
+    } catch {
+      // fall through to API fallback on web
     }
   }
 

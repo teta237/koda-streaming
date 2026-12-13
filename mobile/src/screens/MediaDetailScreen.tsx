@@ -437,7 +437,7 @@ export const MediaDetailScreen: React.FC<MediaDetailScreenProps> = ({
     const primaryLangUrls = extractUniqueUrls(primaryLangServers);
     const fallbackLangUrls = extractUniqueUrls(fallbackLangServers);
 
-    // Push episode/media directVideoUrl only into the matching language bucket (or fallback if no servers exist)
+    // Push episode/media directVideoUrl only into the matching language bucket (and after better Anime-Sama hosts)
     const directFallbackUrl = selectedEpisode?.directVideoUrl || activeMedia.directVideoUrl || '';
     if (directFallbackUrl && directFallbackUrl.startsWith('http') && !directFallbackUrl.includes('/sample.mp4')) {
       const directIsVost = /vostfr/i.test(directFallbackUrl);
@@ -445,7 +445,7 @@ export const MediaDetailScreen: React.FC<MediaDetailScreenProps> = ({
         (selectedLanguage === 'VOSTFR' && directIsVost) ||
         (selectedLanguage === 'VF' && !directIsVost);
       if (belongsToPrimary && !primaryLangUrls.includes(directFallbackUrl)) {
-        primaryLangUrls.unshift(directFallbackUrl);
+        primaryLangUrls.push(directFallbackUrl);
         primaryLangUrls.sort((a, b) => scoreCandidate(a) - scoreCandidate(b));
       } else if (!belongsToPrimary && !fallbackLangUrls.includes(directFallbackUrl)) {
         fallbackLangUrls.push(directFallbackUrl);
@@ -506,9 +506,9 @@ export const MediaDetailScreen: React.FC<MediaDetailScreenProps> = ({
         }
       } catch {}
 
-      // 2. Edge / Backend resolver with 10s timeout
+      // 2. Edge / Backend resolver with 16s timeout (covers cold Anime-Sama #lien resolution)
       const resp = await fetch(`${base}/api/stream-url?url=${encodeURIComponent(url)}`, {
-        signal: typeof AbortSignal !== 'undefined' && AbortSignal.timeout ? AbortSignal.timeout(10000) : undefined,
+        signal: typeof AbortSignal !== 'undefined' && AbortSignal.timeout ? AbortSignal.timeout(16000) : undefined,
       });
       const data = await resp.json();
       if (data.success && data.streamUrl && !data.streamUrl.includes('/sample.mp4') && !data.streamUrl.includes('BigBuckBunny')) {
@@ -519,10 +519,16 @@ export const MediaDetailScreen: React.FC<MediaDetailScreenProps> = ({
           (data.streamUrl.includes('fsvid.') ||
             data.streamUrl.includes('cdn-tnmr.') ||
             data.streamUrl.includes('lplaygo.') ||
-            data.streamUrl.includes('lulustream.'));
+            data.streamUrl.includes('lulustream.') ||
+            data.streamUrl.includes('vmptp.online') ||
+            data.streamUrl.includes('vmpx.online') ||
+            data.streamUrl.includes('vmbox.space') ||
+            data.streamUrl.includes('ansembed.') ||
+            data.streamUrl.includes('vidmoly.'));
         return {
           streamUrl: needsWebProxy ? proxyFull : data.streamUrl,
           backupStream: needsWebProxy ? data.streamUrl : proxyFull,
+          headers: data.headers,
           idx,
           sourceUrl: url,
         };

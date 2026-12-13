@@ -159,7 +159,7 @@ export const NativeMovieBoxPlayer: React.FC<NativeMovieBoxPlayerProps> = ({
     usedProxyFallbackRef.current = false;
     triedNativeExoRef.current = false;
 
-    const targetUrl = episode?.directVideoUrl || currentServer.directUrl || currentServer.embedUrl || media.directVideoUrl || '';
+    const targetUrl = currentServer.directUrl || currentServer.embedUrl || episode?.directVideoUrl || media.directVideoUrl || '';
 
     const resolveStream = async () => {
       if (!targetUrl || !targetUrl.startsWith('http')) {
@@ -219,6 +219,11 @@ export const NativeMovieBoxPlayer: React.FC<NativeMovieBoxPlayerProps> = ({
         setIsResolvingStream(false);
 
         if (data.success && data.streamUrl) {
+          if (data.headers) {
+            await registerNativeStreamHeaders(data.streamUrl, data.headers);
+            if (isCancelled) return;
+            setStreamHeaders(data.headers);
+          }
           setPlayerMode('native');
           const backupProxy = data.proxyUrl
             ? `${base}${data.proxyUrl}`

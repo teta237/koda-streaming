@@ -1,5 +1,5 @@
 import React from 'react';
-import { Menu, Search, ShoppingBag, User } from 'lucide-react';
+import { Menu, Search, ShoppingBag } from 'lucide-react';
 
 interface HeaderProps {
   onOpenVip: () => void;
@@ -49,7 +49,7 @@ export const Header: React.FC<HeaderProps> = ({
             </div>
           </div>
 
-          {/* Right: Golden VIP Bag + Login pill */}
+          {/* Right: Golden VIP Bag only (Profil déplacé dans le menu latéral) */}
           <div className="flex items-center gap-2">
             {/* Golden Circle Bag */}
             <button
@@ -58,18 +58,6 @@ export const Header: React.FC<HeaderProps> = ({
               title="Débloquer les avantages VIP"
             >
               <ShoppingBag className="w-3.5 h-3.5 fill-current stroke-[2.2]" />
-            </button>
-
-            {/* Login / Compte Pill */}
-            <button
-              onClick={onOpenAccount || onOpenVip}
-              className="flex items-center gap-1 px-2.5 py-1 rounded-full bg-white/10 text-white text-xs font-semibold hover:bg-white/20 active:scale-95 transition-colors border border-white/15"
-              title="Mon Compte & Forfait"
-            >
-              <div className="w-3.5 h-3.5 rounded-full bg-white/20 flex items-center justify-center text-white">
-                <User className="w-2 h-2" />
-              </div>
-              <span className="text-[11px] font-bold">{isVip ? 'VIP' : 'Lo...'}</span>
             </button>
           </div>
         </div>

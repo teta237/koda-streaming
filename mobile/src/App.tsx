@@ -11,7 +11,9 @@ import {
   getCachedAdConfig,
   subscribeToLiveAnnouncements,
   fetchActiveInAppAnnouncements,
-  DEFAULT_VIP_PLANS
+  DEFAULT_VIP_PLANS,
+  getAdultPinKey,
+  fetchAdultPinStatus
 } from './services/api';
 import { initNativePushNotifications } from './services/pushNotifications';
 import {
@@ -45,6 +47,10 @@ import { ShortsHomeScreen } from './screens/ShortsHomeScreen';
 import { NativeMovieBoxPlayer } from './components/NativeMovieBoxPlayer';
 import { EndOfPlayModal } from './components/EndOfPlayModal';
 import { AccountDrawer, AuthUser } from './components/AccountDrawer';
+import { SideNavigationDrawer } from './components/SideNavigationDrawer';
+import { TvShowsScreen } from './screens/TvShowsScreen';
+import { AdultZoneGateModal } from './components/AdultZoneGateModal';
+import { AdultZoneScreen } from './screens/AdultZoneScreen';
 import { NotificationsDrawer, AppNotificationItem } from './components/NotificationsDrawer';
 import {
   PushNotificationBanner,
@@ -84,6 +90,13 @@ export const App: React.FC = () => {
     });
   }, []);
   const [isAccountDrawerOpen, setIsAccountDrawerOpen] = useState<boolean>(false);
+  const [isSideMenuOpen, setIsSideMenuOpen] = useState<boolean>(false);
+  const [adultPinStatus, setAdultPinStatus] = useState<{ hasPin: boolean; adultZoneEnabled: boolean }>({
+    hasPin: false,
+    adultZoneEnabled: true,
+  });
+  const [adultGateStep, setAdultGateStep] = useState<'pin' | 'age' | null>(null);
+  const [isAdultUnlocked, setIsAdultUnlocked] = useState<boolean>(false);
   const mainRef = useRef<HTMLElement | null>(null);
   const [selectedMediaDetail, setSelectedMediaDetail] = useState<MediaItem | null>(null);
   const [overviewMedia, setOverviewMedia] = useState<MediaItem | null>(null);
@@ -209,6 +222,27 @@ export const App: React.FC = () => {
     }
   });
   const isVip = Boolean(authUser?.vipActive) || isVipManual;
+  const adultPinKey = getAdultPinKey(authUser?.id);
+
+  useEffect(() => {
+    fetchAdultPinStatus(adultPinKey)
+      .then((st) => setAdultPinStatus(st))
+      .catch(() => {});
+  }, [adultPinKey]);
+
+  const openAdultZoneFlow = useCallback(async () => {
+    setSelectedMediaDetail(null);
+    setOverviewMedia(null);
+    setSelectedPlatformId(null);
+    if (isAdultUnlocked) {
+      setActiveTab('adult');
+      return;
+    }
+    const st = await fetchAdultPinStatus(adultPinKey);
+    setAdultPinStatus(st);
+    if (!st.adultZoneEnabled) return;
+    setAdultGateStep('pin');
+  }, [adultPinKey, isAdultUnlocked]);
 
   const [bannedInfo, setBannedInfo] = useState<{ status: 'banned' | 'suspended'; reason: string } | null>(null);
 
@@ -738,6 +772,14 @@ export const App: React.FC = () => {
   // Hardware Back Button handler for Android (mirrors in-app Back button instead of exiting app)
   useEffect(() => {
     (window as any).__kodaHandleBack = () => {
+      if (adultGateStep) {
+        setAdultGateStep(null);
+        return true;
+      }
+      if (isSideMenuOpen) {
+        setIsSideMenuOpen(false);
+        return true;
+      }
       if (isAccountDrawerOpen) {
         setIsAccountDrawerOpen(false);
         return true;
@@ -776,7 +818,7 @@ export const App: React.FC = () => {
     return () => {
       delete (window as any).__kodaHandleBack;
     };
-  }, [isAccountDrawerOpen, playingMedia, selectedShortDrama, selectedShortDetail, selectedMediaDetail, overviewMedia, selectedPlatformId, activeTab]);
+  }, [adultGateStep, isSideMenuOpen, isAccountDrawerOpen, playingMedia, selectedShortDrama, selectedShortDetail, selectedMediaDetail, overviewMedia, selectedPlatformId, activeTab]);
 
   // Always scroll to top when opening any movie, series, short, or switching tabs
   useEffect(() => {
@@ -1044,7 +1086,7 @@ export const App: React.FC = () => {
               setActiveTab('movies');
             }}
             onOpenSearch={() => {}}
-            onOpenAccount={() => setIsAccountDrawerOpen(true)}
+            onOpenAccount={() => setIsSideMenuOpen(true)}
             onOpenNotifications={() => setIsNotificationsOpen(true)}
             unreadNotificationsCount={unreadNotificationsCount}
             searchQuery={searchQuery}
@@ -1088,6 +1130,7 @@ export const App: React.FC = () => {
               }
             }}
             onOpenVip={() => setActiveTab('vip')}
+            onOpenMenu={() => setIsSideMenuOpen(true)}
             isVip={isVip}
           />
         );
@@ -1104,7 +1147,7 @@ export const App: React.FC = () => {
               setActiveTab('vip');
             }}
             onOpenSearch={() => setActiveTab('movies')}
-            onOpenAccount={() => setIsAccountDrawerOpen(true)}
+            onOpenAccount={() => setIsSideMenuOpen(true)}
             onOpenNotifications={() => setIsNotificationsOpen(true)}
             unreadNotificationsCount={unreadNotificationsCount}
             isVip={isVip}
@@ -1124,11 +1167,37 @@ export const App: React.FC = () => {
               setActiveTab('vip');
             }}
             onOpenSearch={() => setActiveTab('tv')}
-            onOpenAccount={() => setIsAccountDrawerOpen(true)}
+            onOpenAccount={() => setIsSideMenuOpen(true)}
             onOpenNotifications={() => setIsNotificationsOpen(true)}
             unreadNotificationsCount={unreadNotificationsCount}
             isVip={isVip}
             defaultType="series"
+          />
+        );
+
+      case 'tvshows':
+        return (
+          <TvShowsScreen
+            catalog={catalog}
+            onOpenMenu={() => setIsSideMenuOpen(true)}
+            onSelectMedia={openMediaOverview}
+          />
+        );
+
+      case 'adult':
+        if (!isAdultUnlocked) return null;
+        return (
+          <AdultZoneScreen
+            pinKey={adultPinKey}
+            onExit={() => setActiveTab('home')}
+            onLockImmediately={() => {
+              setIsAdultUnlocked(false);
+              setActiveTab('home');
+            }}
+            onPlayVideo={(mediaItem) => {
+              setPlayingEpisode(undefined);
+              setPlayingMedia(mediaItem);
+            }}
           />
         );
 
@@ -1209,13 +1278,13 @@ export const App: React.FC = () => {
     <div className="h-[100dvh] max-h-[100dvh] w-full bg-black flex items-center justify-center p-0 overflow-hidden">
       {/* PHONE SIMULATOR: TRUE DEEP BLACK #000000, NO BORDER */}
       <div className="w-full max-w-[430px] h-full sm:h-[900px] relative bg-black overflow-hidden flex flex-col sm:shadow-2xl">
-        {/* Top Header for non-home screens (Home, Shorts, Movies, Series & Downloads embed their own header) */}
-        {activeTab !== 'home' && !selectedPlatformId && !overviewMedia && activeTab !== 'shorts' && activeTab !== 'movies' && activeTab !== 'tv' && activeTab !== 'downloads' && !selectedMediaDetail && (
+        {/* Top Header for non-home screens (Home, Shorts, Movies, Series, TVShows, Adult & Downloads embed their own header) */}
+        {activeTab !== 'home' && !selectedPlatformId && !overviewMedia && activeTab !== 'shorts' && activeTab !== 'movies' && activeTab !== 'tv' && activeTab !== 'tvshows' && activeTab !== 'adult' && activeTab !== 'downloads' && !selectedMediaDetail && (
           <Header
             showSearch={false}
             onOpenSearch={() => {}}
             onOpenVip={() => setActiveTab('vip')}
-            onOpenAccount={() => setIsAccountDrawerOpen(true)}
+            onOpenAccount={() => setIsSideMenuOpen(true)}
             searchQuery={searchQuery}
             onSearchChange={(q) => setSearchQuery(q)}
             isVip={isVip}
@@ -1227,8 +1296,8 @@ export const App: React.FC = () => {
           {renderScreen()}
         </main>
 
-        {/* Bottom Nav Bar (Affiché sur ShortsHomeScreen, caché uniquement pendant la lecture vidéo verticale plein écran) */}
-        {!playingMedia && !(activeTab === 'shorts' && selectedShortDrama) && (
+        {/* Bottom Nav Bar (Cachée pendant lecture plein écran, Shorts plein écran et AdultZone) */}
+        {!playingMedia && !(activeTab === 'shorts' && selectedShortDrama) && activeTab !== 'adult' && (
           <BottomNavBar
             activeTab={activeTab}
             onTabChange={(tab) => {
@@ -1281,6 +1350,56 @@ export const App: React.FC = () => {
             }}
           />
         )}
+
+        {/* 📋 MENU LATÉRAL TRANSLUCIDE GAUCHE (Films, TV Shows, Séries, Animés, Drama, Adult Zone, Profil) */}
+        <SideNavigationDrawer
+          isOpen={isSideMenuOpen}
+          onClose={() => setIsSideMenuOpen(false)}
+          isVip={isVip}
+          authUser={authUser}
+          downloadsCount={completedDownloadsCount}
+          favoritesCount={favorites.length}
+          unreadNotificationsCount={unreadNotificationsCount}
+          adultZoneEnabled={adultPinStatus.adultZoneEnabled}
+          onNavigateTab={(tab) => {
+            setSelectedMediaDetail(null);
+            setOverviewMedia(null);
+            setSelectedPlatformId(null);
+            if (tab === 'shorts') setSelectedShortDrama(null);
+            if (tab === 'movies') setSelectedCategoryFilter('all');
+            setActiveTab(tab);
+          }}
+          onOpenAnimes={() => {
+            setSelectedMediaDetail(null);
+            setOverviewMedia(null);
+            setSelectedPlatformId(null);
+            setSelectedCategoryFilter('animation');
+            setActiveTab('movies');
+          }}
+          onOpenAdultZone={openAdultZoneFlow}
+          onOpenProfile={() => setIsAccountDrawerOpen(true)}
+          onOpenNotifications={() => setIsNotificationsOpen(true)}
+        />
+
+        {/* 🔐 PORTAIL SÉCURITÉ ADULT ZONE (PIN 4+ CHIFFRES & CONFIRMATION 18+) */}
+        <AdultZoneGateModal
+          isOpen={Boolean(adultGateStep)}
+          step={adultGateStep || 'pin'}
+          hasPin={adultPinStatus.hasPin}
+          pinKey={adultPinKey}
+          onCancel={() => setAdultGateStep(null)}
+          onPinSuccess={(createdPin) => {
+            if (createdPin) {
+              setAdultPinStatus((prev) => ({ ...prev, hasPin: true }));
+            }
+            setAdultGateStep('age');
+          }}
+          onAgeConfirm={() => {
+            setAdultGateStep(null);
+            setIsAdultUnlocked(true);
+            setActiveTab('adult');
+          }}
+        />
 
         {/* 👤 COMPTE UTILISATEUR & PARAMÈTRES (DRAWER LATÉRAL) */}
         <AccountDrawer

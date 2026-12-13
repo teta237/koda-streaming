@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { ArrowLeft, Search, Heart, Share2, Play, Film, X, Star } from 'lucide-react';
 import { MediaItem } from '../types';
-import { fetchMediaOverview, getBaseApiUrl, MediaOverviewPayload } from '../services/api';
+import { fetchMediaOverview, fetchMediaTrailer, getBaseApiUrl, MediaOverviewPayload } from '../services/api';
 import { PlatformMiniBadge } from '../components/PlatformLogoStrip';
 
 interface MediaOverviewScreenProps {
@@ -172,6 +172,8 @@ export const MediaOverviewScreen: React.FC<MediaOverviewScreenProps> = ({
   const [isLoadingMeta, setIsLoadingMeta] = useState<boolean>(true);
   const [isSynopsisExpanded, setIsSynopsisExpanded] = useState<boolean>(false);
   const [isTrailerOpen, setIsTrailerOpen] = useState<boolean>(false);
+  const [fallbackTrailerKey, setFallbackTrailerKey] = useState<string>('');
+  const [isLoadingTrailer, setIsLoadingTrailer] = useState<boolean>(false);
   const [shareToast, setShareToast] = useState<string>('');
   const [failedPortraits, setFailedPortraits] = useState<Set<string>>(new Set());
 
@@ -183,6 +185,8 @@ export const MediaOverviewScreen: React.FC<MediaOverviewScreenProps> = ({
     setOverview(null);
     setIsSynopsisExpanded(false);
     setIsTrailerOpen(false);
+    setFallbackTrailerKey('');
+    setIsLoadingTrailer(false);
     setFailedPortraits(new Set());
     setIsLoadingMeta(true);
 
@@ -203,7 +207,19 @@ export const MediaOverviewScreen: React.FC<MediaOverviewScreenProps> = ({
   const ageLabel = overview?.ageLimit || media.ageRating || ((media as any).ageLimit !== '-12' ? (media as any).ageLimit : '') || '12';
   const runtimeLabel = overview?.runtimeText || media.duration || (media.type === 'series' ? `${media.seasons?.length || 1} Saison${(media.seasons?.length || 1) > 1 ? 's' : ''}` : '1h 45m');
   const imdbVal = overview?.imdbRating || media.imdbRating || (typeof media.rating === 'number' ? media.rating : 8.4);
-  const trailerKey = overview?.trailerKey || media.trailerKey;
+  const trailerKey = overview?.trailerKey || media.trailerKey || fallbackTrailerKey;
+
+  const handleOpenTrailer = () => {
+    setIsTrailerOpen(true);
+    if (!trailerKey && !isLoadingTrailer) {
+      setIsLoadingTrailer(true);
+      fetchMediaTrailer(media.id, media.title, media.year, isAnime)
+        .then((key) => {
+          if (key) setFallbackTrailerKey(key);
+        })
+        .finally(() => setIsLoadingTrailer(false));
+    }
+  };
 
   const isAnime =
     (media as any).category === 'anime' ||
@@ -283,7 +299,7 @@ export const MediaOverviewScreen: React.FC<MediaOverviewScreenProps> = ({
         return { item, score };
       })
       .sort((a, b) => b.score - a.score)
-      .slice(0, 14)
+      .slice(0, 12)
       .map((x) => x.item);
   }, [catalog, media.id, media.type, media.platform, media.platforms, media.genres, isAnime]);
 
@@ -461,7 +477,7 @@ export const MediaOverviewScreen: React.FC<MediaOverviewScreenProps> = ({
 
           <button
             type="button"
-            onClick={() => setIsTrailerOpen(true)}
+            onClick={handleOpenTrailer}
             className="flex-1 h-12 rounded-xl bg-white hover:bg-slate-100 text-black font-extrabold text-[13.5px] flex items-center justify-center gap-2 shadow-lg active:scale-[0.98] transition-all cursor-pointer"
           >
             <Film className="w-4 h-4 text-black" />
@@ -582,18 +598,18 @@ export const MediaOverviewScreen: React.FC<MediaOverviewScreenProps> = ({
           </div>
         )}
 
-        {/* SIMILAR TITLES Horizontal Poster Slider */}
+        {/* SIMILAR TITLES 3x3 Grid (at least 9 items when available) */}
         {similarItems.length > 0 && (
           <div className="mt-6">
             <h2 className="text-[11px] font-black tracking-wider text-white/90 uppercase mb-3">
               {isAnime ? 'ANIMÉS SIMILAIRES' : media.type === 'series' ? 'SÉRIES SIMILAIRES' : 'FILMS SIMILAIRES'}
             </h2>
-            <div className="flex gap-2.5 overflow-x-auto no-scrollbar pb-2">
+            <div className="grid grid-cols-3 gap-2.5">
               {similarItems.map((sim) => (
                 <div
                   key={sim.id}
                   onClick={() => onSelectSimilar(sim)}
-                  className="w-[110px] shrink-0 cursor-pointer group active:scale-95 transition-transform"
+                  className="cursor-pointer group active:scale-95 transition-transform"
                 >
                   <div className="relative aspect-[2/3] rounded-xl overflow-hidden bg-[#101622] border border-white/10 shadow-md">
                     <img
@@ -658,14 +674,35 @@ export const MediaOverviewScreen: React.FC<MediaOverviewScreenProps> = ({
             </div>
 
             {trailerKey ? (
-              <div className="aspect-video w-full bg-black">
-                <iframe
-                  src={`https://www.youtube.com/embed/${encodeURIComponent(trailerKey)}?autoplay=1&rel=0`}
-                  title={`Trailer ${media.title}`}
-                  allow="autoplay; encrypted-media; picture-in-picture"
-                  allowFullScreen
-                  className="w-full h-full border-0"
-                />
+              <div>
+                <div className="aspect-video w-full bg-black">
+                  <iframe
+                    src={`https://www.youtube.com/embed/${encodeURIComponent(trailerKey)}?autoplay=1&playsinline=1&rel=0&modestbranding=1`}
+                    title={`Trailer ${media.title}`}
+                    referrerPolicy="strict-origin-when-cross-origin"
+                    allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
+                    allowFullScreen
+                    className="w-full h-full border-0"
+                  />
+                </div>
+                <div className="px-4 py-2.5 bg-black/40 border-t border-white/10 flex items-center justify-between text-[11px]">
+                  <span className="text-slate-400 truncate">Lecture intégrée YouTube</span>
+                  <a
+                    href={`https://www.youtube.com/watch?v=${encodeURIComponent(trailerKey)}`}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="text-sky-400 font-bold hover:underline shrink-0"
+                  >
+                    Ouvrir sur YouTube
+                  </a>
+                </div>
+              </div>
+            ) : isLoadingTrailer || isLoadingMeta ? (
+              <div className="p-8 text-center space-y-3">
+                <div className="w-8 h-8 border-2 border-emerald-400 border-t-transparent rounded-full animate-spin mx-auto" />
+                <p className="text-xs text-slate-300 font-medium">
+                  Recherche de la bande-annonce...
+                </p>
               </div>
             ) : (
               <div className="p-6 text-center space-y-3">

@@ -55,6 +55,12 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
     setTypeFilter(defaultType);
   }, [defaultType]);
 
+  useEffect(() => {
+    if (initialCategory) {
+      setSelectedCategory(initialCategory);
+    }
+  }, [initialCategory]);
+
   const filteredItems = useMemo(() => {
     return catalog.filter((item) => {
       // 1. Text search

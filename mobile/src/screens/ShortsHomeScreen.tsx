@@ -13,12 +13,14 @@ import {
   TrendingUp,
   Layers,
   Bookmark,
+  Menu,
 } from 'lucide-react';
 
 interface ShortsHomeScreenProps {
   catalog: MediaItem[];
   onSelectDrama: (drama: MediaItem, episodeNum?: number, playImmediately?: boolean) => void;
   onOpenVip: () => void;
+  onOpenMenu?: () => void;
   isVip: boolean;
 }
 
@@ -26,6 +28,7 @@ export const ShortsHomeScreen: React.FC<ShortsHomeScreenProps> = ({
   catalog,
   onSelectDrama,
   onOpenVip,
+  onOpenMenu,
   isVip,
 }) => {
   // Helper to identify short drama
@@ -230,9 +233,19 @@ export const ShortsHomeScreen: React.FC<ShortsHomeScreenProps> = ({
             : 'sticky top-0 bg-black/95 backdrop-blur-md border-b border-white/5'
         }`}
       >
-        {/* Top bar : Logo Koda + Boutons Search & VIP */}
+        {/* Top bar : Menu + Logo Koda + Boutons Search & VIP */}
         <div className="flex items-center justify-between mb-2">
           <div className="flex items-center gap-2">
+            {onOpenMenu && (
+              <button
+                type="button"
+                onClick={onOpenMenu}
+                className="p-1.5 rounded-lg text-white/95 hover:bg-white/10 active:scale-95 transition-transform cursor-pointer"
+                aria-label="Ouvrir le menu"
+              >
+                <Menu className="w-5 h-5" />
+              </button>
+            )}
             <div className="w-8 h-8 rounded-xl bg-gradient-to-tr from-rose-500 via-amber-500 to-cyan-400 flex items-center justify-center shadow-lg shadow-rose-500/30">
               <span className="text-white text-sm font-black">K</span>
             </div>
