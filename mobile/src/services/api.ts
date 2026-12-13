@@ -947,7 +947,7 @@ export function resolveAdultThumbUrl(thumbUrl?: string): string {
 }
 
 export function getAdultEmbedUrl(
-  v: Pick<AdultVideoItem, 'eid' | 'source' | 'embedUrl' | 'sourceUrl'>
+  v: Pick<AdultVideoItem, 'sourceId' | 'eid' | 'source' | 'embedUrl' | 'sourceUrl'>
 ): string {
   const rawEmbed = String(v.embedUrl || '');
   const rawSrc = String(v.sourceUrl || '');
@@ -955,6 +955,7 @@ export function getAdultEmbedUrl(
   if (isPh) {
     if (rawEmbed.includes('pornhub.com/embed/')) return rawEmbed;
     const vkey =
+      v.sourceId ||
       v.eid ||
       rawSrc.match(/[?&]viewkey=([a-zA-Z0-9]+)/i)?.[1] ||
       rawEmbed.match(/pornhub\.com\/embed\/([a-zA-Z0-9]+)/i)?.[1];

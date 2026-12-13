@@ -316,11 +316,13 @@ async function extractStreamLocallyUncached(embedUrl: string): Promise<Extracted
         };
         const candidates = [
           `https://www.pornhub.com/embed/${vkey}`,
+          `https://fr.pornhub.com/embed/${vkey}`,
+          `https://fr.pornhub.com/view_video.php?viewkey=${vkey}`,
           `https://www.pornhub.com/view_video.php?viewkey=${vkey}`,
         ];
         for (const candidate of candidates) {
           const pageHtml = await nativeGetText(candidate, phHeaders, 11000).catch(() => '');
-          if (!pageHtml) continue;
+          if (!pageHtml || !pageHtml.includes('mediaDefinitions')) continue;
           const mdMarker = pageHtml.indexOf('"mediaDefinitions":[');
           const arrStart =
             mdMarker >= 0

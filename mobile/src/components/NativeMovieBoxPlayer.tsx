@@ -298,17 +298,21 @@ export const NativeMovieBoxPlayer: React.FC<NativeMovieBoxPlayerProps> = ({
           setStreamHeaders(undefined);
         }
         setDirectMp4FallbackUrl(localRes.fallbackUrl || '');
+        const isPhStream =
+          localRes.host === 'pornhub' ||
+          /pornhub\.com|phncdn\.com/i.test(localRes.streamUrl) ||
+          /pornhub\.com/i.test(targetUrl);
         const noVpsProxy =
           isClientOnlyHostUrl(localRes.streamUrl) ||
           isClientOnlyHostUrl(targetUrl) ||
           isDirectCdnNoProxy(localRes.streamUrl) ||
-          isDirectCdnNoProxy(targetUrl) ||
-          (Capacitor.isNativePlatform() &&
-            (/pornhub\.com|phncdn\.com/i.test(localRes.streamUrl) || /pornhub\.com/i.test(targetUrl)));
+          isDirectCdnNoProxy(targetUrl);
         setProxyFallbackUrl(
           noVpsProxy
             ? ''
-            : `${base}/api/proxy-stream?url=${encodeURIComponent(localRes.streamUrl)}`
+            : isPhStream
+              ? `${base}/api/proxy-stream?url=${encodeURIComponent(localRes.streamUrl)}&referer=${encodeURIComponent('https://www.pornhub.com/')}&type=hls`
+              : `${base}/api/proxy-stream?url=${encodeURIComponent(localRes.streamUrl)}`
         );
         setPlayerMode('native');
         setResolvedStreamUrl(localRes.streamUrl);
@@ -351,11 +355,10 @@ export const NativeMovieBoxPlayer: React.FC<NativeMovieBoxPlayerProps> = ({
           setPlayerMode('native');
           const noVpsProxy =
             isDirectCdnNoProxy(data.streamUrl) ||
-            isDirectCdnNoProxy(targetUrl) ||
-            (Capacitor.isNativePlatform() && isPh);
+            isDirectCdnNoProxy(targetUrl);
           const resolvedProxy = data.proxyUrl
             ? `${base}${data.proxyUrl}`
-            : `${base}/api/proxy-stream?url=${encodeURIComponent(data.streamUrl)}`;
+            : `${base}/api/proxy-stream?url=${encodeURIComponent(data.streamUrl)}${isPh ? `&referer=${encodeURIComponent('https://www.pornhub.com/')}&type=hls` : ''}`;
           setProxyFallbackUrl(noVpsProxy ? '' : resolvedProxy);
           setResolvedStreamUrl(!Capacitor.isNativePlatform() && isPh && data.proxyUrl ? resolvedProxy : data.streamUrl);
           setEmbedSourceUrl('');

@@ -11537,10 +11537,16 @@ app.get('/api/mobile/ota/check', (req, res) => {
 
   const proto = (req.headers['x-forwarded-proto'] as string) || req.protocol || 'http';
   const host = req.get('host') || 'localhost:3005';
+  const publicBase =
+    host.includes('sslip.io') ||
+    Boolean(req.headers['x-real-client-ip']) ||
+    Boolean(req.headers['cf-connecting-ip'])
+      ? 'https://koda-edge-api.koda-app-stream.workers.dev'
+      : `${proto}://${host}`;
   const files = updateAvailable
     ? distFiles.map((relPath) => ({
         path: relPath,
-        url: `${proto}://${host}/ota-files/${relPath}`
+        url: `${publicBase}/ota-files/${relPath}`
       }))
     : [];
   res.setHeader('Cache-Control', 'no-store');
@@ -13448,6 +13454,9 @@ app.get(['/api/proxy-stream', '/proxy-stream'], async (req, res) => {
       'Referer': customReferer,
       'Accept': '*/*'
     };
+    if (hostLower.includes('pornhub') || hostLower.includes('phncdn')) {
+      forwardHeaders['Origin'] = 'https://www.pornhub.com';
+    }
 
     // Forward Range header for video seeking & chunk buffering
     if (req.headers.range) {
@@ -18253,7 +18262,6 @@ function parsePornhubCardsFromHtml(
     results.push({
       id: `ph-${vkey}`,
       sourceId: vkey,
-      eid: vkey,
       title: cleanTitle,
       thumbnail,
       previewMp4,
@@ -18572,12 +18580,34 @@ app.post('/api/adult/pin/change', (req, res) => {
 });
 
 // --- AdultZone Mobile Read & Stream Endpoints ---
-app.get('/api/adult/categories', (_req, res) => {
+function toPublicAdultThumbUrl(thumb: string | undefined, req: express.Request): string {
+  const clean = String(thumb || '').trim();
+  if (!clean) return '';
+  if (clean.startsWith('/api/adult/thumb/')) {
+    const host = String(req.get('host') || '');
+    const fromEdgeOrPublic =
+      host.includes('sslip.io') ||
+      Boolean(req.headers['x-real-client-ip']) ||
+      Boolean(req.headers['cf-connecting-ip']) ||
+      (!host.includes('localhost') && !host.includes('127.0.0.1'));
+    if (fromEdgeOrPublic) {
+      return `https://koda-edge-api.koda-app-stream.workers.dev${clean}`;
+    }
+    const proto = (req.headers['x-forwarded-proto'] as string) || req.protocol || 'http';
+    return `${proto}://${host}${clean}`;
+  }
+  return clean;
+}
+
+app.get('/api/adult/categories', (req, res) => {
   const cfg = readAdultConfig();
   if (!cfg.enabled) {
     return res.json({ success: true, enabled: false, categories: [] });
   }
-  const categories = computeAdultCategoriesWithStats();
+  const categories = computeAdultCategoriesWithStats().map((c) => ({
+    ...c,
+    thumbnail: toPublicAdultThumbUrl(c.thumbnail, req),
+  }));
   res.json({ success: true, enabled: true, categories });
 });
 
@@ -18635,7 +18665,15 @@ app.get('/api/adult/videos', (req, res) => {
   const totalPages = Math.max(1, Math.ceil(total / limit));
   const safePage = Math.min(page, totalPages);
   const start = (safePage - 1) * limit;
-  const videos = list.slice(start, start + limit);
+  const videos = list.slice(start, start + limit).map((v) => {
+    const isPh = v.source === 'pornhub' || v.id.startsWith('ph-') || /pornhub\.com/i.test(v.sourceUrl || '');
+    const publicThumb = toPublicAdultThumbUrl(v.thumbnail, req);
+    if (isPh) {
+      const { eid: _dropEid, ...rest } = v;
+      return { ...rest, thumbnail: publicThumb };
+    }
+    return { ...v, thumbnail: publicThumb };
+  });
 
   res.json({
     success: true,
@@ -18922,7 +18960,6 @@ app.post('/api/adult/admin/scrape-videos', async (req, res) => {
                 return {
                   id: `ph-${vkey}`,
                   sourceId: vkey,
-                  eid: vkey,
                   title: decodeHtmlEntities(String(v.title)).replace(/\s+/g, ' ').trim(),
                   thumbnail: String(v.default_thumb || v.thumb || ''),
                   duration: String(v.duration || '10:00'),
@@ -19011,7 +19048,6 @@ app.post('/api/adult/admin/scrape-url', async (req, res) => {
       const video: AdultVideoRecord = {
         id: `ph-${vkey}`,
         sourceId: vkey,
-        eid: vkey,
         title,
         thumbnail: info.thumbnail || '',
         duration: info.duration || 'HD',
@@ -19117,7 +19153,7 @@ app.post('/api/adult/admin/import', async (req, res) => {
               : `xv-${crypto.createHash('md5').update(raw.sourceUrl).digest('hex').slice(0, 10)}`)
         ),
         sourceId: raw.sourceId || vkey || undefined,
-        eid: raw.eid || vkey || undefined,
+        eid: isPh ? undefined : raw.eid,
         title: String(raw.title || (isPh ? 'Vidéo Pornhub' : 'Vidéo XVideos')).trim(),
         thumbnail: finalThumb,
         previewMp4: raw.previewMp4,
