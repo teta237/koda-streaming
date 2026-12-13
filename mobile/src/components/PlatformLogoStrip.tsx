@@ -21,6 +21,9 @@ export const PlatformLogoBadge: React.FC<{ platformId: string; compact?: boolean
   platformId,
   compact = false,
 }) => {
+  const uid = React.useId().replace(/:/g, '');
+  const netflixArchId = `koda-netflix-arch-${uid}`;
+  const maxGradId = `koda-max-grad-${uid}`;
   switch (platformId) {
     case 'netflix':
       return (
@@ -30,7 +33,7 @@ export const PlatformLogoBadge: React.FC<{ platformId: string; compact?: boolean
           aria-label="NETFLIX"
         >
           <defs>
-            <mask id="koda-netflix-arch">
+            <mask id={netflixArchId}>
               <rect x="0" y="0" width="118" height="32" fill="white" />
               <path d="M 2,31 Q 59,23.5 116,31 L 118,34 L 0,34 Z" fill="black" />
             </mask>
@@ -45,7 +48,7 @@ export const PlatformLogoBadge: React.FC<{ platformId: string; compact?: boolean
             letterSpacing="0.8"
             fontFamily="'Arial Narrow', 'Impact', 'Roboto Condensed', 'Helvetica Neue', sans-serif"
             transform="scale(0.84, 1.08) translate(11, -1)"
-            mask="url(#koda-netflix-arch)"
+            mask={`url(#${netflixArchId})`}
           >
             NETFLIX
           </text>
@@ -188,7 +191,7 @@ export const PlatformLogoBadge: React.FC<{ platformId: string; compact?: boolean
           aria-label="HBO Max"
         >
           <defs>
-            <linearGradient id="koda-max-grad" x1="0%" y1="0%" x2="100%" y2="0%">
+            <linearGradient id={maxGradId} x1="0%" y1="0%" x2="100%" y2="0%">
               <stop offset="0%" stopColor="#5B2EFF" />
               <stop offset="100%" stopColor="#8F2CFF" />
             </linearGradient>
@@ -208,7 +211,7 @@ export const PlatformLogoBadge: React.FC<{ platformId: string; compact?: boolean
           <text
             x="66"
             y="27"
-            fill="url(#koda-max-grad)"
+            fill={`url(#${maxGradId})`}
             fontSize="23.5"
             fontWeight="700"
             fontFamily="'Arial Narrow', 'Helvetica Neue', sans-serif"

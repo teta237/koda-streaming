@@ -174,81 +174,81 @@ export const PlatformCatalogScreen: React.FC<PlatformCatalogScreenProps> = ({
             {filteredItems.length} titre{filteredItems.length > 1 ? 's' : ''}
           </span>
         </div>
+      </div>
 
-        {/* Type + sort pills + dynamic genres + search */}
-        <div className="px-3.5 pb-2.5 space-y-2">
+      {/* Type + sort pills + dynamic genres + search (normal flow so sticky header stays compact) */}
+      <div className="px-3.5 pt-2.5 pb-1 space-y-2">
+        <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+          {[
+            { id: 'all', label: 'Tout' },
+            { id: 'recent', label: 'Nouveautés' },
+            { id: 'popular', label: 'Populaires' },
+            { id: 'movie', label: 'Films' },
+            { id: 'series', label: 'Séries TV' },
+          ].map((t) => (
+            <button
+              key={t.id}
+              type="button"
+              onClick={() => setTypeFilter(t.id as TypeFilter)}
+              className={`px-3 py-1 rounded-full text-[11px] font-bold whitespace-nowrap shrink-0 transition-all cursor-pointer ${
+                typeFilter === t.id
+                  ? 'bg-emerald-400 text-black'
+                  : 'bg-white/10 text-slate-300 hover:bg-white/15'
+              }`}
+            >
+              {t.label}
+            </button>
+          ))}
+        </div>
+
+        {topGenres.length > 0 && (
           <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
-            {[
-              { id: 'all', label: 'Tout' },
-              { id: 'recent', label: 'Nouveautés' },
-              { id: 'popular', label: 'Populaires' },
-              { id: 'movie', label: 'Films' },
-              { id: 'series', label: 'Séries TV' },
-            ].map((t) => (
+            <button
+              type="button"
+              onClick={() => setSelectedGenre('all')}
+              className={`px-2.5 py-0.5 rounded-full text-[10px] font-semibold whitespace-nowrap shrink-0 border transition-all cursor-pointer ${
+                selectedGenre === 'all'
+                  ? 'border-white/50 bg-white/15 text-white'
+                  : 'border-white/10 bg-transparent text-slate-400'
+              }`}
+            >
+              Tous genres
+            </button>
+            {topGenres.map((genre) => (
               <button
-                key={t.id}
+                key={genre}
                 type="button"
-                onClick={() => setTypeFilter(t.id as TypeFilter)}
-                className={`px-3 py-1 rounded-full text-[11px] font-bold whitespace-nowrap shrink-0 transition-all cursor-pointer ${
-                  typeFilter === t.id
-                    ? 'bg-emerald-400 text-black'
-                    : 'bg-white/10 text-slate-300 hover:bg-white/15'
-                }`}
-              >
-                {t.label}
-              </button>
-            ))}
-          </div>
-
-          {topGenres.length > 0 && (
-            <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
-              <button
-                type="button"
-                onClick={() => setSelectedGenre('all')}
+                onClick={() => setSelectedGenre(selectedGenre === genre ? 'all' : genre)}
                 className={`px-2.5 py-0.5 rounded-full text-[10px] font-semibold whitespace-nowrap shrink-0 border transition-all cursor-pointer ${
-                  selectedGenre === 'all'
-                    ? 'border-white/50 bg-white/15 text-white'
+                  selectedGenre === genre
+                    ? 'border-emerald-400/70 bg-emerald-400/15 text-emerald-300'
                     : 'border-white/10 bg-transparent text-slate-400'
                 }`}
               >
-                Tous genres
+                {genre}
               </button>
-              {topGenres.map((genre) => (
-                <button
-                  key={genre}
-                  type="button"
-                  onClick={() => setSelectedGenre(selectedGenre === genre ? 'all' : genre)}
-                  className={`px-2.5 py-0.5 rounded-full text-[10px] font-semibold whitespace-nowrap shrink-0 border transition-all cursor-pointer ${
-                    selectedGenre === genre
-                      ? 'border-emerald-400/70 bg-emerald-400/15 text-emerald-300'
-                      : 'border-white/10 bg-transparent text-slate-400'
-                  }`}
-                >
-                  {genre}
-                </button>
-              ))}
-            </div>
-          )}
-
-          <div className="relative">
-            <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-slate-400" />
-            <input
-              type="text"
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              placeholder={`Rechercher sur ${platformMeta.label}...`}
-              className="w-full py-1.5 pl-8 pr-8 rounded-full bg-[#161c28] border border-white/10 text-xs text-white placeholder-slate-400 focus:outline-none focus:border-emerald-400"
-            />
-            {query && (
-              <button
-                type="button"
-                onClick={() => setQuery('')}
-                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-white"
-              >
-                <X className="w-3.5 h-3.5" />
-              </button>
-            )}
+            ))}
           </div>
+        )}
+
+        <div className="relative">
+          <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-slate-400" />
+          <input
+            type="text"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder={`Rechercher sur ${platformMeta.label}...`}
+            className="w-full py-1.5 pl-8 pr-8 rounded-full bg-[#161c28] border border-white/10 text-xs text-white placeholder-slate-400 focus:outline-none focus:border-emerald-400"
+          />
+          {query && (
+            <button
+              type="button"
+              onClick={() => setQuery('')}
+              className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-white"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          )}
         </div>
       </div>
 

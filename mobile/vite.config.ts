@@ -13,7 +13,7 @@ export default defineConfig({
     host: true,
     proxy: {
       '/api': {
-        target: 'http://localhost:3005',
+        target: 'http://92.4.142.34:3000',
         changeOrigin: true,
         secure: false,
       },
