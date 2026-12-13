@@ -2654,41 +2654,89 @@ app.get('/catalog/raw', (req, res, next) => {
   app._router.handle(req, res, next);
 });
 
-// Proxy for external images / posters to prevent CORS or CORB (ERR_BLOCKED_BY_ORB)
+// Proxy for external images / posters with LRU RAM cache + in-flight deduplication + ETag/304
+const PROXY_IMAGE_MAX_ENTRIES = 250;
+const PROXY_IMAGE_MAX_BYTES = 600 * 1024;
+const PROXY_IMAGE_TTL_MS = 24 * 60 * 60 * 1000;
+const proxyImageCache = new Map<string, { buf: Buffer; ct: string; etag: string; cachedAt: number }>();
+const proxyImageInFlight = new Map<string, Promise<{ buf: Buffer; ct: string; etag: string } | { errorStatus: number; errorMsg: string }>>();
+
 app.get(['/api/proxy-image', '/proxy-image'], async (req, res) => {
-  const imageUrl = req.query.url as string;
+  const imageUrl = String(req.query.url || '').trim();
   if (!imageUrl) {
     return res.status(400).send('Image URL required');
   }
 
-  try {
-    const parsed = new URL(imageUrl);
-    const resp = await fetch(imageUrl, {
-      redirect: 'follow',
-      signal: AbortSignal.timeout(8000),
-      headers: {
-        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
-        'Referer': `${parsed.protocol}//${parsed.hostname}/`,
-        'Accept': 'image/avif,image/webp,image/apng,image/svg+xml,image/*,*/*;q=0.8'
-      }
-    });
+  res.setHeader('Access-Control-Allow-Origin', '*');
+  res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
 
-    res.setHeader('Access-Control-Allow-Origin', '*');
-    res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
-    if (!resp.ok) {
-      return res.status(resp.status).send('Image not found');
+  const cached = proxyImageCache.get(imageUrl);
+  if (cached && Date.now() - cached.cachedAt < PROXY_IMAGE_TTL_MS) {
+    // Refresh LRU recency
+    proxyImageCache.delete(imageUrl);
+    proxyImageCache.set(imageUrl, cached);
+    res.setHeader('Cache-Control', 'public, max-age=604800, immutable');
+    res.setHeader('ETag', cached.etag);
+    res.setHeader('X-Image-Cache', 'HIT');
+    if (req.headers['if-none-match'] === cached.etag) {
+      return res.status(304).end();
     }
-    const ct = resp.headers.get('content-type') || 'image/jpeg';
-    if (!ct.startsWith('image/')) {
-      return res.status(404).send('Not an image');
-    }
-    const buf = Buffer.from(await resp.arrayBuffer());
-    res.setHeader('Cache-Control', 'public, max-age=86400');
-    res.setHeader('Content-Type', ct);
-    return res.status(200).send(buf);
-  } catch {
-    return res.status(502).send('Error fetching image');
+    res.setHeader('Content-Type', cached.ct);
+    return res.status(200).send(cached.buf);
   }
+
+  let pending = proxyImageInFlight.get(imageUrl);
+  if (!pending) {
+    pending = (async () => {
+      try {
+        const parsed = new URL(imageUrl);
+        const resp = await fetch(imageUrl, {
+          redirect: 'follow',
+          signal: AbortSignal.timeout(8000),
+          headers: {
+            'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
+            'Referer': `${parsed.protocol}//${parsed.hostname}/`,
+            'Accept': 'image/avif,image/webp,image/apng,image/svg+xml,image/*,*/*;q=0.8'
+          }
+        });
+        if (!resp.ok) {
+          return { errorStatus: resp.status, errorMsg: 'Image not found' };
+        }
+        const ct = resp.headers.get('content-type') || 'image/jpeg';
+        if (!ct.startsWith('image/')) {
+          return { errorStatus: 404, errorMsg: 'Not an image' };
+        }
+        const buf = Buffer.from(await resp.arrayBuffer());
+        const etag = `"${crypto.createHash('sha1').update(buf).digest('hex').slice(0, 16)}"`;
+        if (buf.length > 0 && buf.length <= PROXY_IMAGE_MAX_BYTES) {
+          if (proxyImageCache.size >= PROXY_IMAGE_MAX_ENTRIES) {
+            const oldestKey = proxyImageCache.keys().next().value;
+            if (oldestKey) proxyImageCache.delete(oldestKey);
+          }
+          proxyImageCache.set(imageUrl, { buf, ct, etag, cachedAt: Date.now() });
+        }
+        return { buf, ct, etag };
+      } catch {
+        return { errorStatus: 502, errorMsg: 'Error fetching image' };
+      } finally {
+        proxyImageInFlight.delete(imageUrl);
+      }
+    })();
+    proxyImageInFlight.set(imageUrl, pending);
+  }
+
+  const result = await pending;
+  if ('errorStatus' in result) {
+    return res.status(result.errorStatus).send(result.errorMsg);
+  }
+  res.setHeader('Cache-Control', 'public, max-age=604800, immutable');
+  res.setHeader('ETag', result.etag);
+  res.setHeader('X-Image-Cache', 'MISS');
+  if (req.headers['if-none-match'] === result.etag) {
+    return res.status(304).end();
+  }
+  res.setHeader('Content-Type', result.ct);
+  return res.status(200).send(result.buf);
 });
 
 // Real-time Mobile SSE Event Stream (push new extractions directly to mobile devices without polling)
@@ -2807,7 +2855,26 @@ app.get(['/api/mobile/catalog', '/api/mobile/sync'], (req, res) => {
         const catalog = readCatalogDb().map((item, index) => sanitizeMediaForMobile(item, index, true));
         const published = catalog
           .filter(m => m.isPublished !== false && hasHealthyPlayableServer(m))
-          .map(({ seasons, servers, ...rest }: any) => ({
+          .map(({
+            seasons,
+            servers,
+            overview,
+            description,
+            poster_path,
+            posterUrl,
+            backdrop_path,
+            backdropUrl,
+            original_title,
+            actors,
+            categories,
+            genre_ids,
+            playerUrl,
+            mobilePlayerUrl,
+            vastTagUrl,
+            adTagUrl,
+            exoplayerAds,
+            ...rest
+          }: any) => ({
             ...rest,
             seasonsCount: Array.isArray(seasons) ? seasons.length : 0,
             episodesCount: Array.isArray(seasons)
@@ -10645,7 +10712,8 @@ app.get('/api/app-config', (req, res) => {
   res.set('Pragma', 'no-cache');
   res.set('Expires', '0');
   const config = readAppConfig();
-  res.json({ success: true, config });
+  const pushDevices = getPushDevicesSummary(config);
+  res.json({ success: true, config, pushDevices });
 });
 
 app.post('/api/app-config', (req, res) => {
@@ -11488,6 +11556,7 @@ app.get('/api/mobile/ota/check', (req, res) => {
 
 interface PushTokenMeta {
   appVersion?: string;
+  versionCode?: number;
   otaVersion?: string;
   apkReleaseId?: string;
   otaPublishedAt?: string;
@@ -11514,6 +11583,32 @@ function writePushTokenVersions(map: Record<string, PushTokenMeta>) {
   try {
     fs.writeFileSync(PUSH_TOKEN_VERSIONS_PATH, JSON.stringify(map, null, 2), 'utf8');
   } catch {}
+}
+
+function getPushDevicesSummary(config?: any) {
+  const cfg = config || readAppConfig();
+  const latestVer = String(cfg?.latestAppVersion || '').trim();
+  const latestCode = Number(cfg?.latestVersionCode || 0);
+  const latestRel = String(cfg?.apkPublishedAt || '').trim();
+  const uniqueTokens = [...new Set(readPushTokens().filter((t) => typeof t === 'string' && t.trim().length > 0))];
+  const versions = readPushTokenVersions();
+
+  let upToDateCount = 0;
+  for (const tok of uniqueTokens) {
+    const meta = versions[tok];
+    if (!meta) continue;
+    const matchRel = Boolean(latestRel && meta.apkReleaseId && meta.apkReleaseId === latestRel);
+    const matchCode = Boolean(latestCode > 0 && meta.versionCode && meta.versionCode >= latestCode);
+    const matchSemver = Boolean(latestVer && meta.appVersion && compareSemver(latestVer, meta.appVersion) <= 0);
+    if (matchRel || matchCode || matchSemver) {
+      upToDateCount++;
+    }
+  }
+  return {
+    totalRegistered: uniqueTokens.length,
+    outdatedCount: Math.max(0, uniqueTokens.length - upToDateCount),
+    upToDateCount,
+  };
 }
 
 function truncatePushDescription(text: string, maxLen = 115): string {
@@ -11642,6 +11737,231 @@ function queueCatalogImportNotification(addedItems: any[]) {
   }, 6000);
 }
 
+interface FcmDeliveryStats {
+  totalTokens: number;
+  targeted: number;
+  skippedUpToDate: number;
+  sent: number;
+  failed: number;
+  prunedDeadTokens: number;
+  legacyNotifSent: number;
+  errors: string[];
+}
+
+async function sendFcmV1Batch(
+  deviceTokens: string[],
+  tokenVersions: Record<string, PushTokenMeta>,
+  payload: {
+    pushId: string;
+    title: string;
+    body: string;
+    imageUrl?: string;
+    ctaLabel: string;
+    actionType: string;
+    targetMediaId?: string;
+    targetUrl?: string;
+    targetTab?: string;
+    targetVersion?: string;
+    targetVersionCode?: number;
+    releaseId?: string;
+    otaPublishedAt?: string;
+  },
+  skippedUpToDate = 0
+): Promise<FcmDeliveryStats> {
+  const uniqueTargeted = [...new Set(deviceTokens.filter((t) => typeof t === 'string' && t.trim().length > 0))];
+  const stats: FcmDeliveryStats = {
+    totalTokens: uniqueTargeted.length + skippedUpToDate,
+    targeted: uniqueTargeted.length,
+    skippedUpToDate,
+    sent: 0,
+    failed: 0,
+    prunedDeadTokens: 0,
+    legacyNotifSent: 0,
+    errors: [],
+  };
+
+  if (uniqueTargeted.length === 0) {
+    console.log(
+      `[FCM v1] ${payload.actionType} v${payload.targetVersion || '-'}: sent=0/0, skippedUpToDate=${skippedUpToDate}`
+    );
+    return stats;
+  }
+
+  const saPath = path.resolve(process.env.FIREBASE_SERVICE_ACCOUNT_PATH || 'firebase-service-account.json');
+  const saEnvJson = process.env.FIREBASE_SERVICE_ACCOUNT_JSON || '';
+  if (!saEnvJson && !fs.existsSync(saPath)) {
+    const msg = `Service account Firebase introuvable (${saPath})`;
+    console.warn(`[FCM v1] Warning: ${msg}`);
+    stats.failed = uniqueTargeted.length;
+    stats.errors.push(msg);
+    return stats;
+  }
+
+  try {
+    const sa = saEnvJson ? JSON.parse(saEnvJson) : JSON.parse(fs.readFileSync(saPath, 'utf8'));
+    const now = Math.floor(Date.now() / 1000);
+    const b64 = (obj: any) => Buffer.from(JSON.stringify(obj)).toString('base64url');
+    const unsignedJwt = `${b64({ alg: 'RS256', typ: 'JWT' })}.${b64({
+      iss: sa.client_email,
+      scope: 'https://www.googleapis.com/auth/firebase.messaging',
+      aud: 'https://oauth2.googleapis.com/token',
+      iat: now,
+      exp: now + 3600,
+    })}`;
+    const signer = crypto.createSign('RSA-SHA256');
+    signer.update(unsignedJwt);
+    const signature = signer.sign(sa.private_key, 'base64url');
+    const tokenResp = await fetch('https://oauth2.googleapis.com/token', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({
+        grant_type: 'urn:ietf:params:oauth:grant-type:jwt-bearer',
+        assertion: `${unsignedJwt}.${signature}`,
+      }),
+    });
+    const tokenData: any = await tokenResp.json().catch(() => ({}));
+    if (!tokenResp.ok || !tokenData.access_token || !sa.project_id) {
+      const oauthErr = tokenData?.error_description || tokenData?.error || `HTTP ${tokenResp.status}`;
+      console.warn(`[FCM v1] OAuth2 token error: ${oauthErr}`);
+      stats.failed = uniqueTargeted.length;
+      stats.errors.push(`OAuth2: ${oauthErr}`);
+      return stats;
+    }
+
+    const fcmEndpoint = `https://fcm.googleapis.com/v1/projects/${sa.project_id}/messages:send`;
+    const deadTokens = new Set<string>();
+    const validHttpsImage = payload.imageUrl && /^https?:\/\//i.test(payload.imageUrl) ? payload.imageUrl : undefined;
+
+    await Promise.all(
+      uniqueTargeted.map(async (devToken) => {
+        try {
+          const meta = tokenVersions[devToken];
+          const isModernKoda = Boolean(meta?.appVersion && compareSemver(meta.appVersion, '1.0.6') >= 0);
+
+          const androidConfig: any = {
+            priority: 'HIGH',
+            ttl: '86400s',
+            directBootOk: true,
+          };
+          const messagePayload: any = {
+            token: devToken,
+            android: androidConfig,
+            data: {
+              pushId: String(payload.pushId || ''),
+              title: String(payload.title || 'Koda'),
+              body: String(payload.body || ''),
+              imageUrl: String(payload.imageUrl || ''),
+              ctaLabel: String(payload.ctaLabel || '▶  Regarder'),
+              actionType: String(payload.actionType || 'none'),
+              targetMediaId: String(payload.targetMediaId || ''),
+              targetUrl: String(payload.targetUrl || ''),
+              targetTab: String(payload.targetTab || ''),
+              targetVersion: String(payload.targetVersion || ''),
+              targetVersionCode: payload.targetVersionCode ? String(payload.targetVersionCode) : '',
+              releaseId: String(payload.releaseId || ''),
+              otaPublishedAt: String(payload.otaPublishedAt || ''),
+            },
+          };
+
+          // Older APKs (< v1.0.6) lack KodaFirebaseMessagingService and drop data-only pushes when closed
+          if (!isModernKoda) {
+            messagePayload.notification = {
+              title: String(payload.title || 'Koda'),
+              body: String(payload.body || ''),
+              ...(validHttpsImage ? { image: validHttpsImage } : {}),
+            };
+            androidConfig.notification = {
+              title: String(payload.title || 'Koda'),
+              body: String(payload.body || ''),
+              defaultSound: true,
+              defaultVibrateTimings: true,
+              defaultLightSettings: true,
+              notificationPriority: 'PRIORITY_MAX',
+              visibility: 'PUBLIC',
+              ...(validHttpsImage ? { image: validHttpsImage } : {}),
+            };
+          }
+
+          const resp = await fetch(fcmEndpoint, {
+            method: 'POST',
+            headers: {
+              Authorization: `Bearer ${tokenData.access_token}`,
+              'Content-Type': 'application/json',
+            },
+            body: JSON.stringify({ message: messagePayload }),
+          });
+          const rawText = await resp.text().catch(() => '');
+          let parsed: any = {};
+          try {
+            parsed = rawText ? JSON.parse(rawText) : {};
+          } catch {}
+
+          if (resp.ok) {
+            stats.sent++;
+            if (!isModernKoda) stats.legacyNotifSent++;
+          } else {
+            stats.failed++;
+            const fcmDetail = Array.isArray(parsed?.error?.details)
+              ? parsed.error.details.find((d: any) => d?.errorCode)
+              : null;
+            const errCode = String(fcmDetail?.errorCode || parsed?.error?.status || '');
+            const errMsg = String(parsed?.error?.message || `HTTP ${resp.status}`);
+            const isDead =
+              resp.status === 404 ||
+              errCode === 'UNREGISTERED' ||
+              errCode === 'NOT_FOUND' ||
+              (resp.status === 400 && /not a valid FCM registration token|UNREGISTERED|INVALID_ARGUMENT/i.test(`${errCode} ${errMsg}`));
+            if (isDead) {
+              deadTokens.add(devToken);
+            } else {
+              const summary = `${errCode || resp.status}: ${errMsg}`.slice(0, 140);
+              if (stats.errors.length < 5 && !stats.errors.includes(summary)) {
+                stats.errors.push(summary);
+              }
+            }
+          }
+        } catch (reqErr: any) {
+          stats.failed++;
+          const summary = `Network: ${reqErr?.message || 'fetch error'}`.slice(0, 140);
+          if (stats.errors.length < 5 && !stats.errors.includes(summary)) {
+            stats.errors.push(summary);
+          }
+        }
+      })
+    );
+
+    if (deadTokens.size > 0) {
+      try {
+        const currentTokens = readPushTokens();
+        const cleaned = [...new Set(currentTokens.filter((t) => !deadTokens.has(t)))];
+        writePushTokens(cleaned);
+        safeFirestoreSet('config', 'push_tokens', { tokens: cleaned });
+        const vers = readPushTokenVersions();
+        let dirtyVer = false;
+        for (const dt of deadTokens) {
+          if (dt in vers) {
+            delete vers[dt];
+            dirtyVer = true;
+          }
+        }
+        if (dirtyVer) writePushTokenVersions(vers);
+        stats.prunedDeadTokens = deadTokens.size;
+      } catch {}
+    }
+
+    console.log(
+      `[FCM v1] ${payload.actionType} v${payload.targetVersion || '-'}: sent=${stats.sent}/${uniqueTargeted.length} (legacy=${stats.legacyNotifSent}), failed=${stats.failed}, prunedDead=${stats.prunedDeadTokens}, skippedUpToDate=${skippedUpToDate}` +
+        (stats.errors.length > 0 ? ` | errors: ${stats.errors.join(' ; ')}` : '')
+    );
+    return stats;
+  } catch (err: any) {
+    console.warn('[FCM v1] Batch exception:', err?.message || err);
+    stats.failed = uniqueTargeted.length;
+    stats.errors.push(String(err?.message || err));
+    return stats;
+  }
+}
+
 async function dispatchSystemPushToMobiles(payload: {
   title: string;
   body: string;
@@ -11651,15 +11971,27 @@ async function dispatchSystemPushToMobiles(payload: {
   targetTab?: string;
   imageUrl?: string;
   targetVersion?: string;
+  targetVersionCode?: number;
   releaseId?: string;
   otaPublishedAt?: string;
   ctaLabel?: string;
-}) {
+}): Promise<FcmDeliveryStats> {
+  const emptyStats: FcmDeliveryStats = {
+    totalTokens: 0,
+    targeted: 0,
+    skippedUpToDate: 0,
+    sent: 0,
+    failed: 0,
+    prunedDeadTokens: 0,
+    legacyNotifSent: 0,
+    errors: [],
+  };
   try {
     const shortBody = truncatePushDescription(payload.body);
     const ctaLabel = resolvePushCtaLabel(payload.actionType, payload.ctaLabel, payload.targetTab);
-    const newPush = {
-      id: `push-sys-${Date.now()}`,
+    const pushId = `push-sys-${Date.now()}`;
+    const newPush: any = {
+      id: pushId,
       title: payload.title,
       body: shortBody,
       imageUrl: payload.imageUrl || '',
@@ -11668,27 +12000,30 @@ async function dispatchSystemPushToMobiles(payload: {
       targetUrl: payload.targetUrl || '',
       targetTab: payload.targetTab || '',
       targetVersion: payload.targetVersion || '',
+      targetVersionCode: payload.targetVersionCode || 0,
       releaseId: payload.releaseId || '',
       otaPublishedAt: payload.otaPublishedAt || '',
       ctaLabel,
-      audience: 'all',
+      targetAudience: 'all',
       priority: 'high',
+      status: 'sent',
       sentAt: new Date().toISOString(),
+      recipientsCount: 0,
+      clickCount: 0,
     };
-    try {
-      const history = readPushHistory();
-      history.unshift(newPush);
-      writePushHistory(history.slice(0, 100));
-    } catch {}
+
     broadcastMobileSync('push_notification', newPush);
 
-    const allDeviceTokens = readPushTokens();
+    const allDeviceTokens = [...new Set(readPushTokens().filter((t) => typeof t === 'string' && t.trim().length > 0))];
     const tokenVersions = readPushTokenVersions();
     const deviceTokens = allDeviceTokens.filter((tok) => {
       const meta = tokenVersions[tok];
       if (!meta) return true;
       if (payload.actionType === 'apk_update') {
         if (payload.releaseId && meta.apkReleaseId && meta.apkReleaseId === payload.releaseId) return false;
+        if (payload.targetVersionCode && payload.targetVersionCode > 0 && meta.versionCode && meta.versionCode >= payload.targetVersionCode) {
+          return false;
+        }
         if (payload.targetVersion && meta.appVersion && compareSemver(payload.targetVersion, meta.appVersion) <= 0) {
           return false;
         }
@@ -11704,76 +12039,47 @@ async function dispatchSystemPushToMobiles(payload: {
       }
       return true;
     });
+
+    const skippedUpToDate = Math.max(0, allDeviceTokens.length - deviceTokens.length);
     if ((payload.actionType === 'apk_update' || payload.actionType === 'ota_update') && payload.targetVersion) {
       console.log(
-        `[System Push] ${payload.actionType} v${payload.targetVersion}: ${deviceTokens.length}/${allDeviceTokens.length} appareils ciblés (${allDeviceTokens.length - deviceTokens.length} déjà à jour ignorés)`
+        `[System Push] ${payload.actionType} v${payload.targetVersion}: ${deviceTokens.length}/${allDeviceTokens.length} appareils ciblés (${skippedUpToDate} déjà à jour ignorés)`
       );
     }
-    const saPath = path.resolve(process.env.FIREBASE_SERVICE_ACCOUNT_PATH || 'firebase-service-account.json');
-    const saEnvJson = process.env.FIREBASE_SERVICE_ACCOUNT_JSON || '';
-    if (deviceTokens.length > 0 && (saEnvJson || fs.existsSync(saPath))) {
-      const sa = saEnvJson ? JSON.parse(saEnvJson) : JSON.parse(fs.readFileSync(saPath, 'utf8'));
-      const crypto = await import('crypto');
-      const now = Math.floor(Date.now() / 1000);
-      const b64 = (obj: any) => Buffer.from(JSON.stringify(obj)).toString('base64url');
-      const unsignedJwt = `${b64({ alg: 'RS256', typ: 'JWT' })}.${b64({
-        iss: sa.client_email,
-        scope: 'https://www.googleapis.com/auth/firebase.messaging',
-        aud: 'https://oauth2.googleapis.com/token',
-        iat: now,
-        exp: now + 3600,
-      })}`;
-      const signer = crypto.createSign('RSA-SHA256');
-      signer.update(unsignedJwt);
-      const signature = signer.sign(sa.private_key, 'base64url');
-      const tokenResp = await fetch('https://oauth2.googleapis.com/token', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-        body: new URLSearchParams({
-          grant_type: 'urn:ietf:params:oauth:grant-type:jwt-bearer',
-          assertion: `${unsignedJwt}.${signature}`,
-        }),
-      });
-      const tokenData: any = await tokenResp.json();
-      if (tokenData.access_token && sa.project_id) {
-        const fcmEndpoint = `https://fcm.googleapis.com/v1/projects/${sa.project_id}/messages:send`;
-        await Promise.allSettled(
-          deviceTokens.map((devToken) =>
-            fetch(fcmEndpoint, {
-              method: 'POST',
-              headers: {
-                Authorization: `Bearer ${tokenData.access_token}`,
-                'Content-Type': 'application/json',
-              },
-              body: JSON.stringify({
-                message: {
-                  token: devToken,
-                  android: {
-                    priority: 'HIGH',
-                  },
-                  data: {
-                    pushId: String(newPush.id),
-                    title: String(newPush.title),
-                    body: String(newPush.body),
-                    imageUrl: String(newPush.imageUrl || ''),
-                    ctaLabel: String(ctaLabel),
-                    actionType: String(newPush.actionType),
-                    targetMediaId: String(newPush.targetMediaId || ''),
-                    targetUrl: String(newPush.targetUrl || ''),
-                    targetTab: String(newPush.targetTab || ''),
-                    targetVersion: String(payload.targetVersion || ''),
-                    releaseId: String(payload.releaseId || ''),
-                    otaPublishedAt: String(payload.otaPublishedAt || ''),
-                  },
-                },
-              }),
-            })
-          )
-        );
-      }
-    }
+
+    const stats = await sendFcmV1Batch(
+      deviceTokens,
+      tokenVersions,
+      {
+        pushId,
+        title: newPush.title,
+        body: shortBody,
+        imageUrl: newPush.imageUrl,
+        ctaLabel,
+        actionType: newPush.actionType,
+        targetMediaId: newPush.targetMediaId,
+        targetUrl: newPush.targetUrl,
+        targetTab: newPush.targetTab,
+        targetVersion: payload.targetVersion,
+        targetVersionCode: payload.targetVersionCode,
+        releaseId: payload.releaseId,
+        otaPublishedAt: payload.otaPublishedAt,
+      },
+      skippedUpToDate
+    );
+
+    try {
+      newPush.recipientsCount = stats.sent;
+      const history = readPushDb();
+      history.unshift(newPush);
+      writePushDb(history.slice(0, 100));
+    } catch {}
+
+    return stats;
   } catch (err: any) {
     console.warn('[System Push] Warning:', err?.message);
+    emptyStats.errors.push(String(err?.message || err));
+    return emptyStats;
   }
 }
 
@@ -11821,8 +12127,115 @@ app.post('/api/mobile/ota/publish', async (req, res) => {
 // 1c. Upload & Publish Native Android APK directly from Back-Office (Parallel Chunked + Direct + URL)
 const APK_STORAGE_PATH = path.resolve('public/koda-latest.apk');
 const APK_PART_PATH = path.resolve('public/koda-latest.apk.part');
+const APK_TMP_PATH = path.resolve('public/koda-latest.apk.tmp');
+const EXPECTED_KODA_PACKAGE = 'com.cinestream.moviebox';
 
-function extractKodaBuildInfoFromApk(apkPath: string): { apkVersion?: string; versionCode?: number; builtAt?: string } | null {
+function parseAndroidManifestBinary(buf: Buffer): { packageName?: string; versionName?: string; versionCode?: number } {
+  try {
+    if (!buf || buf.length < 16 || buf.readUInt16LE(0) !== 0x0003) return {};
+    let pos = buf.readUInt16LE(2);
+    const stringPool: string[] = [];
+    const resIds: number[] = [];
+
+    while (pos + 8 <= buf.length) {
+      const chunkType = buf.readUInt16LE(pos);
+      const chunkHdrSize = buf.readUInt16LE(pos + 2);
+      const chunkSize = buf.readUInt32LE(pos + 4);
+      if (chunkSize < 8 || pos + chunkSize > buf.length) break;
+
+      if (chunkType === 0x0001 && pos + 28 <= buf.length) {
+        const stringCount = buf.readUInt32LE(pos + 8);
+        const flags = buf.readUInt32LE(pos + 16);
+        const isUtf8 = (flags & 0x0100) !== 0;
+        const stringsStart = pos + buf.readUInt32LE(pos + 20);
+        for (let i = 0; i < stringCount; i++) {
+          const offsetPtr = pos + chunkHdrSize + i * 4;
+          if (offsetPtr + 4 > buf.length) {
+            stringPool.push('');
+            continue;
+          }
+          const strOff = stringsStart + buf.readUInt32LE(offsetPtr);
+          if (strOff < stringsStart || strOff >= buf.length) {
+            stringPool.push('');
+            continue;
+          }
+          if (isUtf8) {
+            let cur = strOff;
+            if (cur < buf.length && (buf[cur++] & 0x80) !== 0) cur++;
+            let u8len = cur < buf.length ? buf[cur++] : 0;
+            if ((u8len & 0x80) !== 0 && cur < buf.length) {
+              u8len = ((u8len & 0x7f) << 8) | buf[cur++];
+            }
+            const end = Math.min(buf.length, cur + u8len);
+            stringPool.push(buf.subarray(cur, end).toString('utf8'));
+          } else {
+            let cur = strOff;
+            let u16len = cur + 2 <= buf.length ? buf.readUInt16LE(cur) : 0;
+            cur += 2;
+            if ((u16len & 0x8000) !== 0 && cur + 2 <= buf.length) {
+              u16len = ((u16len & 0x7fff) << 16) | buf.readUInt16LE(cur);
+              cur += 2;
+            }
+            const end = Math.min(buf.length, cur + u16len * 2);
+            stringPool.push(buf.subarray(cur, end).toString('utf16le'));
+          }
+        }
+      } else if (chunkType === 0x0180) {
+        const cnt = Math.floor((chunkSize - chunkHdrSize) / 4);
+        for (let i = 0; i < cnt; i++) {
+          resIds.push(buf.readUInt32LE(pos + chunkHdrSize + i * 4));
+        }
+      } else if (chunkType === 0x0102 && pos + chunkHdrSize + 20 <= buf.length) {
+        const extOff = pos + chunkHdrSize;
+        const elemNameIdx = buf.readInt32LE(extOff + 4);
+        if (stringPool[elemNameIdx] === 'manifest') {
+          const attrStart = extOff + buf.readUInt16LE(extOff + 8);
+          const attrSize = buf.readUInt16LE(extOff + 10);
+          const attrCount = buf.readUInt16LE(extOff + 12);
+          let packageName: string | undefined;
+          let versionName: string | undefined;
+          let versionCode: number | undefined;
+          for (let i = 0; i < attrCount; i++) {
+            const a = attrStart + i * attrSize;
+            if (a + 20 > buf.length) break;
+            const nameIdx = buf.readInt32LE(a + 4);
+            const rawValIdx = buf.readInt32LE(a + 8);
+            const dataType = buf.readUInt8(a + 15);
+            const data = buf.readInt32LE(a + 16);
+            const attrName = stringPool[nameIdx] || '';
+            const resId = nameIdx >= 0 && nameIdx < resIds.length ? resIds[nameIdx] : 0;
+            let strVal: string | undefined;
+            if (rawValIdx >= 0 && rawValIdx < stringPool.length) {
+              strVal = stringPool[rawValIdx];
+            } else if (dataType === 0x03 && data >= 0 && data < stringPool.length) {
+              strVal = stringPool[data];
+            }
+
+            if (attrName === 'package' && strVal) {
+              packageName = strVal.trim();
+            } else if ((attrName === 'versionName' || resId === 0x0101021c) && strVal) {
+              versionName = strVal.trim();
+            } else if (attrName === 'versionCode' || resId === 0x0101021b) {
+              if (dataType === 0x10 || dataType === 0x11) {
+                versionCode = data >>> 0;
+              } else if (strVal && /^\d+$/.test(strVal.trim())) {
+                versionCode = parseInt(strVal.trim(), 10);
+              }
+            }
+          }
+          return { packageName, versionName, versionCode };
+        }
+      }
+
+      pos += chunkSize;
+    }
+  } catch {}
+  return {};
+}
+
+function extractKodaBuildInfoFromApk(
+  apkPath: string
+): { packageName?: string; apkVersion?: string; versionCode?: number; builtAt?: string } | null {
   try {
     if (!fs.existsSync(apkPath)) return null;
     const buf = fs.readFileSync(apkPath);
@@ -11838,6 +12251,19 @@ function extractKodaBuildInfoFromApk(apkPath: string): { apkVersion?: string; ve
 
     const cdEntries = buf.readUInt16LE(eocdPos + 10);
     let pos = buf.readUInt32LE(eocdPos + 16);
+    let kodaBuild: { apkVersion?: string; versionCode?: number; builtAt?: string } | null = null;
+    let manifestInfo: { packageName?: string; versionName?: string; versionCode?: number } | null = null;
+
+    const inflateZipEntry = (method: number, compSize: number, localHeaderOffset: number): Buffer | null => {
+      if (localHeaderOffset + 30 > buf.length || buf.readUInt32LE(localHeaderOffset) !== 0x04034b50) return null;
+      const lfNameLen = buf.readUInt16LE(localHeaderOffset + 26);
+      const lfExtraLen = buf.readUInt16LE(localHeaderOffset + 28);
+      const dataStart = localHeaderOffset + 30 + lfNameLen + lfExtraLen;
+      if (dataStart + compSize > buf.length) return null;
+      const rawData = buf.subarray(dataStart, dataStart + compSize);
+      return method === 0 ? rawData : method === 8 ? zlib.inflateRawSync(rawData) : null;
+    };
+
     for (let idx = 0; idx < cdEntries && pos + 46 <= eocdPos; idx++) {
       if (buf.readUInt32LE(pos) !== 0x02014b50) break;
       const method = buf.readUInt16LE(pos + 10);
@@ -11849,37 +12275,83 @@ function extractKodaBuildInfoFromApk(apkPath: string): { apkVersion?: string; ve
       const fileName = buf.subarray(pos + 46, pos + 46 + nameLen).toString('utf8');
 
       if (fileName === 'assets/public/koda-build.json') {
-        if (localHeaderOffset + 30 <= buf.length && buf.readUInt32LE(localHeaderOffset) === 0x04034b50) {
-          const lfNameLen = buf.readUInt16LE(localHeaderOffset + 26);
-          const lfExtraLen = buf.readUInt16LE(localHeaderOffset + 28);
-          const dataStart = localHeaderOffset + 30 + lfNameLen + lfExtraLen;
-          const rawData = buf.subarray(dataStart, dataStart + compSize);
-          const jsonBuf = method === 0 ? rawData : method === 8 ? zlib.inflateRawSync(rawData) : null;
+        try {
+          const jsonBuf = inflateZipEntry(method, compSize, localHeaderOffset);
           if (jsonBuf) {
             const parsed = JSON.parse(jsonBuf.toString('utf8'));
             if (parsed && typeof parsed === 'object') {
-              return {
+              kodaBuild = {
                 apkVersion: parsed.apkVersion ? String(parsed.apkVersion).trim() : undefined,
                 versionCode: Number.isFinite(Number(parsed.versionCode)) ? Number(parsed.versionCode) : undefined,
                 builtAt: parsed.builtAt ? String(parsed.builtAt).trim() : undefined,
               };
             }
           }
-        }
-        break;
+        } catch {}
+      } else if (fileName === 'AndroidManifest.xml') {
+        try {
+          const manBuf = inflateZipEntry(method, compSize, localHeaderOffset);
+          if (manBuf) {
+            manifestInfo = parseAndroidManifestBinary(manBuf);
+          }
+        } catch {}
       }
 
+      if (kodaBuild && manifestInfo) break;
       pos += 46 + nameLen + extraLen + commentLen;
     }
+
+    if (!kodaBuild && !manifestInfo?.packageName && !manifestInfo?.versionName) {
+      return null;
+    }
+
+    return {
+      packageName: manifestInfo?.packageName,
+      apkVersion: kodaBuild?.apkVersion || manifestInfo?.versionName,
+      versionCode: kodaBuild?.versionCode || manifestInfo?.versionCode,
+      builtAt: kodaBuild?.builtAt,
+    };
   } catch {}
   return null;
 }
 
-function publishApkReleaseMetadata(requestedVersion: string, changelog: string, forceUpdate: boolean, sizeBytes: number) {
-  const buildInfo = extractKodaBuildInfoFromApk(APK_STORAGE_PATH);
+async function publishApkReleaseMetadata(
+  stagedApkPath: string,
+  requestedVersion: string,
+  changelog: string,
+  forceUpdate: boolean,
+  sizeBytes: number
+): Promise<{ ok: boolean; status?: number; error?: string; payload?: any }> {
+  const buildInfo = extractKodaBuildInfoFromApk(stagedApkPath);
+  if (!buildInfo || !buildInfo.packageName) {
+    if (path.resolve(stagedApkPath) !== path.resolve(APK_STORAGE_PATH)) {
+      try { fs.unlinkSync(stagedApkPath); } catch {}
+    }
+    return {
+      ok: false,
+      status: 400,
+      error: 'Fichier APK invalide ou corrompu (AndroidManifest.xml introuvable). Veuillez sélectionner app-debug.apk.',
+    };
+  }
+  if (buildInfo.packageName !== EXPECTED_KODA_PACKAGE) {
+    if (path.resolve(stagedApkPath) !== path.resolve(APK_STORAGE_PATH)) {
+      try { fs.unlinkSync(stagedApkPath); } catch {}
+    }
+    return {
+      ok: false,
+      status: 400,
+      error: `Mauvais fichier APK : cet APK appartient à "${buildInfo.packageName}" et non à Koda (${EXPECTED_KODA_PACKAGE}). Veuillez sélectionner le fichier app-debug.apk de Koda.`,
+    };
+  }
+
+  fs.mkdirSync(path.dirname(APK_STORAGE_PATH), { recursive: true });
+  if (path.resolve(stagedApkPath) !== path.resolve(APK_STORAGE_PATH)) {
+    fs.renameSync(stagedApkPath, APK_STORAGE_PATH);
+  }
+
   const currentConfig = readAppConfig();
-  const resolvedVersion = buildInfo?.apkVersion || String(requestedVersion || '').trim() || currentConfig.latestAppVersion || '1.0.10';
-  const latestVersionCode = buildInfo?.versionCode || 0;
+  const resolvedVersion = buildInfo.apkVersion || String(requestedVersion || '').trim() || currentConfig.latestAppVersion || '1.0.17';
+  const latestVersionCode = buildInfo.versionCode || 0;
   const apkPublishedAt = new Date().toISOString();
 
   const updatedConfig = {
@@ -11891,7 +12363,7 @@ function publishApkReleaseMetadata(requestedVersion: string, changelog: string, 
     updateUrl: '/api/mobile/apk/download',
     updateChangelog: String(changelog || 'Nouvelle mise à jour Koda disponible.'),
     apkPublishedAt,
-    apkBuiltAt: buildInfo?.builtAt || '',
+    apkBuiltAt: buildInfo.builtAt || '',
   };
   writeAppConfig(updatedConfig);
 
@@ -11903,24 +12375,31 @@ function publishApkReleaseMetadata(requestedVersion: string, changelog: string, 
     changelog: updatedConfig.updateChangelog,
     updateUrl: '/api/mobile/apk/download',
   });
-  dispatchSystemPushToMobiles({
+
+  const pushStats = await dispatchSystemPushToMobiles({
     title: `🚀 Mise à jour Koda v${resolvedVersion} disponible !`,
     body: `${updatedConfig.updateChangelog} — Touchez pour installer.`,
     actionType: 'apk_update',
     targetUrl: '/api/mobile/apk/download',
     targetVersion: resolvedVersion,
+    targetVersionCode: latestVersionCode,
     releaseId: apkPublishedAt,
-  }).catch(() => {});
+  });
 
   return {
-    success: true,
-    version: resolvedVersion,
-    detectedVersion: buildInfo?.apkVersion || null,
-    versionCode: latestVersionCode,
-    releaseId: apkPublishedAt,
-    forceUpdate: updatedConfig.forceUpdate,
-    sizeBytes,
-    downloadUrl: '/api/mobile/apk/download',
+    ok: true,
+    payload: {
+      success: true,
+      version: resolvedVersion,
+      detectedVersion: buildInfo.apkVersion || null,
+      packageName: buildInfo.packageName,
+      versionCode: latestVersionCode,
+      releaseId: apkPublishedAt,
+      forceUpdate: updatedConfig.forceUpdate,
+      sizeBytes,
+      downloadUrl: '/api/mobile/apk/download',
+      pushStats,
+    },
   };
 }
 
@@ -11967,7 +12446,7 @@ app.post('/api/mobile/apk/upload-chunk', express.raw({ type: '*/*', limit: '5mb'
 
 app.post('/api/mobile/apk/publish-url', async (req, res) => {
   try {
-    const { apkUrl, version = '1.0.10', changelog = 'Nouvelle mise à jour Koda disponible.', forceUpdate = false } = req.body || {};
+    const { apkUrl, version = '1.0.17', changelog = 'Nouvelle mise à jour Koda disponible.', forceUpdate = false } = req.body || {};
     if (!apkUrl || !/^https?:\/\//i.test(String(apkUrl).trim())) {
       return res.status(400).json({ success: false, error: 'URL directe .apk invalide (doit commencer par http:// ou https://).' });
     }
@@ -11983,44 +12462,102 @@ app.post('/api/mobile/apk/publish-url', async (req, res) => {
     if (buf.length < 100000) {
       return res.status(400).json({ success: false, error: 'Le fichier téléchargé est trop petit pour être un APK valide.' });
     }
-    fs.mkdirSync(path.dirname(APK_STORAGE_PATH), { recursive: true });
-    fs.writeFileSync(APK_STORAGE_PATH, buf);
+    fs.mkdirSync(path.dirname(APK_TMP_PATH), { recursive: true });
+    fs.writeFileSync(APK_TMP_PATH, buf);
 
-    return res.json(publishApkReleaseMetadata(String(version || '').trim(), String(changelog), Boolean(forceUpdate), buf.length));
+    const outcome = await publishApkReleaseMetadata(APK_TMP_PATH, String(version || '').trim(), String(changelog), Boolean(forceUpdate), buf.length);
+    if (!outcome.ok) {
+      return res.status(outcome.status || 400).json({ success: false, error: outcome.error });
+    }
+    return res.json(outcome.payload);
   } catch (err: any) {
     return res.status(500).json({ success: false, error: err.message });
   }
 });
 
-app.post('/api/mobile/apk/finalize', (req, res) => {
+app.post('/api/mobile/apk/finalize', async (req, res) => {
   try {
     if (!fs.existsSync(APK_PART_PATH)) {
       return res.status(400).json({ success: false, error: 'Aucun fichier APK en attente.' });
     }
-    fs.renameSync(APK_PART_PATH, APK_STORAGE_PATH);
-    const stat = fs.statSync(APK_STORAGE_PATH);
-    const { version = '1.0.10', changelog = 'Nouvelle mise à jour Koda disponible.', forceUpdate = false } = req.body || {};
+    const stat = fs.statSync(APK_PART_PATH);
+    const { version = '1.0.17', changelog = 'Nouvelle mise à jour Koda disponible.', forceUpdate = false } = req.body || {};
 
-    return res.json(publishApkReleaseMetadata(String(version || '').trim(), String(changelog), Boolean(forceUpdate), stat.size));
+    const outcome = await publishApkReleaseMetadata(APK_PART_PATH, String(version || '').trim(), String(changelog), Boolean(forceUpdate), stat.size);
+    if (!outcome.ok) {
+      return res.status(outcome.status || 400).json({ success: false, error: outcome.error });
+    }
+    return res.json(outcome.payload);
   } catch (err: any) {
     return res.status(500).json({ success: false, error: err.message });
   }
 });
 
-app.post('/api/mobile/apk/upload', express.raw({ type: '*/*', limit: '150mb' }), (req, res) => {
+app.post('/api/mobile/apk/upload', express.raw({ type: '*/*', limit: '150mb' }), async (req, res) => {
   try {
     const buf = req.body;
     if (!Buffer.isBuffer(buf) || buf.length < 1000) {
       return res.status(400).json({ success: false, error: 'Fichier APK invalide ou vide.' });
     }
-    fs.mkdirSync(path.dirname(APK_STORAGE_PATH), { recursive: true });
-    fs.writeFileSync(APK_STORAGE_PATH, buf);
+    fs.mkdirSync(path.dirname(APK_TMP_PATH), { recursive: true });
+    fs.writeFileSync(APK_TMP_PATH, buf);
 
-    const version = decodeURIComponent(String(req.headers['x-apk-version'] || '1.0.10')).trim();
+    const version = decodeURIComponent(String(req.headers['x-apk-version'] || '1.0.17')).trim();
     const changelog = decodeURIComponent(String(req.headers['x-apk-changelog'] || 'Nouvelle mise à jour Koda disponible.')).trim();
     const forceUpdate = String(req.headers['x-apk-force'] || 'false') === 'true';
 
-    return res.json(publishApkReleaseMetadata(version, changelog, forceUpdate, buf.length));
+    const outcome = await publishApkReleaseMetadata(APK_TMP_PATH, version, changelog, forceUpdate, buf.length);
+    if (!outcome.ok) {
+      return res.status(outcome.status || 400).json({ success: false, error: outcome.error });
+    }
+    return res.json(outcome.payload);
+  } catch (err: any) {
+    return res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+app.post('/api/mobile/apk/notify', async (_req, res) => {
+  try {
+    if (!fs.existsSync(APK_STORAGE_PATH)) {
+      return res.status(404).json({ success: false, error: 'Aucun APK Koda publié sur le serveur.' });
+    }
+    const buildInfo = extractKodaBuildInfoFromApk(APK_STORAGE_PATH);
+    if (buildInfo?.packageName && buildInfo.packageName !== EXPECTED_KODA_PACKAGE) {
+      return res.status(400).json({
+        success: false,
+        error: `L'APK actuellement stocké appartient à "${buildInfo.packageName}". Veuillez d'abord publier le vrai app-debug.apk de Koda.`,
+      });
+    }
+    const cfg = readAppConfig();
+    const targetVersion = String(buildInfo?.apkVersion || cfg.latestAppVersion || '').trim();
+    const targetVersionCode = Number(buildInfo?.versionCode || cfg.latestVersionCode || 0);
+    const releaseId = String(cfg.apkPublishedAt || new Date().toISOString());
+
+    broadcastMobileSync('apk_update_available', {
+      version: targetVersion,
+      versionCode: targetVersionCode,
+      releaseId,
+      forceUpdate: Boolean(cfg.forceUpdate),
+      changelog: String(cfg.updateChangelog || 'Nouvelle mise à jour Koda disponible.'),
+      updateUrl: '/api/mobile/apk/download',
+    });
+
+    const pushStats = await dispatchSystemPushToMobiles({
+      title: `🚀 Mise à jour Koda v${targetVersion} disponible !`,
+      body: `${cfg.updateChangelog || 'Nouvelle mise à jour Koda disponible.'} — Touchez pour installer.`,
+      actionType: 'apk_update',
+      targetUrl: '/api/mobile/apk/download',
+      targetVersion,
+      targetVersionCode,
+      releaseId,
+    });
+
+    return res.json({
+      success: true,
+      version: targetVersion,
+      versionCode: targetVersionCode,
+      pushStats,
+    });
   } catch (err: any) {
     return res.status(500).json({ success: false, error: err.message });
   }
@@ -12041,33 +12578,40 @@ app.get('/api/mobile/apk/download', (req, res) => {
 // 1b. POST register native Android/iOS FCM push token (with installed versions & release IDs)
 app.post('/api/mobile/register-push-token', (req, res) => {
   try {
-    const { token, appVersion, otaVersion, apkReleaseId, otaPublishedAt } = req.body || {};
+    const { token, appVersion, versionCode, otaVersion, apkReleaseId, otaPublishedAt } = req.body || {};
     if (!token || typeof token !== 'string') {
       return res.status(400).json({ success: false, error: 'Token FCM requis' });
     }
+    const cleanTok = token.trim();
     const tokens = readPushTokens();
-    if (!tokens.includes(token)) {
-      tokens.push(token);
+    if (!tokens.includes(cleanTok)) {
+      tokens.push(cleanTok);
       writePushTokens(tokens);
       safeFirestoreSet('config', 'push_tokens', { tokens });
     }
     const versions = readPushTokenVersions();
-    const prev = versions[token] || {};
+    const prev = versions[cleanTok] || {};
+    const parsedCode = Number.isFinite(Number(versionCode)) && Number(versionCode) > 0 ? Number(versionCode) : prev.versionCode;
     const nextMeta: PushTokenMeta = {
       appVersion: appVersion && typeof appVersion === 'string' ? appVersion.trim() : prev.appVersion,
+      versionCode: parsedCode,
       otaVersion: otaVersion && typeof otaVersion === 'string' ? otaVersion.trim() : prev.otaVersion,
       apkReleaseId: apkReleaseId && typeof apkReleaseId === 'string' ? apkReleaseId.trim() : prev.apkReleaseId,
       otaPublishedAt: otaPublishedAt && typeof otaPublishedAt === 'string' ? otaPublishedAt.trim() : prev.otaPublishedAt,
     };
     if (
       nextMeta.appVersion !== prev.appVersion ||
+      nextMeta.versionCode !== prev.versionCode ||
       nextMeta.otaVersion !== prev.otaVersion ||
       nextMeta.apkReleaseId !== prev.apkReleaseId ||
       nextMeta.otaPublishedAt !== prev.otaPublishedAt
     ) {
-      versions[token] = nextMeta;
+      versions[cleanTok] = nextMeta;
       writePushTokenVersions(versions);
     }
+    console.log(
+      `[FCM Register] token=${cleanTok.slice(0, 18)}... appVersion=${nextMeta.appVersion || '?'} versionCode=${nextMeta.versionCode || 0} (total=${tokens.length})`
+    );
     return res.json({ success: true, totalTokens: tokens.length });
   } catch (err: any) {
     return res.status(500).json({ success: false, error: err.message });
@@ -12083,7 +12627,7 @@ app.post('/api/announcements/push', async (req, res) => {
       return res.status(400).json({ success: false, error: 'Titre et corps de notification requis' });
     }
 
-    const newPush = {
+    const newPush: any = {
       id: 'push-' + Date.now(),
       title,
       body,
@@ -12096,10 +12640,25 @@ app.post('/api/announcements/push', async (req, res) => {
       priority,
       status,
       sentAt: new Date().toISOString(),
-      recipientsCount: Math.floor(Math.random() * 400) + 1200, // estimated active devices targeted
+      recipientsCount: 0,
       clickCount: 0
     };
 
+    const deviceTokens = [...new Set(readPushTokens().filter((t) => typeof t === 'string' && t.trim().length > 0))];
+    const tokenVersions = readPushTokenVersions();
+    const fcmStats = await sendFcmV1Batch(deviceTokens, tokenVersions, {
+      pushId: String(newPush.id || ''),
+      title: String(newPush.title || 'Koda'),
+      body: truncatePushDescription(String(newPush.body || '')),
+      imageUrl: String(newPush.imageUrl || ''),
+      ctaLabel: resolvePushCtaLabel(String(newPush.actionType || ''), (req.body as any)?.ctaLabel, String(newPush.targetTab || '')),
+      actionType: String(newPush.actionType || ''),
+      targetMediaId: String(newPush.targetMediaId || ''),
+      targetUrl: String(newPush.targetUrl || ''),
+      targetTab: String(newPush.targetTab || ''),
+    });
+
+    newPush.recipientsCount = fcmStats.sent || deviceTokens.length;
     const pushes = readPushDb();
     pushes.unshift(newPush);
     writePushDb(pushes);
@@ -12110,104 +12669,7 @@ app.post('/api/announcements/push', async (req, res) => {
     // Broadcast instant push notification to all live connected mobile devices via SSE
     broadcastMobileSync('push_notification', newPush);
 
-    // Dispatch to registered native FCM device tokens (FCM HTTP v1 via FIREBASE_SERVICE_ACCOUNT_JSON or firebase-service-account.json)
-    const deviceTokens = readPushTokens();
-    const saPath = path.resolve(process.env.FIREBASE_SERVICE_ACCOUNT_PATH || 'firebase-service-account.json');
-    const saEnvJson = process.env.FIREBASE_SERVICE_ACCOUNT_JSON || '';
-    if (deviceTokens.length > 0 && (saEnvJson || fs.existsSync(saPath))) {
-      try {
-        const sa = saEnvJson ? JSON.parse(saEnvJson) : JSON.parse(fs.readFileSync(saPath, 'utf8'));
-        const crypto = await import('crypto');
-        const now = Math.floor(Date.now() / 1000);
-        const b64 = (obj: any) => Buffer.from(JSON.stringify(obj)).toString('base64url');
-        const unsignedJwt = `${b64({ alg: 'RS256', typ: 'JWT' })}.${b64({
-          iss: sa.client_email,
-          scope: 'https://www.googleapis.com/auth/firebase.messaging',
-          aud: 'https://oauth2.googleapis.com/token',
-          iat: now,
-          exp: now + 3600,
-        })}`;
-        const signer = crypto.createSign('RSA-SHA256');
-        signer.update(unsignedJwt);
-        const signature = signer.sign(sa.private_key, 'base64url');
-        const tokenResp = await fetch('https://oauth2.googleapis.com/token', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-          body: new URLSearchParams({
-            grant_type: 'urn:ietf:params:oauth:grant-type:jwt-bearer',
-            assertion: `${unsignedJwt}.${signature}`,
-          }),
-        });
-        const tokenData: any = await tokenResp.json();
-        if (tokenData.access_token && sa.project_id) {
-          const fcmEndpoint = `https://fcm.googleapis.com/v1/projects/${sa.project_id}/messages:send`;
-          await Promise.allSettled(
-            deviceTokens.map((devToken) =>
-              fetch(fcmEndpoint, {
-                method: 'POST',
-                headers: {
-                  'Authorization': `Bearer ${tokenData.access_token}`,
-                  'Content-Type': 'application/json',
-                },
-                body: JSON.stringify({
-                  message: {
-                    token: devToken,
-                    android: {
-                      priority: 'HIGH',
-                    },
-                    data: {
-                      pushId: String(newPush.id || ''),
-                      title: String(newPush.title || 'Koda'),
-                      body: truncatePushDescription(String(newPush.body || '')),
-                      imageUrl: String(newPush.imageUrl || ''),
-                      ctaLabel: resolvePushCtaLabel(String(newPush.actionType || ''), (req.body as any)?.ctaLabel, String(newPush.targetTab || '')),
-                      actionType: String(newPush.actionType || ''),
-                      targetMediaId: String(newPush.targetMediaId || ''),
-                      targetUrl: String(newPush.targetUrl || ''),
-                      targetTab: String(newPush.targetTab || ''),
-                    },
-                  },
-                }),
-              })
-            )
-          );
-        }
-      } catch (fcmErr) {
-        console.warn('[FCM v1] Dispatch error:', fcmErr);
-      }
-    } else {
-      const fcmKey = process.env.FCM_SERVER_KEY || '';
-      if (fcmKey && deviceTokens.length > 0) {
-        try {
-          await fetch('https://fcm.googleapis.com/fcm/send', {
-            method: 'POST',
-            headers: {
-              'Authorization': `key=${fcmKey}`,
-              'Content-Type': 'application/json'
-            },
-            body: JSON.stringify({
-              registration_ids: deviceTokens,
-              priority: 'high',
-              notification: {
-                title: newPush.title,
-                body: newPush.body,
-                image: newPush.imageUrl || undefined,
-                sound: 'default'
-              },
-              data: {
-                pushId: newPush.id,
-                actionType: newPush.actionType,
-                targetMediaId: newPush.targetMediaId,
-                targetUrl: newPush.targetUrl,
-                targetTab: newPush.targetTab
-              }
-            })
-          });
-        } catch {}
-      }
-    }
-
-    res.json({ success: true, push: newPush, totalCount: pushes.length, registeredDevices: deviceTokens.length });
+    res.json({ success: true, push: newPush, totalCount: pushes.length, registeredDevices: fcmStats.targeted, fcmStats });
   } catch (err: any) {
     res.status(500).json({ success: false, error: err.message });
   }

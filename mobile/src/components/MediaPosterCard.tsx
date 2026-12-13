@@ -1,6 +1,7 @@
 import React from 'react';
 import { MediaItem } from '../types';
 import { PlatformMiniBadge } from './PlatformLogoStrip';
+import { optimizeImageUrl } from '../utils/imageOptim';
 
 interface MediaPosterCardProps {
   item: MediaItem;
@@ -35,10 +36,11 @@ export const MediaPosterCard: React.FC<MediaPosterCardProps> = ({ item, onClick 
       {/* Poster Image Container: BORDERLESS, SQUARED/CLEAN CORNERS */}
       <div className="relative aspect-[2/3] w-full rounded-lg overflow-hidden bg-[#0d121c] shadow-lg border-none">
         <img
-          src={item.poster}
+          src={optimizeImageUrl(item.poster, 'poster')}
           alt={item.title}
           className="w-full h-full object-cover object-center group-hover:scale-105 transition-transform duration-300 border-none"
           loading="lazy"
+          decoding="async"
         />
 
         {/* Top Badges Overlay (NO BORDER ON CONTAINER) */}

@@ -15,8 +15,10 @@ export const DiscoverMoreRow: React.FC = () => {
         <div className="flex-shrink-0 w-60 rounded-2xl overflow-hidden bg-[#121620] shadow-md flex flex-col">
           <div className="relative aspect-[16/9] w-full bg-slate-900 overflow-hidden">
             <img
-              src="https://images.unsplash.com/photo-1573496359142-b8d87734a5a2?w=600&auto=format&fit=crop&q=80"
+              src="https://images.unsplash.com/photo-1573496359142-b8d87734a5a2?w=480&auto=format&fit=crop&q=75"
               alt="MakiVue"
+              loading="lazy"
+              decoding="async"
               className="w-full h-full object-cover"
             />
             <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-transparent to-transparent flex items-end p-2.5">
@@ -41,8 +43,10 @@ export const DiscoverMoreRow: React.FC = () => {
         <div className="flex-shrink-0 w-60 rounded-2xl overflow-hidden bg-[#121620] shadow-md flex flex-col">
           <div className="relative aspect-[16/9] w-full bg-slate-900 overflow-hidden">
             <img
-              src="https://images.unsplash.com/photo-1586281380349-632531db7ed4?w=600&auto=format&fit=crop&q=80"
+              src="https://images.unsplash.com/photo-1586281380349-632531db7ed4?w=480&auto=format&fit=crop&q=75"
               alt="DoResumes"
+              loading="lazy"
+              decoding="async"
               className="w-full h-full object-cover"
             />
             <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-transparent to-transparent flex items-end p-2.5">

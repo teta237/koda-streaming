@@ -1,6 +1,7 @@
 import React from 'react';
 import { MediaItem } from '../types';
 import { Star, Flame } from 'lucide-react';
+import { optimizeImageUrl } from '../utils/imageOptim';
 
 interface Top10RowProps {
   items: MediaItem[];
@@ -47,10 +48,11 @@ export const Top10Row: React.FC<Top10RowProps> = ({ items, onSelect }) => {
               {/* Poster Card */}
               <div className="relative z-10 w-26 sm:w-28 aspect-[2/3] rounded-xl overflow-hidden bg-slate-900 shadow-xl border border-white/10 hover:border-red-500/50 transition-colors">
                 <img
-                  src={item.poster}
+                  src={optimizeImageUrl(item.poster, 'poster')}
                   alt={item.title}
                   className="w-full h-full object-cover"
                   loading="lazy"
+                  decoding="async"
                 />
 
                 <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-transparent to-transparent" />

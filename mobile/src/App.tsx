@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback, useRef } from 'react';
+import React, { useState, useEffect, useCallback, useRef, Suspense, lazy } from 'react';
 import { MediaItem, Episode, AdConfig, SubscriptionPlan } from './types';
 import {
   fetchAllCatalog,
@@ -28,29 +28,16 @@ import {
 import { getBaseApiUrl } from './services/api';
 import { OnboardingScreen } from './components/OnboardingScreen';
 
-// Screens & Components
+// Critical initial-screen UI loaded eagerly; heavy route screens lazy-loaded to slash startup JS parse time
 import { Header } from './components/Header';
 import { BottomNavBar, TabType } from './components/BottomNavBar';
 import { HomeScreen } from './screens/HomeScreen';
-import { ExploreScreen } from './screens/ExploreScreen';
-import { PlatformCatalogScreen } from './screens/PlatformCatalogScreen';
-import { SubscriptionsScreen } from './screens/SubscriptionsScreen';
-import { MyListScreen } from './screens/MyListScreen';
-import { DownloadsScreen } from './screens/DownloadsScreen';
 import { subscribeActiveDownloads } from './services/videoDownloader';
 import { getOfflineDownloads } from './services/downloadsDb';
-import { MediaOverviewScreen } from './screens/MediaOverviewScreen';
-import { MediaDetailScreen } from './screens/MediaDetailScreen';
-import { ShortDramaDetailScreen } from './screens/ShortDramaDetailScreen';
-import { DramaShortsScreen } from './screens/DramaShortsScreen';
-import { ShortsHomeScreen } from './screens/ShortsHomeScreen';
-import { NativeMovieBoxPlayer } from './components/NativeMovieBoxPlayer';
 import { EndOfPlayModal } from './components/EndOfPlayModal';
 import { AccountDrawer, AuthUser } from './components/AccountDrawer';
 import { SideNavigationDrawer } from './components/SideNavigationDrawer';
-import { TvShowsScreen } from './screens/TvShowsScreen';
 import { AdultZoneGateModal } from './components/AdultZoneGateModal';
-import { AdultZoneScreen } from './screens/AdultZoneScreen';
 import { NotificationsDrawer, AppNotificationItem } from './components/NotificationsDrawer';
 import {
   PushNotificationBanner,
@@ -58,6 +45,26 @@ import {
   PushNotificationPayload,
   InAppAnnouncementPayload
 } from './components/MobileAnnouncements';
+
+const ExploreScreen = lazy(() => import('./screens/ExploreScreen').then((m) => ({ default: m.ExploreScreen })));
+const PlatformCatalogScreen = lazy(() => import('./screens/PlatformCatalogScreen').then((m) => ({ default: m.PlatformCatalogScreen })));
+const SubscriptionsScreen = lazy(() => import('./screens/SubscriptionsScreen').then((m) => ({ default: m.SubscriptionsScreen })));
+const MyListScreen = lazy(() => import('./screens/MyListScreen').then((m) => ({ default: m.MyListScreen })));
+const DownloadsScreen = lazy(() => import('./screens/DownloadsScreen').then((m) => ({ default: m.DownloadsScreen })));
+const MediaOverviewScreen = lazy(() => import('./screens/MediaOverviewScreen').then((m) => ({ default: m.MediaOverviewScreen })));
+const MediaDetailScreen = lazy(() => import('./screens/MediaDetailScreen').then((m) => ({ default: m.MediaDetailScreen })));
+const ShortDramaDetailScreen = lazy(() => import('./screens/ShortDramaDetailScreen').then((m) => ({ default: m.ShortDramaDetailScreen })));
+const DramaShortsScreen = lazy(() => import('./screens/DramaShortsScreen').then((m) => ({ default: m.DramaShortsScreen })));
+const ShortsHomeScreen = lazy(() => import('./screens/ShortsHomeScreen').then((m) => ({ default: m.ShortsHomeScreen })));
+const NativeMovieBoxPlayer = lazy(() => import('./components/NativeMovieBoxPlayer').then((m) => ({ default: m.NativeMovieBoxPlayer })));
+const TvShowsScreen = lazy(() => import('./screens/TvShowsScreen').then((m) => ({ default: m.TvShowsScreen })));
+const AdultZoneScreen = lazy(() => import('./screens/AdultZoneScreen').then((m) => ({ default: m.AdultZoneScreen })));
+
+const LazyRouteFallback: React.FC = () => (
+  <div className="w-full h-full min-h-[50vh] flex items-center justify-center bg-black">
+    <div className="w-8 h-8 rounded-full border-2 border-white/20 border-t-white animate-spin" />
+  </div>
+);
 
 export const App: React.FC = () => {
   // Navigation State
@@ -158,6 +165,7 @@ export const App: React.FC = () => {
   // Player State
   const [playingMedia, setPlayingMedia] = useState<MediaItem | null>(null);
   const [playingEpisode, setPlayingEpisode] = useState<Episode | undefined>(undefined);
+  const [playingRelatedItems, setPlayingRelatedItems] = useState<MediaItem[]>([]);
   const [showEndOfPlay, setShowEndOfPlay] = useState<boolean>(false);
 
   // Data State (initialized immediately from embedded lightweight seed so app never starts blank)
@@ -1194,8 +1202,9 @@ export const App: React.FC = () => {
               setIsAdultUnlocked(false);
               setActiveTab('home');
             }}
-            onPlayVideo={(mediaItem) => {
+            onPlayVideo={(mediaItem, relatedItems) => {
               setPlayingEpisode(undefined);
+              setPlayingRelatedItems(relatedItems || []);
               setPlayingMedia(mediaItem);
             }}
           />
@@ -1293,7 +1302,9 @@ export const App: React.FC = () => {
 
         {/* Main Scrollable View */}
         <main ref={mainRef} className="w-full flex-1 overflow-y-auto overflow-x-hidden no-scrollbar bg-black pb-20">
-          {renderScreen()}
+          <Suspense fallback={<LazyRouteFallback />}>
+            {renderScreen()}
+          </Suspense>
         </main>
 
         {/* Bottom Nav Bar (Cachée pendant lecture plein écran, Shorts plein écran et AdultZone) */}
@@ -1321,14 +1332,27 @@ export const App: React.FC = () => {
 
         {/* 🎬 NATIVE ANTI-AD PLAYER */}
         {playingMedia && (
-          <NativeMovieBoxPlayer
-            media={playingMedia}
-            episode={playingEpisode}
-            adConfig={effectiveAdConfig}
-            onBack={() => setPlayingMedia(null)}
-            onEnded={() => setShowEndOfPlay(true)}
-            onNextEpisode={nextEpisode ? handlePlayNextEpisode : undefined}
-          />
+          <Suspense fallback={<LazyRouteFallback />}>
+            <NativeMovieBoxPlayer
+              media={playingMedia}
+              episode={playingEpisode}
+              adConfig={effectiveAdConfig}
+              similarItems={playingRelatedItems}
+              onSwitchMedia={(nextItem) => {
+                setPlayingEpisode(undefined);
+                setPlayingRelatedItems((prev) =>
+                  [playingMedia, ...prev.filter((x) => x.id !== nextItem.id)].slice(0, 18)
+                );
+                setPlayingMedia(nextItem);
+              }}
+              onBack={() => {
+                setPlayingMedia(null);
+                setPlayingRelatedItems([]);
+              }}
+              onEnded={() => setShowEndOfPlay(true)}
+              onNextEpisode={nextEpisode ? handlePlayNextEpisode : undefined}
+            />
+          </Suspense>
         )}
 
         {/* 🏆 END OF PLAY MODAL */}

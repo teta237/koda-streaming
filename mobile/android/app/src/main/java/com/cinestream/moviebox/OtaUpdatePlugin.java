@@ -280,6 +280,9 @@ public class OtaUpdatePlugin extends Plugin {
                     | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
                     | View.SYSTEM_UI_FLAG_LAYOUT_STABLE
                 );
+            } else if ("sensor".equals(mode)) {
+                getActivity().setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR);
+                decorView.setSystemUiVisibility(View.SYSTEM_UI_FLAG_VISIBLE);
             } else {
                 getActivity().setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_PORTRAIT);
                 decorView.setSystemUiVisibility(View.SYSTEM_UI_FLAG_VISIBLE);

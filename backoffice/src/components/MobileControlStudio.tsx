@@ -105,7 +105,46 @@ export const MobileControlStudio: React.FC<MobileControlStudioProps> = ({ showTo
   const [isUploadingApk, setIsUploadingApk] = useState(false);
   const [apkUploadProgress, setApkUploadProgress] = useState(0);
   const [apkUploadStatus, setApkUploadStatus] = useState('');
+  const [pushDevices, setPushDevices] = useState<{ totalRegistered: number; outdatedCount: number; upToDateCount: number } | null>(null);
+  const [lastApkPushStats, setLastApkPushStats] = useState<{
+    sent: number;
+    targeted: number;
+    skippedUpToDate: number;
+    failed: number;
+    prunedDeadTokens: number;
+    legacyNotifSent: number;
+    errors: string[];
+  } | null>(null);
+  const [isResendingApkPush, setIsResendingApkPush] = useState(false);
   const didInitVersionsRef = React.useRef(false);
+
+  const formatPushStatsSummary = (ps: any) => {
+    if (!ps) return '';
+    const parts = [`${ps.sent ?? 0}/${ps.targeted ?? 0} téléphone(s) notifié(s)`];
+    if (ps.skippedUpToDate > 0) parts.push(`${ps.skippedUpToDate} déjà à jour ignoré(s)`);
+    if (ps.prunedDeadTokens > 0) parts.push(`${ps.prunedDeadTokens} token(s) expiré(s) nettoyé(s)`);
+    return parts.join(', ');
+  };
+
+  const handleResendApkNotification = async () => {
+    setIsResendingApkPush(true);
+    try {
+      const res = await fetch('/api/mobile/apk/notify', { method: 'POST' });
+      const data = await res.json();
+      if (data.success) {
+        setLastApkPushStats(data.pushStats || null);
+        const summary = formatPushStatsSummary(data.pushStats);
+        showToast(`🔔 Notification APK v${data.version} envoyée (${summary}) !`);
+        fetchData();
+      } else {
+        showToast('❌ ' + (data.error || 'Échec envoi notification'));
+      }
+    } catch (e: any) {
+      showToast('❌ Erreur réseau : ' + e.message);
+    } finally {
+      setIsResendingApkPush(false);
+    }
+  };
 
   const handleUploadApkFromUrl = async () => {
     if (!apkDirectUrl.trim() || !/^https?:\/\//i.test(apkDirectUrl.trim())) {
@@ -129,15 +168,23 @@ export const MobileControlStudio: React.FC<MobileControlStudioProps> = ({ showTo
       const data = await res.json();
       if (data.success) {
         setApkUploadProgress(100);
-        setApkUploadStatus('APK publié !');
-        const detectedNote = data.detectedVersion ? ` (version détectée dans l'APK : v${data.detectedVersion})` : '';
-        showToast(`🚀 APK v${data.version} publié (${Math.round(data.sizeBytes / 1024 / 1024)} Mo)${detectedNote} !`);
+        setLastApkPushStats(data.pushStats || null);
+        setApkVersion(bumpPatchVersion(data.version));
+        const pushNote = data.pushStats ? ` • ${formatPushStatsSummary(data.pushStats)}` : '';
+        setApkUploadStatus(`APK v${data.version} publié${pushNote}`);
+        const detectedNote = data.detectedVersion ? ` (auto-détectée : v${data.detectedVersion})` : '';
+        showToast(`🚀 APK v${data.version} publié (${Math.round(data.sizeBytes / 1024 / 1024)} Mo)${detectedNote}${pushNote} !`);
         setApkDirectUrl('');
         fetchData();
       } else {
-        showToast('❌ Erreur publication par lien : ' + (data.error || 'Échec'));
+        const errMsg = data.error || 'Échec';
+        setApkUploadProgress(0);
+        setApkUploadStatus('Refusé : ' + errMsg);
+        showToast('❌ Erreur publication par lien : ' + errMsg);
       }
     } catch (e: any) {
+      setApkUploadProgress(0);
+      setApkUploadStatus('Échec : ' + e.message);
       showToast('❌ Erreur publication par lien : ' + e.message);
     } finally {
       setIsUploadingApk(false);
@@ -242,12 +289,18 @@ export const MobileControlStudio: React.FC<MobileControlStudioProps> = ({ showTo
       const data = await finRes.json();
       if (data.success) {
         setApkUploadProgress(100);
-        setApkUploadStatus('APK publié avec succès !');
+        setLastApkPushStats(data.pushStats || null);
+        setApkVersion(bumpPatchVersion(data.version));
+        const pushNote = data.pushStats ? ` • ${formatPushStatsSummary(data.pushStats)}` : '';
+        setApkUploadStatus(`APK v${data.version} publié avec succès${pushNote}`);
         const detectedNote = data.detectedVersion ? ` (auto-détectée : v${data.detectedVersion})` : '';
-        showToast(`🚀 APK v${data.version} publié (${Math.round(data.sizeBytes / 1024 / 1024)} Mo)${detectedNote} ! Tous les téléphones qui ne sont pas à jour vont recevoir la mise à jour.`);
+        showToast(`🚀 APK v${data.version} publié (${Math.round(data.sizeBytes / 1024 / 1024)} Mo)${detectedNote}${pushNote} !`);
         fetchData();
       } else {
-        showToast('❌ Erreur finalisation APK : ' + (data.error || 'Échec'));
+        const errMsg = data.error || 'Échec';
+        setApkUploadProgress(0);
+        setApkUploadStatus('Refusé : ' + errMsg);
+        showToast('❌ ' + errMsg);
       }
     } catch (e: any) {
       showToast('❌ Erreur upload APK : ' + e.message);
@@ -330,6 +383,7 @@ export const MobileControlStudio: React.FC<MobileControlStudioProps> = ({ showTo
         const cData = await configRes.json();
         if (cData.success) {
           setConfig(cData.config);
+          if (cData.pushDevices) setPushDevices(cData.pushDevices);
           latestApkVer = String(cData.config?.latestAppVersion || '').trim();
         }
       }
@@ -946,11 +1000,44 @@ export const MobileControlStudio: React.FC<MobileControlStudioProps> = ({ showTo
                 Uploadez le fichier <code className="text-sky-300">.apk</code> compilé ici. La version intégrée dans l'APK est détectée automatiquement, et seuls les téléphones ayant une version inférieure recevront l'alerte et la notification.
               </p>
               {config.latestAppVersion && (
-                <div className="mt-2 inline-flex flex-wrap items-center gap-2 px-3 py-1 rounded-lg bg-sky-500/10 border border-sky-500/30 text-[11px] text-sky-200 font-mono">
-                  <span>Actuellement publié : <strong>v{config.latestAppVersion}</strong></span>
-                  {config.latestVersionCode ? <span>(code {config.latestVersionCode})</span> : null}
-                  {config.apkPublishedAt && (
-                    <span className="text-sky-300/70">• {new Date(config.apkPublishedAt).toLocaleString('fr-FR')}</span>
+                <div className="mt-2 flex flex-wrap items-center gap-2">
+                  <div className="inline-flex flex-wrap items-center gap-2 px-3 py-1 rounded-lg bg-sky-500/10 border border-sky-500/30 text-[11px] text-sky-200 font-mono">
+                    <span>Actuellement publié : <strong>v{config.latestAppVersion}</strong></span>
+                    {config.latestVersionCode ? <span>(code {config.latestVersionCode})</span> : null}
+                    {config.apkPublishedAt && (
+                      <span className="text-sky-300/70">• {new Date(config.apkPublishedAt).toLocaleString('fr-FR')}</span>
+                    )}
+                  </div>
+                  {pushDevices && (
+                    <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-emerald-500/10 border border-emerald-500/30 text-[11px] text-emerald-200 font-mono">
+                      <span>{pushDevices.totalRegistered} appareil(s) enregistré(s)</span>
+                      <span>•</span>
+                      <span className={pushDevices.outdatedCount > 0 ? 'text-amber-300 font-bold' : 'text-emerald-300'}>
+                        {pushDevices.outdatedCount} non à jour
+                      </span>
+                    </div>
+                  )}
+                  <button
+                    type="button"
+                    onClick={handleResendApkNotification}
+                    disabled={isResendingApkPush}
+                    className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/40 text-amber-200 text-[11px] font-bold cursor-pointer disabled:opacity-50"
+                  >
+                    <Bell className={`w-3.5 h-3.5 ${isResendingApkPush ? 'animate-pulse' : ''}`} />
+                    <span>{isResendingApkPush ? 'Envoi en cours...' : '🔔 Renvoyer la notification de mise à jour'}</span>
+                  </button>
+                </div>
+              )}
+              {lastApkPushStats && (
+                <div className="mt-2 px-3 py-2 rounded-lg bg-black/50 border border-sky-500/30 text-[11px] text-sky-200 font-mono space-y-0.5">
+                  <div>
+                    📨 Push FCM : <strong className="text-emerald-300">{lastApkPushStats.sent}/{lastApkPushStats.targeted} envoyé(s)</strong>
+                    {lastApkPushStats.skippedUpToDate > 0 ? ` • ${lastApkPushStats.skippedUpToDate} déjà à jour ignoré(s)` : ''}
+                    {lastApkPushStats.prunedDeadTokens > 0 ? ` • ${lastApkPushStats.prunedDeadTokens} ancien(s) token(s) nettoyé(s)` : ''}
+                    {lastApkPushStats.failed > lastApkPushStats.prunedDeadTokens ? ` • ${lastApkPushStats.failed - lastApkPushStats.prunedDeadTokens} erreur(s)` : ''}
+                  </div>
+                  {lastApkPushStats.errors?.length > 0 && (
+                    <div className="text-rose-300">Détail : {lastApkPushStats.errors.join(' | ')}</div>
                   )}
                 </div>
               )}

@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { MediaItem } from '../types';
 import { Play, Tv, Search, Bell, Menu } from 'lucide-react';
+import { optimizeImageUrl } from '../utils/imageOptim';
 
 interface HeroBannerProps {
   items: MediaItem[];
@@ -73,8 +74,9 @@ export const HeroBanner: React.FC<HeroBannerProps> = ({
       {/* 1. VISUEL HERO NET & LUMINEUX */}
       <img
         key={currentItem.id}
-        src={currentItem.backdrop || currentItem.poster}
+        src={optimizeImageUrl(currentItem.backdrop || currentItem.poster, 'hero')}
         alt={currentItem.title}
+        decoding="async"
         className="w-full h-full object-cover object-center transition-all duration-700 transform scale-100 border-none"
       />
 
@@ -168,7 +170,13 @@ export const HeroBanner: React.FC<HeroBannerProps> = ({
               >
                 {/* Miniature très compacte */}
                 <div className="w-7 h-9 rounded-md overflow-hidden flex-shrink-0 bg-slate-900 shadow">
-                  <img src={item.poster} alt={item.title} className="w-full h-full object-cover" />
+                  <img
+                    src={optimizeImageUrl(item.poster, 'thumb')}
+                    alt={item.title}
+                    loading="lazy"
+                    decoding="async"
+                    className="w-full h-full object-cover"
+                  />
                 </div>
 
                 {/* Titre & Sous-titre avec icône TV */}

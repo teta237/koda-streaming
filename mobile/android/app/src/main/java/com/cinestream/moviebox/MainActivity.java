@@ -38,6 +38,7 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(NativeVideoPlayerPlugin.class);
         registerPlugin(NativeDownloaderPlugin.class);
         super.onCreate(savedInstanceState);
+        KodaFirebaseMessagingService.ensureNotificationChannel(this);
 
         View contentView = findViewById(android.R.id.content);
         if (contentView != null) {
@@ -98,18 +99,39 @@ public class MainActivity extends BridgeActivity {
     }
 
     private void handleKodaNotificationIntent(Intent intent) {
-        if (intent == null || !intent.hasExtra("koda_push_actionType")) return;
+        if (intent == null) return;
+        boolean hasCustom = intent.hasExtra("koda_push_actionType");
+        boolean hasRawFcm = intent.hasExtra("actionType");
+        if (!hasCustom && !hasRawFcm) return;
         try {
             org.json.JSONObject obj = new org.json.JSONObject();
-            obj.put("id", intent.getStringExtra("koda_push_id"));
-            obj.put("title", intent.getStringExtra("koda_push_title"));
-            obj.put("body", intent.getStringExtra("koda_push_body"));
-            obj.put("imageUrl", intent.getStringExtra("koda_push_imageUrl"));
-            obj.put("actionType", intent.getStringExtra("koda_push_actionType"));
-            obj.put("targetMediaId", intent.getStringExtra("koda_push_targetMediaId"));
-            obj.put("targetTab", intent.getStringExtra("koda_push_targetTab"));
-            obj.put("targetUrl", intent.getStringExtra("koda_push_targetUrl"));
+            String id = intent.getStringExtra("koda_push_id");
+            if (id == null) id = intent.getStringExtra("pushId");
+            String title = intent.getStringExtra("koda_push_title");
+            if (title == null) title = intent.getStringExtra("title");
+            String body = intent.getStringExtra("koda_push_body");
+            if (body == null) body = intent.getStringExtra("body");
+            String imageUrl = intent.getStringExtra("koda_push_imageUrl");
+            if (imageUrl == null) imageUrl = intent.getStringExtra("imageUrl");
+            String actionType = intent.getStringExtra("koda_push_actionType");
+            if (actionType == null) actionType = intent.getStringExtra("actionType");
+            String targetMediaId = intent.getStringExtra("koda_push_targetMediaId");
+            if (targetMediaId == null) targetMediaId = intent.getStringExtra("targetMediaId");
+            String targetTab = intent.getStringExtra("koda_push_targetTab");
+            if (targetTab == null) targetTab = intent.getStringExtra("targetTab");
+            String targetUrl = intent.getStringExtra("koda_push_targetUrl");
+            if (targetUrl == null) targetUrl = intent.getStringExtra("targetUrl");
+
+            obj.put("id", id);
+            obj.put("title", title);
+            obj.put("body", body);
+            obj.put("imageUrl", imageUrl);
+            obj.put("actionType", actionType);
+            obj.put("targetMediaId", targetMediaId);
+            obj.put("targetTab", targetTab);
+            obj.put("targetUrl", targetUrl);
             intent.removeExtra("koda_push_actionType");
+            intent.removeExtra("actionType");
 
             final String jsonStr = org.json.JSONObject.quote(obj.toString());
             final String js = "(function(){ var p = JSON.parse(" + jsonStr + "); window.__kodaPendingNotificationTap = p; if (typeof window.__kodaOnNativeNotificationTap === 'function') { window.__kodaPendingNotificationTap = null; window.__kodaOnNativeNotificationTap(p); } })();";

@@ -36,6 +36,7 @@ export const PlatformLogoBadge: React.FC<{ platformId: string; compact?: boolean
     <img
       src={`./logos/${platformId}.png`}
       alt={label}
+      decoding="async"
       draggable={false}
       className={
         compact

@@ -13,9 +13,11 @@ import android.graphics.Canvas;
 import android.graphics.Paint;
 import android.graphics.RectF;
 import android.graphics.Shader;
+import android.media.AudioAttributes;
 import android.media.RingtoneManager;
 import android.os.Build;
 import android.os.PowerManager;
+import android.util.Log;
 import android.view.View;
 import android.widget.RemoteViews;
 import androidx.annotation.NonNull;
@@ -29,7 +31,41 @@ import java.net.URL;
 import java.util.Map;
 
 public class KodaFirebaseMessagingService extends FirebaseMessagingService {
-    private static final String CHANNEL_ID = "koda_high_priority";
+    private static final String TAG = "KodaPush";
+    public static final String CHANNEL_ID = "koda_alerts_v2";
+    private static final String LEGACY_CHANNEL_ID = "koda_high_priority";
+
+    public static void ensureNotificationChannel(Context ctx) {
+        if (ctx == null || Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return;
+        try {
+            NotificationManager nm = (NotificationManager) ctx.getSystemService(Context.NOTIFICATION_SERVICE);
+            if (nm == null) return;
+            try {
+                nm.deleteNotificationChannel(LEGACY_CHANNEL_ID);
+            } catch (Throwable ignored) {}
+
+            NotificationChannel channel = new NotificationChannel(
+                CHANNEL_ID,
+                "Alertes Koda Prioritaires",
+                NotificationManager.IMPORTANCE_HIGH
+            );
+            channel.setDescription("Nouveaux films, séries, animés, dramas et mises à jour Koda");
+            channel.enableVibration(true);
+            channel.setVibrationPattern(new long[]{0, 350, 150, 350});
+            channel.enableLights(true);
+            channel.setLightColor(0xFFE50914);
+            channel.setLockscreenVisibility(NotificationCompat.VISIBILITY_PUBLIC);
+            channel.setShowBadge(true);
+            AudioAttributes audioAttrs = new AudioAttributes.Builder()
+                .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                .setUsage(AudioAttributes.USAGE_NOTIFICATION)
+                .build();
+            channel.setSound(RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION), audioAttrs);
+            nm.createNotificationChannel(channel);
+        } catch (Throwable t) {
+            Log.w(TAG, "ensureNotificationChannel error", t);
+        }
+    }
 
     @Override
     public void onNewToken(@NonNull String token) {
@@ -52,18 +88,32 @@ public class KodaFirebaseMessagingService extends FirebaseMessagingService {
         String targetUrl = data.get("targetUrl");
         String pushId = data.get("pushId");
         String targetVersion = data.get("targetVersion");
+        String targetVersionCodeStr = data.get("targetVersionCode");
         String releaseId = data.get("releaseId");
         String otaPublishedAt = data.get("otaPublishedAt");
 
         OtaUpdatePlugin.promotePendingApkInstallIfCompleted(this);
         SharedPreferences prefs = getSharedPreferences(OtaUpdatePlugin.PREFS_NAME, Context.MODE_PRIVATE);
         String nativeVer = OtaUpdatePlugin.getPackageVersionName(this);
+        long nativeCode = OtaUpdatePlugin.getPackageVersionCode(this);
+        long targetCode = 0L;
+        if (targetVersionCodeStr != null && !targetVersionCodeStr.trim().isEmpty()) {
+            try {
+                targetCode = Long.parseLong(targetVersionCodeStr.trim());
+            } catch (Throwable ignored) {}
+        }
+
         if ("apk_update".equals(actionType)) {
             String installedRel = prefs.getString(OtaUpdatePlugin.KEY_INSTALLED_APK_RELEASE_ID, "");
-            if ((releaseId != null && !releaseId.isEmpty() && releaseId.equals(installedRel))
-                || (targetVersion != null && !targetVersion.isEmpty() && OtaUpdatePlugin.compareSemver(targetVersion, nativeVer) <= 0)) {
+            boolean sameRelease = releaseId != null && !releaseId.isEmpty() && releaseId.equals(installedRel);
+            boolean codeAlreadyInstalled = targetCode > 0L && nativeCode >= targetCode;
+            boolean semverAlreadyInstalled = targetVersion != null && !targetVersion.isEmpty()
+                && OtaUpdatePlugin.compareSemver(targetVersion, nativeVer) <= 0;
+            if (sameRelease || codeAlreadyInstalled || semverAlreadyInstalled) {
+                Log.d(TAG, "Skip apk_update (already up to date): native=" + nativeVer + " (" + nativeCode + "), target=" + targetVersion + " (" + targetCode + ")");
                 return;
             }
+            Log.d(TAG, "Deliver apk_update: native=" + nativeVer + " (" + nativeCode + ") -> target=" + targetVersion + " (" + targetCode + ")");
         } else if ("ota_update".equals(actionType)) {
             String otaVer = prefs.getString(OtaUpdatePlugin.KEY_BUNDLE_VERSION, "");
             String otaPub = prefs.getString(OtaUpdatePlugin.KEY_OTA_PUBLISHED_AT, "");
@@ -72,6 +122,7 @@ public class KodaFirebaseMessagingService extends FirebaseMessagingService {
                 : nativeVer;
             if ((otaPublishedAt != null && !otaPublishedAt.isEmpty() && otaPublishedAt.equals(otaPub))
                 || (targetVersion != null && !targetVersion.isEmpty() && OtaUpdatePlugin.compareSemver(targetVersion, effVer) < 0)) {
+                Log.d(TAG, "Skip ota_update (already up to date): eff=" + effVer + ", target=" + targetVersion);
                 return;
             }
         }
@@ -103,6 +154,12 @@ public class KodaFirebaseMessagingService extends FirebaseMessagingService {
             targetUrl != null ? targetUrl : "",
             pushId != null ? pushId : String.valueOf(System.currentTimeMillis())
         );
+
+        try {
+            if (PushNotificationsPlugin.getPushNotificationsInstance() != null) {
+                PushNotificationsPlugin.sendRemoteMessage(remoteMessage);
+            }
+        } catch (Throwable ignored) {}
     }
 
     @SuppressWarnings("deprecation")
@@ -110,13 +167,24 @@ public class KodaFirebaseMessagingService extends FirebaseMessagingService {
         try {
             PowerManager pm = (PowerManager) getSystemService(Context.POWER_SERVICE);
             if (pm != null && !pm.isInteractive()) {
-                PowerManager.WakeLock wl = pm.newWakeLock(
-                    PowerManager.FULL_WAKE_LOCK | PowerManager.ACQUIRE_CAUSES_WAKEUP | PowerManager.ON_AFTER_RELEASE,
-                    "Koda:PushWakeLock"
-                );
-                wl.acquire(4500);
+                int flags = PowerManager.SCREEN_BRIGHT_WAKE_LOCK
+                    | PowerManager.ACQUIRE_CAUSES_WAKEUP
+                    | PowerManager.ON_AFTER_RELEASE;
+                PowerManager.WakeLock wl;
+                try {
+                    wl = pm.newWakeLock(flags, "Koda:PushWakeLock");
+                } catch (Throwable ignored) {
+                    wl = pm.newWakeLock(
+                        PowerManager.FULL_WAKE_LOCK | PowerManager.ACQUIRE_CAUSES_WAKEUP | PowerManager.ON_AFTER_RELEASE,
+                        "Koda:PushWakeLock"
+                    );
+                }
+                wl.setReferenceCounted(false);
+                wl.acquire(6000);
             }
-        } catch (Throwable ignored) {}
+        } catch (Throwable t) {
+            Log.w(TAG, "wakeUpScreen failed", t);
+        }
     }
 
     private String shortenDescription(String text, int maxLen) {
@@ -186,17 +254,7 @@ public class KodaFirebaseMessagingService extends FirebaseMessagingService {
         NotificationManager nm = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
         if (nm == null) return;
 
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            NotificationChannel channel = new NotificationChannel(
-                CHANNEL_ID,
-                "Alertes Koda",
-                NotificationManager.IMPORTANCE_HIGH
-            );
-            channel.setDescription("Nouveaux films, séries, animés, dramas et mises à jour Koda");
-            channel.enableVibration(true);
-            channel.setLockscreenVisibility(NotificationCompat.VISIBILITY_PUBLIC);
-            nm.createNotificationChannel(channel);
-        }
+        ensureNotificationChannel(this);
 
         Intent intent = new Intent(this, MainActivity.class);
         intent.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_NEW_TASK);
@@ -241,14 +299,20 @@ public class KodaFirebaseMessagingService extends FirebaseMessagingService {
             .setSmallIcon(R.mipmap.ic_launcher)
             .setContentTitle(title)
             .setContentText(body)
+            .setTicker(title)
             .setStyle(new NotificationCompat.DecoratedCustomViewStyle())
             .setCustomContentView(collapsed)
             .setCustomBigContentView(expanded)
             .setPriority(NotificationCompat.PRIORITY_MAX)
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
-            .setCategory(NotificationCompat.CATEGORY_RECOMMENDATION)
+            .setCategory(NotificationCompat.CATEGORY_MESSAGE)
             .setAutoCancel(true)
+            .setOnlyAlertOnce(false)
+            .setWhen(System.currentTimeMillis())
+            .setShowWhen(true)
             .setSound(RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION))
+            .setVibrate(new long[]{0, 350, 150, 350})
+            .setLights(0xFFE50914, 500, 500)
             .setDefaults(NotificationCompat.DEFAULT_ALL)
             .setContentIntent(pendingIntent);
 

@@ -1,4 +1,4 @@
-import { Capacitor } from '@capacitor/core';
+import { Capacitor, CapacitorHttp } from '@capacitor/core';
 import { PushNotifications } from '@capacitor/push-notifications';
 import { getBaseApiUrl } from './api';
 import { CURRENT_APK_VERSION, getNativeAppIdentity, maxSemver } from './otaUpdate';
@@ -12,6 +12,60 @@ export interface PushPayload {
   targetMediaId?: string;
   targetUrl?: string;
   targetTab?: string;
+}
+
+const FCM_TOKEN_STORAGE_KEY = 'koda_fcm_token';
+let lastTokenSyncAt = 0;
+
+async function syncPushTokenWithServer(tokenValue: string): Promise<void> {
+  const cleanToken = String(tokenValue || '').trim();
+  if (!cleanToken) return;
+  try {
+    localStorage.setItem(FCM_TOKEN_STORAGE_KEY, cleanToken);
+  } catch {}
+
+  const delays = [0, 1000, 3000];
+  for (let i = 0; i < delays.length; i++) {
+    if (delays[i] > 0) {
+      await new Promise((r) => setTimeout(r, delays[i]));
+    }
+    try {
+      const base = getBaseApiUrl();
+      const id = await getNativeAppIdentity();
+      const payload = {
+        token: cleanToken,
+        appVersion: maxSemver(CURRENT_APK_VERSION, id.versionName),
+        versionCode: Number(id.versionCode || 0),
+        otaVersion: id.otaVersion || '',
+        apkReleaseId: id.installedApkReleaseId || '',
+        otaPublishedAt: id.otaPublishedAt || '',
+      };
+
+      if (Capacitor.isNativePlatform()) {
+        const res = await CapacitorHttp.post({
+          url: `${base}/api/mobile/register-push-token`,
+          headers: { 'Content-Type': 'application/json' },
+          data: payload,
+          connectTimeout: 8000,
+          readTimeout: 8000,
+        });
+        if (res.status >= 200 && res.status < 300) {
+          lastTokenSyncAt = Date.now();
+          return;
+        }
+      } else {
+        const res = await fetch(`${base}/api/mobile/register-push-token`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload),
+        });
+        if (res.ok) {
+          lastTokenSyncAt = Date.now();
+          return;
+        }
+      }
+    } catch {}
+  }
 }
 
 /**
@@ -35,42 +89,28 @@ export async function initNativePushNotifications(
       return () => {};
     }
 
-    try {
-      await PushNotifications.createChannel({
-        id: 'koda_high_priority',
-        name: 'Alertes Koda',
-        description: 'Notifications haute priorité Koda',
-        importance: 5,
-        visibility: 1,
-        sound: 'default',
-        vibration: true,
-      });
-    } catch {}
-
     const regListener = await PushNotifications.addListener('registration', async (token) => {
-      try {
-        const base = getBaseApiUrl();
-        const id = await getNativeAppIdentity();
-        await fetch(`${base}/api/mobile/register-push-token`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            token: token.value,
-            appVersion: maxSemver(CURRENT_APK_VERSION, id.versionName),
-            otaVersion: id.otaVersion || '',
-            apkReleaseId: id.installedApkReleaseId || '',
-            otaPublishedAt: id.otaPublishedAt || '',
-          })
-        });
-      } catch {}
+      await syncPushTokenWithServer(token.value);
     });
+
+    const handleVisibilityRefresh = () => {
+      if (document.visibilityState !== 'visible') return;
+      if (Date.now() - lastTokenSyncAt < 60000) return;
+      try {
+        const cachedToken = localStorage.getItem(FCM_TOKEN_STORAGE_KEY) || '';
+        if (cachedToken) {
+          syncPushTokenWithServer(cachedToken).catch(() => {});
+        }
+      } catch {}
+    };
+    document.addEventListener('visibilitychange', handleVisibilityRefresh);
 
     const fgListener = await PushNotifications.addListener('pushNotificationReceived', (notification) => {
       const data = (notification.data || {}) as any;
       onForegroundPush({
         id: data.pushId || String(Date.now()),
-        title: notification.title || 'Koda',
-        body: notification.body || '',
+        title: notification.title || data.title || 'Koda',
+        body: notification.body || data.body || '',
         imageUrl: data.imageUrl || '',
         actionType: data.actionType || 'none',
         targetMediaId: data.targetMediaId || '',
@@ -83,8 +123,8 @@ export async function initNativePushNotifications(
       const data = (action.notification?.data || {}) as any;
       onNotificationTap({
         id: data.pushId || String(Date.now()),
-        title: action.notification?.title || 'Koda',
-        body: action.notification?.body || '',
+        title: action.notification?.title || data.title || 'Koda',
+        body: action.notification?.body || data.body || '',
         imageUrl: data.imageUrl || '',
         actionType: data.actionType || 'none',
         targetMediaId: data.targetMediaId || '',
@@ -96,6 +136,7 @@ export async function initNativePushNotifications(
     await PushNotifications.register();
 
     return () => {
+      document.removeEventListener('visibilitychange', handleVisibilityRefresh);
       regListener.remove();
       fgListener.remove();
       tapListener.remove();

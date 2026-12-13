@@ -19,7 +19,7 @@ interface OtaUpdateNativePlugin {
     publishedAt?: string;
     files: Array<{ path: string; url: string }>;
   }): Promise<{ success: boolean; version: string; publishedAt?: string; path: string }>;
-  setOrientation(options: { mode: 'landscape' | 'portrait' }): Promise<void>;
+  setOrientation(options: { mode: 'landscape' | 'portrait' | 'sensor' }): Promise<void>;
   installApk(options: { url: string; releaseId?: string; version?: string }): Promise<{ success: boolean }>;
   addListener(
     eventName: 'apkDownloadProgress',
@@ -29,9 +29,9 @@ interface OtaUpdateNativePlugin {
 
 const OtaUpdate = registerPlugin<OtaUpdateNativePlugin>('OtaUpdate');
 
-export const CURRENT_APK_VERSION = '1.0.16';
-export const CURRENT_VERSION_CODE = 16;
-export const CURRENT_BUILD_TIMESTAMP = '2026-12-13T17:34:34.530Z';
+export const CURRENT_APK_VERSION = '1.0.17';
+export const CURRENT_VERSION_CODE = 17;
+export const CURRENT_BUILD_TIMESTAMP = '2026-12-13T18:35:12.865Z';
 
 const LOCAL_VERSION_KEY = 'koda_ota_version';
 const LOCAL_OTA_PUBLISHED_AT_KEY = 'koda_ota_published_at';
@@ -98,7 +98,7 @@ export async function getNativeAppIdentity(): Promise<NativeAppIdentity> {
   return fallback;
 }
 
-export async function setNativeOrientation(mode: 'landscape' | 'portrait'): Promise<void> {
+export async function setNativeOrientation(mode: 'landscape' | 'portrait' | 'sensor'): Promise<void> {
   if (Capacitor.isNativePlatform()) {
     try {
       await OtaUpdate.setOrientation({ mode });
@@ -108,7 +108,7 @@ export async function setNativeOrientation(mode: 'landscape' | 'portrait'): Prom
     try {
       if (mode === 'landscape' && typeof (window.screen.orientation as any).lock === 'function') {
         await (window.screen.orientation as any).lock('landscape');
-      } else if (mode === 'portrait' && typeof (window.screen.orientation as any).unlock === 'function') {
+      } else if (typeof (window.screen.orientation as any).unlock === 'function') {
         (window.screen.orientation as any).unlock();
       }
     } catch {}

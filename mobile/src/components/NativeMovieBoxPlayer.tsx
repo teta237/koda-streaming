@@ -2,9 +2,9 @@ import React, { useState, useEffect, useRef, useCallback } from 'react';
 import Hls from 'hls.js';
 import { Capacitor } from '@capacitor/core';
 import { MediaItem, ServerSource, Episode, AdConfig } from '../types';
-import { getBaseApiUrl } from '../services/api';
+import { getBaseApiUrl, fetchAdultVideos } from '../services/api';
 import { setNativeOrientation } from '../services/otaUpdate';
-import { extractStreamLocally } from '../services/nativeStreamExtractor';
+import { extractStreamLocally, prefetchAdultStream } from '../services/nativeStreamExtractor';
 
 // Hosts whose stream tokens are bound to the device IP + User-Agent (and whose CDN throttles datacenter IPs):
 // they must be resolved AND played from the phone, never through the VPS resolver/proxy.
@@ -50,6 +50,8 @@ interface NativeMovieBoxPlayerProps {
   onBack: () => void;
   onEnded: () => void;
   onNextEpisode?: () => void;
+  similarItems?: MediaItem[];
+  onSwitchMedia?: (item: MediaItem) => void;
 }
 
 export const NativeMovieBoxPlayer: React.FC<NativeMovieBoxPlayerProps> = ({
@@ -59,6 +61,8 @@ export const NativeMovieBoxPlayer: React.FC<NativeMovieBoxPlayerProps> = ({
   onBack,
   onEnded,
   onNextEpisode,
+  similarItems = [],
+  onSwitchMedia,
 }) => {
   // Video element refs
   const videoRef = useRef<HTMLVideoElement>(null);
@@ -74,8 +78,16 @@ export const NativeMovieBoxPlayer: React.FC<NativeMovieBoxPlayerProps> = ({
   const [proxyFallbackUrl, setProxyFallbackUrl] = useState<string>('');
   const [directMp4FallbackUrl, setDirectMp4FallbackUrl] = useState<string>('');
   const isAdultVideo = media.category === 'adult' || media.id.startsWith('xv-');
+  const [fallbackAdultSimilar, setFallbackAdultSimilar] = useState<MediaItem[]>([]);
   const usedProxyFallbackRef = useRef<boolean>(false);
   const triedNativeExoRef = useRef<boolean>(false);
+  const manualLandscapeLockRef = useRef<boolean>(false);
+
+  const adultSimilarList = React.useMemo(() => {
+    const provided = (similarItems || []).filter((m) => m && m.id && m.id !== media.id);
+    if (provided.length > 0) return provided;
+    return fallbackAdultSimilar.filter((m) => m.id !== media.id);
+  }, [similarItems, fallbackAdultSimilar, media.id]);
 
   // Video State
   const [isPlaying, setIsPlaying] = useState<boolean>(false);
@@ -133,18 +145,107 @@ export const NativeMovieBoxPlayer: React.FC<NativeMovieBoxPlayerProps> = ({
   const [consumedMidRolls, setConsumedMidRolls] = useState<Set<number>>(new Set());
   const [watchSeconds, setWatchSeconds] = useState<number>(0);
 
-  // Auto-hide HUD after 3.5 seconds
+  // Auto-hide HUD after 3.5 seconds while playing; keep visible while paused so similar videos stay browsable
   const resetControlsTimeout = useCallback(() => {
     if (controlsTimeoutRef.current) clearTimeout(controlsTimeoutRef.current);
     setShowControls(true);
-    if (!isScreenLocked) {
+    if (!isScreenLocked && isPlaying) {
       controlsTimeoutRef.current = setTimeout(() => {
         setShowControls(false);
         setShowSpeedMenu(false);
         setShowServerMenu(false);
       }, 3500);
     }
-  }, [isScreenLocked]);
+  }, [isScreenLocked, isPlaying]);
+
+  useEffect(() => {
+    if (controlsTimeoutRef.current) clearTimeout(controlsTimeoutRef.current);
+    if (!isPlaying) {
+      setShowControls(true);
+    } else if (!isScreenLocked) {
+      controlsTimeoutRef.current = setTimeout(() => {
+        setShowControls(false);
+        setShowSpeedMenu(false);
+        setShowServerMenu(false);
+      }, 3500);
+    }
+    return () => {
+      if (controlsTimeoutRef.current) clearTimeout(controlsTimeoutRef.current);
+    };
+  }, [isPlaying, isScreenLocked]);
+
+  // Reset server & playback progress whenever user switches to a different media / similar video
+  useEffect(() => {
+    const nextServers = episode?.servers || media.servers || [];
+    setCurrentServer(
+      nextServers[0] || {
+        id: `${media.id}-default`,
+        name: isAdultVideo ? 'Serveur 1 [XVideos HD]' : 'Serveur 1 [VIDZY VF]',
+        host: isAdultVideo ? 'xvideos' : 'vidzy',
+        quality: '1080p FHD',
+        embedUrl: episode?.directVideoUrl || media.directVideoUrl || '',
+        status: 'online',
+      }
+    );
+    setResolvedStreamUrl(null);
+    setCurrentTime(0);
+    setDuration(0);
+    setBufferedTime(0);
+    setShowPauseBanner(false);
+    setShowServerMenu(false);
+    setShowControls(true);
+  }, [media.id, episode?.id]);
+
+  // Fetch fallback similar adult videos if player was opened directly without a category list
+  useEffect(() => {
+    if (!isAdultVideo || (similarItems && similarItems.length > 0)) return;
+    let cancelled = false;
+    fetchAdultVideos({ category: 'all', page: 1, limit: 16 })
+      .then((res) => {
+        if (cancelled || !Array.isArray(res?.videos)) return;
+        const mapped: MediaItem[] = res.videos.map((v) => {
+          const eid = v.eid || (v.sourceUrl || '').match(/\/video\.([a-z0-9]+)\//i)?.[1];
+          const iframeUrl = v.embedUrl?.includes('/embedframe/')
+            ? v.embedUrl
+            : eid
+              ? `https://www.xvideos.com/embedframe/${eid}`
+              : v.sourceUrl;
+          return {
+            id: v.id,
+            title: v.title,
+            originalTitle: v.title,
+            type: 'movie',
+            category: 'adult',
+            year: 2026,
+            quality: v.quality || 'HD',
+            rating: 9.0,
+            matchRate: 98,
+            duration: v.duration || 'HD',
+            ageLimit: '18+',
+            synopsis: `${v.categoryLabel} • Lecture directe`,
+            genres: [v.categoryLabel, 'AdultZone'],
+            poster: v.thumbnail,
+            backdrop: v.thumbnail,
+            directVideoUrl: iframeUrl,
+            servers: [
+              {
+                id: `${v.id}-xv`,
+                name: `Serveur 1 [XVideos ${v.quality || 'HD'}]`,
+                host: 'xvideos',
+                quality: (v.quality as any) || '1080p FHD',
+                embedUrl: iframeUrl,
+                status: 'online',
+              },
+            ],
+          };
+        });
+        setFallbackAdultSimilar(mapped);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [isAdultVideo, similarItems?.length]);
 
   // Helper: check if a target is already direct playable media
   const isDirectVideoMedia = (url?: string): boolean => {
@@ -577,19 +678,21 @@ export const NativeMovieBoxPlayer: React.FC<NativeMovieBoxPlayerProps> = ({
     resetControlsTimeout();
   };
 
-  // Basculer Plein Écran & Rotation Automatique Paysage uniquement pour Films & Séries
+  // Basculer Plein Écran & Rotation Automatique via capteur d'orientation
   const toggleFullscreen = async () => {
     if (!containerRef.current) return;
     try {
       if (!isFullscreen && !document.fullscreenElement) {
+        manualLandscapeLockRef.current = true;
         await containerRef.current.requestFullscreen().catch(() => {});
         await setNativeOrientation('landscape');
         setIsFullscreen(true);
       } else {
+        manualLandscapeLockRef.current = false;
         if (document.fullscreenElement) {
           await document.exitFullscreen().catch(() => {});
         }
-        await setNativeOrientation('portrait');
+        await setNativeOrientation('sensor');
         setIsFullscreen(false);
       }
     } catch (e) {
@@ -598,18 +701,38 @@ export const NativeMovieBoxPlayer: React.FC<NativeMovieBoxPlayerProps> = ({
   };
 
   useEffect(() => {
+    // Allow physical device orientation sensor to rotate video player automatically
+    setNativeOrientation('sensor');
+
+    const syncOrientationFromViewport = () => {
+      const isLandscape = window.innerWidth > window.innerHeight;
+      if (isLandscape) {
+        setIsFullscreen(true);
+      } else if (!manualLandscapeLockRef.current && !document.fullscreenElement) {
+        setIsFullscreen(false);
+      }
+    };
+
     const handleFsChange = () => {
       const isFs = !!document.fullscreenElement;
-      if (!isFs) {
+      if (!isFs && window.innerWidth <= window.innerHeight) {
+        manualLandscapeLockRef.current = false;
         setIsFullscreen(false);
-        setNativeOrientation('portrait');
-      } else {
+        setNativeOrientation('sensor');
+      } else if (isFs) {
         setIsFullscreen(true);
       }
     };
+
+    syncOrientationFromViewport();
     document.addEventListener('fullscreenchange', handleFsChange);
+    window.addEventListener('resize', syncOrientationFromViewport);
+    window.screen?.orientation?.addEventListener?.('change', syncOrientationFromViewport);
+
     return () => {
       document.removeEventListener('fullscreenchange', handleFsChange);
+      window.removeEventListener('resize', syncOrientationFromViewport);
+      window.screen?.orientation?.removeEventListener?.('change', syncOrientationFromViewport);
       setNativeOrientation('portrait');
     };
   }, []);
@@ -631,14 +754,17 @@ export const NativeMovieBoxPlayer: React.FC<NativeMovieBoxPlayerProps> = ({
       ref={containerRef}
       className="fixed inset-0 z-50 bg-black flex items-center justify-center select-none overflow-hidden"
       onMouseMove={resetControlsTimeout}
+      onClick={(e) => {
+        if (e.target === e.currentTarget) handleTouchTap(e);
+      }}
     >
-      {/* 🛡️ 1. PLAYBACK VIEWPORT: LECTEUR NATIF (+ CADRE RÉDUIT SUR ADULT ZONE POUR MASQUER LE FILIGRANE BAS) */}
+      {/* 🛡️ 1. PLAYBACK VIEWPORT: LECTEUR NATIF (+ RECADRAGE CENTRÉ TOP+BOT SUR ADULT ZONE POUR MASQUER LE BANDEAU HAUT) */}
       <div
         className={
           isAdultVideo
             ? isFullscreen
-              ? 'relative w-full max-w-full max-h-full aspect-[16/7.8] overflow-hidden bg-black flex items-start justify-center'
-              : 'relative w-full aspect-[16/7.8] overflow-hidden bg-black flex items-start justify-center'
+              ? 'relative w-full h-full overflow-hidden bg-black flex items-center justify-center'
+              : 'relative w-full aspect-[16/7.0] overflow-hidden bg-black flex items-center justify-center'
             : 'w-full h-full flex items-center justify-center'
         }
       >
@@ -646,7 +772,9 @@ export const NativeMovieBoxPlayer: React.FC<NativeMovieBoxPlayerProps> = ({
           ref={videoRef}
           className={
             isAdultVideo
-              ? 'w-full h-[115%] object-cover object-top transition-all duration-200 cursor-pointer'
+              ? isFullscreen
+                ? 'w-full h-full object-cover object-center scale-[1.18] transition-all duration-200 cursor-pointer'
+                : 'w-full h-full object-cover object-center scale-[1.22] transition-all duration-200 cursor-pointer'
               : `w-full h-full object-${aspectRatio} transition-all duration-200 cursor-pointer`
           }
           playsInline
@@ -769,7 +897,11 @@ export const NativeMovieBoxPlayer: React.FC<NativeMovieBoxPlayerProps> = ({
 
       {/* 6. CONTROLLED NATIVE PAUSE BANNER */}
       {showPauseBanner && adConfig.enabled && adConfig.pauseBanner?.enabled && !isPlaying && adConfig.pauseBanner && (
-        <div className="absolute bottom-20 inset-x-4 max-w-sm mx-auto z-40 p-3.5 rounded-2xl bg-[#0f172a]/95 backdrop-blur-xl border border-white/15 shadow-2xl flex items-center gap-3 animate-in fade-in zoom-in-95 duration-200">
+        <div
+          className={`absolute ${
+            isAdultVideo && adultSimilarList.length > 0 ? 'bottom-44' : 'bottom-20'
+          } inset-x-4 max-w-sm mx-auto z-40 p-3.5 rounded-2xl bg-[#0f172a]/95 backdrop-blur-xl border border-white/15 shadow-2xl flex items-center gap-3 animate-in fade-in zoom-in-95 duration-200`}
+        >
           <img
             src={adConfig.pauseBanner.imageUrl}
             alt="Ad"
@@ -977,6 +1109,59 @@ export const NativeMovieBoxPlayer: React.FC<NativeMovieBoxPlayerProps> = ({
                 </button>
               )}
             </div>
+
+            {isAdultVideo && adultSimilarList.length > 0 && (showControls || !isPlaying) && (
+              <div
+                className="mt-2 pt-2 border-t border-white/10"
+                onClick={(e) => e.stopPropagation()}
+                onTouchStart={(e) => {
+                  e.stopPropagation();
+                  resetControlsTimeout();
+                }}
+                onMouseDown={(e) => e.stopPropagation()}
+              >
+                <div className="flex items-center justify-between px-0.5 mb-1.5">
+                  <span className="text-[10.5px] font-extrabold uppercase tracking-wider text-white/90">
+                    Vidéos similaires ({adultSimilarList.length})
+                  </span>
+                  <span className="text-[9.5px] text-slate-400">Glisser ← →</span>
+                </div>
+                <div
+                  className="flex items-center gap-2 overflow-x-auto no-scrollbar snap-x pb-0.5"
+                  onScroll={() => resetControlsTimeout()}
+                >
+                  {adultSimilarList.map((sim) => (
+                    <button
+                      key={sim.id}
+                      type="button"
+                      onTouchStart={() => prefetchAdultStream(sim.directVideoUrl || '')}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onSwitchMedia?.(sim);
+                      }}
+                      className="shrink-0 w-36 sm:w-40 snap-start rounded-xl overflow-hidden bg-zinc-900/95 border border-white/15 hover:border-white/40 active:scale-95 transition-all text-left cursor-pointer"
+                    >
+                      <div className="relative aspect-video w-full bg-black overflow-hidden">
+                        <img
+                          src={sim.poster}
+                          alt={sim.title}
+                          loading="lazy"
+                          decoding="async"
+                          className="w-full h-full object-cover"
+                        />
+                        <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-transparent to-transparent" />
+                        <span className="absolute top-1 right-1 px-1 py-0.5 rounded bg-white/95 text-black text-[8px] font-black leading-none">
+                          {sim.duration || 'HD'}
+                        </span>
+                        <span className="absolute bottom-1 left-1.5 right-1.5 text-[9.5px] font-bold text-white line-clamp-1 leading-tight drop-shadow">
+                          {sim.title}
+                        </span>
+                      </div>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
           </div>
         </div>
       )}

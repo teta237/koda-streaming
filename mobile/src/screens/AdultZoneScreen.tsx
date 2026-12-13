@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   ArrowLeft,
   Settings,
@@ -8,6 +8,7 @@ import {
   X,
   Lock,
   Loader2,
+  Play,
 } from 'lucide-react';
 import {
   AdultCategoryItem,
@@ -19,17 +20,49 @@ import {
 import { prefetchAdultStream } from '../services/nativeStreamExtractor';
 import { MediaItem } from '../types';
 
-function getAdultEmbedFrameUrl(v: AdultVideoItem): string {
+export function getAdultEmbedFrameUrl(v: AdultVideoItem): string {
   if (v.embedUrl && v.embedUrl.includes('/embedframe/')) return v.embedUrl;
   const eid = v.eid || (v.sourceUrl || '').match(/\/video\.([a-z0-9]+)\//i)?.[1];
   return eid ? `https://www.xvideos.com/embedframe/${eid}` : v.sourceUrl;
+}
+
+export function adultVideoToMediaItem(video: AdultVideoItem): MediaItem {
+  const iframeUrl = getAdultEmbedFrameUrl(video);
+  return {
+    id: video.id,
+    title: video.title,
+    originalTitle: video.title,
+    type: 'movie',
+    category: 'adult',
+    year: 2026,
+    quality: video.quality || 'HD',
+    rating: 9.0,
+    matchRate: 98,
+    duration: video.duration || 'HD',
+    ageLimit: '18+',
+    synopsis: `${video.categoryLabel} • Lecture directe`,
+    genres: [video.categoryLabel, 'AdultZone'],
+    poster: video.thumbnail,
+    backdrop: video.thumbnail,
+    directVideoUrl: iframeUrl,
+    servers: [
+      {
+        id: `${video.id}-xv`,
+        name: `Serveur 1 [XVideos ${video.quality || 'HD'}]`,
+        host: 'xvideos',
+        quality: (video.quality as any) || '1080p FHD',
+        embedUrl: iframeUrl,
+        status: 'online',
+      },
+    ],
+  };
 }
 
 interface AdultZoneScreenProps {
   pinKey: string;
   onExit: () => void;
   onLockImmediately: () => void;
-  onPlayVideo: (mediaItem: MediaItem) => void;
+  onPlayVideo: (mediaItem: MediaItem, relatedItems?: MediaItem[]) => void;
 }
 
 const ADULT_FAV_KEY = 'koda_adult_favorites_v1';
@@ -57,6 +90,20 @@ export const AdultZoneScreen: React.FC<AdultZoneScreenProps> = ({
   const [oldPin, setOldPin] = useState<string>('');
   const [newPin, setNewPin] = useState<string>('');
   const [pinMsg, setPinMsg] = useState<string | null>(null);
+  const [activePreviewId, setActivePreviewId] = useState<string | null>(null);
+  const previewTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const touchStartRef = useRef<{ x: number; y: number } | null>(null);
+
+  const clearPreviewTimer = () => {
+    if (previewTimerRef.current) {
+      clearTimeout(previewTimerRef.current);
+      previewTimerRef.current = null;
+    }
+  };
+
+  useEffect(() => {
+    return () => clearPreviewTimer();
+  }, []);
 
   const [adultFavorites, setAdultFavorites] = useState<AdultVideoItem[]>(() => {
     try {
@@ -112,12 +159,16 @@ export const AdultZoneScreen: React.FC<AdultZoneScreenProps> = ({
   };
 
   const handleSelectCategory = (cat: AdultCategoryItem) => {
+    clearPreviewTimer();
+    setActivePreviewId(null);
     setSelectedCategory(cat);
     setViewMode('videos');
     loadCategoryOrSearchVideos(cat, '', 1, false);
   };
 
   const handleBack = () => {
+    clearPreviewTimer();
+    setActivePreviewId(null);
     if (viewMode !== 'categories') {
       setSelectedCategory(null);
       setSearchOpen(false);
@@ -144,6 +195,8 @@ export const AdultZoneScreen: React.FC<AdultZoneScreenProps> = ({
   };
 
   const handleLaunchVideo = (video: AdultVideoItem) => {
+    clearPreviewTimer();
+    setActivePreviewId(null);
     setAdultHistory((prev) => {
       const next = [video, ...prev.filter((h) => h.id !== video.id)].slice(0, 60);
       try {
@@ -152,36 +205,12 @@ export const AdultZoneScreen: React.FC<AdultZoneScreenProps> = ({
       return next;
     });
 
-    const iframeUrl = getAdultEmbedFrameUrl(video);
-    const mediaObj: MediaItem = {
-      id: video.id,
-      title: video.title,
-      originalTitle: video.title,
-      type: 'movie',
-      category: 'adult',
-      year: 2026,
-      quality: video.quality || 'HD',
-      rating: 9.0,
-      matchRate: 98,
-      duration: video.duration || 'HD',
-      ageLimit: '18+',
-      synopsis: `${video.categoryLabel} • Lecture directe`,
-      genres: [video.categoryLabel, 'AdultZone'],
-      poster: video.thumbnail,
-      backdrop: video.thumbnail,
-      directVideoUrl: iframeUrl,
-      servers: [
-        {
-          id: `${video.id}-xv`,
-          name: `Serveur 1 [XVideos ${video.quality || 'HD'}]`,
-          host: 'xvideos',
-          quality: (video.quality as any) || '1080p FHD',
-          embedUrl: iframeUrl,
-          status: 'online',
-        },
-      ],
-    };
-    onPlayVideo(mediaObj);
+    const sourceList = displayedVideos.length > 1 ? displayedVideos : videos;
+    const relatedItems = sourceList
+      .filter((x) => x.id !== video.id)
+      .slice(0, 18)
+      .map(adultVideoToMediaItem);
+    onPlayVideo(adultVideoToMediaItem(video), relatedItems);
   };
 
   const handlePinChangeSubmit = async (e: React.FormEvent) => {
@@ -334,6 +363,7 @@ export const AdultZoneScreen: React.FC<AdultZoneScreenProps> = ({
                       src={cat.thumbnail}
                       alt={cat.label}
                       loading="lazy"
+                      decoding="async"
                       className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
                     />
                   ) : (
@@ -361,9 +391,9 @@ export const AdultZoneScreen: React.FC<AdultZoneScreenProps> = ({
         </div>
       )}
 
-      {/* VIEW 2: VIDEOS 3-COLUMN GRID (Capture 5) */}
+      {/* VIEW 2: VIDEOS 2-COLUMN LARGE GRID + TOUCH/HOVER LIVE MP4 PREVIEW */}
       {viewMode !== 'categories' && (
-        <div className="px-2 pt-2.5 space-y-4">
+        <div className="px-2.5 pt-2.5 space-y-4">
           {loadingVideos && displayedVideos.length === 0 ? (
             <div className="py-20 flex flex-col items-center justify-center text-xs text-slate-400 gap-2">
               <Loader2 className="w-6 h-6 animate-spin text-white" />
@@ -374,55 +404,115 @@ export const AdultZoneScreen: React.FC<AdultZoneScreenProps> = ({
               Aucune vidéo dans cette section pour l’instant.
             </div>
           ) : (
-            <div className="grid grid-cols-3 gap-2">
+            <div className="grid grid-cols-2 gap-3">
               {displayedVideos.map((v) => {
                 const fav = isAdultFav(v.id);
+                const isPreviewActive = activePreviewId === v.id && Boolean(v.previewMp4);
                 return (
                   <div
                     key={v.id}
-                    onTouchStart={() => prefetchAdultStream(getAdultEmbedFrameUrl(v))}
-                    onMouseEnter={() => prefetchAdultStream(getAdultEmbedFrameUrl(v))}
+                    onMouseEnter={() => {
+                      prefetchAdultStream(getAdultEmbedFrameUrl(v));
+                      if (v.previewMp4) setActivePreviewId(v.id);
+                    }}
+                    onMouseLeave={() => {
+                      clearPreviewTimer();
+                      setActivePreviewId((cur) => (cur === v.id ? null : cur));
+                    }}
+                    onTouchStart={(e) => {
+                      prefetchAdultStream(getAdultEmbedFrameUrl(v));
+                      const touch = e.touches?.[0];
+                      touchStartRef.current = touch ? { x: touch.clientX, y: touch.clientY } : null;
+                      clearPreviewTimer();
+                      if (v.previewMp4) {
+                        previewTimerRef.current = setTimeout(() => {
+                          setActivePreviewId(v.id);
+                        }, 120);
+                      }
+                    }}
+                    onTouchMove={(e) => {
+                      const touch = e.touches?.[0];
+                      const start = touchStartRef.current;
+                      if (touch && start) {
+                        const dx = Math.abs(touch.clientX - start.x);
+                        const dy = Math.abs(touch.clientY - start.y);
+                        if (dx > 10 || dy > 10) {
+                          clearPreviewTimer();
+                        }
+                      }
+                    }}
+                    onTouchCancel={() => clearPreviewTimer()}
                     onClick={() => handleLaunchVideo(v)}
-                    className="relative aspect-[3/3.35] rounded-xl overflow-hidden bg-[#141418] cursor-pointer active:scale-95 transition-transform group"
+                    className="flex flex-col rounded-xl overflow-hidden bg-[#141418] cursor-pointer active:scale-[0.98] transition-transform group"
                   >
-                    {v.thumbnail ? (
-                      <img
-                        src={v.thumbnail}
-                        alt={v.title}
-                        loading="lazy"
-                        onError={(e) => {
-                          e.currentTarget.style.display = 'none';
-                        }}
-                        className="w-full h-full object-cover"
-                      />
-                    ) : (
-                      <div className="w-full h-full flex items-center justify-center bg-[#18181f]">
-                        <span className="w-8 h-8 rounded-[6px] border-2 border-white/30 flex items-center justify-center text-xs font-black text-white/40">
-                          E
+                    <div className="relative aspect-[16/10] w-full overflow-hidden bg-black">
+                      {v.thumbnail ? (
+                        <img
+                          src={v.thumbnail}
+                          alt={v.title}
+                          loading="lazy"
+                          decoding="async"
+                          onError={(e) => {
+                            e.currentTarget.style.display = 'none';
+                          }}
+                          className="w-full h-full object-cover"
+                        />
+                      ) : (
+                        <div className="w-full h-full flex items-center justify-center bg-[#18181f]">
+                          <span className="w-8 h-8 rounded-[6px] border-2 border-white/30 flex items-center justify-center text-xs font-black text-white/40">
+                            E
+                          </span>
+                        </div>
+                      )}
+
+                      {isPreviewActive && (
+                        <video
+                          key={`${v.id}-preview`}
+                          src={v.previewMp4}
+                          autoPlay
+                          muted
+                          loop
+                          playsInline
+                          preload="metadata"
+                          className="absolute inset-0 w-full h-full object-cover z-[1] pointer-events-none"
+                        />
+                      )}
+
+                      <div className="absolute inset-0 bg-gradient-to-t from-black/70 via-transparent to-black/25 pointer-events-none z-[2]" />
+
+                      {/* Top-right white rounded duration badge */}
+                      <span className="absolute top-1.5 right-1.5 z-10 px-1.5 py-0.5 rounded-[5px] bg-white/95 text-black text-[9.5px] font-black leading-none shadow">
+                        {v.duration || 'HD'}
+                      </span>
+
+                      {/* Top-left subtle fav toggle */}
+                      <button
+                        type="button"
+                        onClick={(e) => toggleAdultFav(e, v)}
+                        className="absolute top-1.5 left-1.5 z-10 p-1 rounded-full bg-black/55 text-white/85 hover:text-rose-400 cursor-pointer"
+                        aria-label="Favori"
+                      >
+                        <Heart className={`w-3.5 h-3.5 ${fav ? 'fill-rose-500 text-rose-500' : ''}`} />
+                      </button>
+
+                      {/* Bottom-right live preview indicator */}
+                      {isPreviewActive ? (
+                        <span className="absolute bottom-1.5 right-1.5 z-10 inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-rose-600/90 text-white text-[8.5px] font-black uppercase tracking-wider shadow">
+                          <Play className="w-2 h-2 fill-current" />
+                          Aperçu
                         </span>
-                      </div>
-                    )}
-                    <div className="absolute inset-0 bg-gradient-to-t from-black/90 via-black/15 to-transparent pointer-events-none" />
+                      ) : v.previewMp4 ? (
+                        <span className="hidden group-hover:inline-flex absolute bottom-1.5 right-1.5 z-10 px-1.5 py-0.5 rounded bg-black/65 text-white/80 text-[8.5px] font-bold">
+                          MP4
+                        </span>
+                      ) : null}
+                    </div>
 
-                    {/* Top-right white rounded duration badge (Capture 5) */}
-                    <span className="absolute top-1.5 right-1.5 px-1.5 py-0.5 rounded-[5px] bg-white/95 text-black text-[9px] font-black leading-none shadow">
-                      {v.duration || 'HD'}
-                    </span>
-
-                    {/* Top-left subtle fav toggle */}
-                    <button
-                      type="button"
-                      onClick={(e) => toggleAdultFav(e, v)}
-                      className="absolute top-1.5 left-1.5 p-1 rounded-full bg-black/50 text-white/80 hover:text-rose-400 cursor-pointer"
-                      aria-label="Favori"
-                    >
-                      <Heart className={`w-3 h-3 ${fav ? 'fill-rose-500 text-rose-500' : ''}`} />
-                    </button>
-
-                    {/* Bottom 2-line white title */}
-                    <p className="absolute bottom-1.5 left-1.5 right-1.5 text-[10px] font-bold text-white line-clamp-2 leading-tight drop-shadow">
-                      {v.title}
-                    </p>
+                    <div className="px-2 py-2">
+                      <p className="text-[11.5px] font-bold text-white line-clamp-2 leading-snug">
+                        {v.title}
+                      </p>
+                    </div>
                   </div>
                 );
               })}
