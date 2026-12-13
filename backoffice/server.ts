@@ -1292,7 +1292,7 @@ async function fetchWikidataCredits(
           'User-Agent': 'KodaStreamingBot/1.0 (https://koda-streaming.local)',
           Accept: 'application/sparql-results+json',
         },
-        signal: AbortSignal.timeout(6000),
+        signal: AbortSignal.timeout(8500),
       }
     );
     if (!wdRes.ok) return { imdbId };
@@ -12442,7 +12442,7 @@ async function resolveStreamFromEmbed(embedUrl: string): Promise<{ streamUrl: st
               Referer: pageUrl,
               ...(jetonEntry.cookies ? { Cookie: jetonEntry.cookies } : {}),
             },
-            signal: AbortSignal.timeout(6000),
+            signal: AbortSignal.timeout(8500),
           }).catch(() => null);
           if (lr && lr.ok) {
             const ld: any = await lr.json().catch(() => null);
@@ -14522,6 +14522,7 @@ function normalizeAnimeSamaUrl(url: string): string {
 }
 
 const animeSamaPosterCache = new Map<string, string>();
+const animeSamaCatalogueCache = new Map<string, { results: any[]; totalPages: number; hasNextPage: boolean; expiresAt: number }>();
 
 function extractVerticalPosterFromAnimeSamaHtml(catHtml: string, slug: string): { poster: string; backdrop: string } {
   const h1Idx = catHtml.indexOf('<h1');
@@ -15799,85 +15800,123 @@ app.post('/api/anime-sama/search', async (req, res) => {
     let hasNextPage = false;
     let liveFetchSucceeded = false;
 
-    try {
-      const targetUrl = `https://${ANIME_SAMA_DOMAIN}/catalogue/?${params.toString()}`;
-      const liveRes = await fetch(targetUrl, {
-        headers: {
-          'User-Agent': asUa,
-          Referer: `https://${ANIME_SAMA_DOMAIN}/catalogue/`,
-          Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
-          'Accept-Language': 'fr-FR,fr;q=0.9,en;q=0.8',
-        },
-        signal: AbortSignal.timeout(9000),
+    const cacheKey = params.toString();
+    const cachedPage = animeSamaCatalogueCache.get(cacheKey);
+    if (cachedPage && cachedPage.expiresAt > Date.now()) {
+      liveFetchSucceeded = true;
+      totalPages = cachedPage.totalPages;
+      hasNextPage = cachedPage.hasNextPage;
+      enrichedResults = cachedPage.results.map((item) => {
+        const existingMatch = findExistingMedia({ title: item.title, url: item.animeSamaUrl }, currentCatalog);
+        return {
+          ...item,
+          poster: animeSamaPosterCache.get(item.slug) || item.poster,
+          alreadyImported: Boolean(existingMatch),
+          existingCatalogTitle: existingMatch?.title,
+          existingCatalogId: existingMatch?.id,
+        };
       });
-
-      if (liveRes.ok) {
-        const liveHtml = await liveRes.text();
-        liveFetchSucceeded = true;
-
-        const pagMatch = liveHtml.match(/<div id="list_pagination">([\s\S]*?)<\/nav>/i);
-        if (pagMatch) {
-          const pagHtml = pagMatch[1];
-          const maxAttr = pagHtml.match(/<input[^>]+max=["'](\d+)["']/i);
-          const pageHrefNums = [...pagHtml.matchAll(/[?&;]page=(\d+)/gi)].map((m) => Number(m[1]));
-          totalPages = Math.max(
-            pageNum,
-            maxAttr ? Number(maxAttr[1]) : 1,
-            pageHrefNums.length > 0 ? Math.max(...pageHrefNums) : 1
-          );
-          hasNextPage = /rel=["']next["']/i.test(pagHtml) || pageNum < totalPages;
-        }
-
-        const cardBlocks = liveHtml.split(/<div class="as-carte as-carte-oeuvre"/i).slice(1);
-        const seenSlugs = new Set<string>();
-
-        for (const rawBlock of cardBlocks) {
-          const block = rawBlock.split(/<\/a><button|<div id="list_pagination"/i)[0] || rawBlock;
-          const urlMatch = block.match(/data-url=["']([^"']+)["']/i) || block.match(/href=["'][^"']*\/catalogue\/([a-z0-9-]+)\/?["']/i);
-          const slugMatch = (urlMatch?.[1] || '').match(/([a-z0-9-]+)\/?$/i);
-          const slug = slugMatch?.[1]?.toLowerCase() || '';
-          if (!slug || slug === 'catalogue' || seenSlugs.has(slug)) continue;
-          seenSlugs.add(slug);
-
-          const nomMatch = block.match(/data-nom=["']([^"']+)["']/i) || block.match(/<h3[^>]*>([^<]+)<\/h3>/i);
-          const rawTitle = decodeHtmlEntities((nomMatch?.[1] || slug).trim());
-          if (!rawTitle) continue;
-
-          const dataImg = block.match(/data-img=["']([^"']+)["']/i)?.[1] || '';
-          const thumbImg = block.match(/<img[^>]+src=["'](https:\/\/cdn\.jsdelivr\.net\/[^"']+)["']/i)?.[1]
-            || `https://cdn.jsdelivr.net/gh/Anime-Sama/IMG@img/contenu/thumb/${slug}.webp`;
-          const badgeTypes = [...block.matchAll(/class=["']as-badge[^"']*["'][^>]*>([^<]+)<\/span>/gi)].map((m) => m[1].trim());
-          const flagLangs = [...block.matchAll(/<img[^>]+alt=["'](VF|VOSTFR|VASTFR|VCN)["']/gi)].map((m) => m[1].toUpperCase());
-          const langs = flagLangs.length > 0 ? [...new Set(flagLangs)] : (lUpper !== 'ALL' ? [lUpper] : ['VOSTFR', 'VF']);
-
-          const animeUrl = `https://${ANIME_SAMA_DOMAIN}/catalogue/${slug}/`;
-          const official = findOfficialCover(rawTitle);
-          const posterUrl = animeSamaPosterCache.get(slug) || official?.poster || dataImg || thumbImg;
-          const existingMatch = findExistingMedia({ title: rawTitle, url: animeUrl }, currentCatalog);
-
-          enrichedResults.push({
-            id: `as-${slug}`,
-            slug,
-            title: rawTitle,
-            originalTitle: rawTitle,
-            year: 2025,
-            type: badgeTypes.some((b) => /film/i.test(b)) ? 'movie' : 'series',
-            studio: 'Anime-Sama',
-            genres: gLow !== 'all' && ANIME_SAMA_GENRE_PARAM[gLow] ? [ANIME_SAMA_GENRE_PARAM[gLow], 'Animation'] : (badgeTypes.length ? badgeTypes : ['Animation', 'Anime']),
-            languages: langs,
-            totalSeasons: 1,
-            totalEpisodes: 24,
-            synopsis: `Animé disponible sur Anime-Sama (${rawTitle}).`,
-            animeSamaUrl: animeUrl,
-            poster: posterUrl,
-            backdrop: official?.backdrop || dataImg || `https://${ANIME_SAMA_DOMAIN}/img/grandes/${slug}-1280.webp`,
-            alreadyImported: Boolean(existingMatch),
-            existingCatalogTitle: existingMatch?.title,
-            existingCatalogId: existingMatch?.id,
+    } else {
+      const targetUrl = `https://${ANIME_SAMA_DOMAIN}/catalogue/?${params.toString()}`;
+      for (let attempt = 0; attempt < 2 && !liveFetchSucceeded; attempt++) {
+        try {
+          if (attempt > 0) await new Promise((r) => setTimeout(r, 400));
+          const liveRes = await fetch(targetUrl, {
+            headers: {
+              'User-Agent': asUa,
+              Referer: `https://${ANIME_SAMA_DOMAIN}/catalogue/`,
+              Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+              'Accept-Language': 'fr-FR,fr;q=0.9,en;q=0.8',
+            },
+            signal: AbortSignal.timeout(12000),
           });
-        }
+
+          if (liveRes.ok) {
+            const liveHtml = await liveRes.text();
+            const hasCatalogueDom =
+              liveHtml.includes('as-carte-oeuvre') ||
+              liveHtml.includes('list_pagination') ||
+              liveHtml.includes('list_catalog') ||
+              cleanQ.length > 0;
+            if (!hasCatalogueDom) continue;
+            liveFetchSucceeded = true;
+
+            const pagMatch = liveHtml.match(/<div id="list_pagination">([\s\S]*?)<\/nav>/i);
+            if (pagMatch) {
+              const pagHtml = pagMatch[1];
+              const maxAttr = pagHtml.match(/<input[^>]+max=["'](\d+)["']/i);
+              const pageHrefNums = [...pagHtml.matchAll(/[?&;]page=(\d+)/gi)].map((m) => Number(m[1]));
+              totalPages = Math.max(
+                pageNum,
+                maxAttr ? Number(maxAttr[1]) : 1,
+                pageHrefNums.length > 0 ? Math.max(...pageHrefNums) : 1
+              );
+              hasNextPage = /rel=["']next["']/i.test(pagHtml) || pageNum < totalPages;
+            }
+
+            const cardBlocks = liveHtml.split(/<div class="as-carte as-carte-oeuvre"/i).slice(1);
+            const seenSlugs = new Set<string>();
+
+            for (const rawBlock of cardBlocks) {
+              const block = rawBlock.split(/<\/a><button|<div id="list_pagination"/i)[0] || rawBlock;
+              const urlMatch = block.match(/data-url=["']([^"']+)["']/i) || block.match(/href=["'][^"']*\/catalogue\/([a-z0-9-]+)\/?["']/i);
+              const slugMatch = (urlMatch?.[1] || '').match(/([a-z0-9-]+)\/?$/i);
+              const slug = slugMatch?.[1]?.toLowerCase() || '';
+              if (!slug || slug === 'catalogue' || seenSlugs.has(slug)) continue;
+              seenSlugs.add(slug);
+
+              const nomMatch = block.match(/data-nom=["']([^"']+)["']/i) || block.match(/<h3[^>]*>([^<]+)<\/h3>/i);
+              const rawTitle = decodeHtmlEntities((nomMatch?.[1] || slug).trim());
+              if (!rawTitle) continue;
+
+              const dataImg = block.match(/data-img=["']([^"']+)["']/i)?.[1] || '';
+              const thumbImg = block.match(/<img[^>]+src=["'](https:\/\/cdn\.jsdelivr\.net\/[^"']+)["']/i)?.[1]
+                || `https://cdn.jsdelivr.net/gh/Anime-Sama/IMG@img/contenu/thumb/${slug}.webp`;
+              const badgeTypes = [...block.matchAll(/class=["']as-badge[^"']*["'][^>]*>([^<]+)<\/span>/gi)].map((m) => m[1].trim());
+              const flagLangs = [...block.matchAll(/<img[^>]+alt=["'](VF|VOSTFR|VASTFR|VCN)["']/gi)].map((m) => m[1].toUpperCase());
+              const langs = flagLangs.length > 0 ? [...new Set(flagLangs)] : (lUpper !== 'ALL' ? [lUpper] : ['VOSTFR', 'VF']);
+
+              const animeUrl = `https://${ANIME_SAMA_DOMAIN}/catalogue/${slug}/`;
+              const official = findOfficialCover(rawTitle);
+              const posterUrl = animeSamaPosterCache.get(slug) || official?.poster || dataImg || thumbImg;
+              const existingMatch = findExistingMedia({ title: rawTitle, url: animeUrl }, currentCatalog);
+
+              enrichedResults.push({
+                id: `as-${slug}`,
+                slug,
+                title: rawTitle,
+                originalTitle: rawTitle,
+                year: 2025,
+                type: badgeTypes.some((b) => /film/i.test(b)) ? 'movie' : 'series',
+                studio: 'Anime-Sama',
+                genres: gLow !== 'all' && ANIME_SAMA_GENRE_PARAM[gLow] ? [ANIME_SAMA_GENRE_PARAM[gLow], 'Animation'] : (badgeTypes.length ? badgeTypes : ['Animation', 'Anime']),
+                languages: langs,
+                totalSeasons: 1,
+                totalEpisodes: 24,
+                synopsis: `Animé disponible sur Anime-Sama (${rawTitle}).`,
+                animeSamaUrl: animeUrl,
+                poster: posterUrl,
+                backdrop: official?.backdrop || dataImg || `https://${ANIME_SAMA_DOMAIN}/img/grandes/${slug}-1280.webp`,
+                alreadyImported: Boolean(existingMatch),
+                existingCatalogTitle: existingMatch?.title,
+                existingCatalogId: existingMatch?.id,
+              });
+            }
+
+            if (animeSamaCatalogueCache.size >= 150) {
+              const firstKey = animeSamaCatalogueCache.keys().next().value;
+              if (firstKey) animeSamaCatalogueCache.delete(firstKey);
+            }
+            animeSamaCatalogueCache.set(cacheKey, {
+              results: enrichedResults,
+              totalPages,
+              hasNextPage,
+              expiresAt: Date.now() + 5 * 60 * 1000,
+            });
+          }
+        } catch {}
       }
-    } catch {}
+    }
 
     // Fallback to curated master Anime-Sama list ONLY if live anime-sama.tv fetch failed or returned nothing on page 1 when unfiltered
     if (!liveFetchSucceeded) {
