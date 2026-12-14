@@ -23,6 +23,7 @@ import {
 import { AuthUser } from '../components/AccountDrawer';
 import {
   authenticateAccount,
+  cancelSasPayPayment,
   confirmSasPayOtp,
   fetchSasPayNetworks,
   initiateSasPayCheckout,
@@ -34,6 +35,65 @@ import {
   verifySasPayTransaction,
 } from '../services/api';
 import { AppLanguage, getUserSettings, subscribeUserSettings } from '../services/userSettings';
+
+const COUNTRY_DIAL_CODES: Record<string, string> = {
+  CM: '+237',
+  CI: '+225',
+  SN: '+221',
+  BJ: '+229',
+  BF: '+226',
+  TG: '+228',
+  ML: '+223',
+  CG: '+242',
+  CD: '+243',
+  GA: '+241',
+  GN: '+224',
+  NE: '+227',
+  TD: '+235',
+  CF: '+236',
+  GH: '+233',
+  NG: '+234',
+  KE: '+254',
+  TZ: '+255',
+  UG: '+256',
+  RW: '+250',
+  BI: '+257',
+  MG: '+261',
+  MA: '+212',
+  TN: '+216',
+  DZ: '+213',
+  ZM: '+260',
+  MW: '+265',
+  MZ: '+258',
+  ZA: '+27',
+  SL: '+232',
+  LR: '+231',
+  GM: '+220',
+  MR: '+222',
+  ET: '+251',
+  EG: '+20',
+  FR: '+33',
+  BE: '+32',
+  CH: '+41',
+  CA: '+1',
+  US: '+1',
+};
+
+function getDialCode(countryCode: string): string {
+  return COUNTRY_DIAL_CODES[String(countryCode || '').toUpperCase()] || '+';
+}
+
+function buildFullPhone(countryCode: string, localInput: string): string {
+  const dial = getDialCode(countryCode);
+  const raw = String(localInput || '').trim().replace(/[\s\-()]/g, '');
+  if (!raw) return '';
+  if (raw.startsWith('+')) return raw;
+  const dialDigits = dial.replace('+', '');
+  if (dialDigits && raw.startsWith(dialDigits) && raw.length > dialDigits.length + 6) {
+    return `+${raw}`;
+  }
+  return `${dial}${raw}`;
+}
 
 interface SubscriptionsScreenProps {
   plans: SubscriptionPlan[];
@@ -118,6 +178,7 @@ export const SubscriptionsScreen: React.FC<SubscriptionsScreenProps> = ({
   const [postPushOtp, setPostPushOtp] = useState<string>('');
   const [failedTxId, setFailedTxId] = useState<string>('');
   const [activatedUser, setActivatedUser] = useState<AuthUser | null>(null);
+  const [countdownSec, setCountdownSec] = useState<number>(120);
   const idempotencyKeyRef = useRef<string>(generateIdempotencyUuid());
 
   const activePlan = useMemo(
@@ -217,13 +278,15 @@ export const SubscriptionsScreen: React.FC<SubscriptionsScreenProps> = ({
         } catch {}
         setPendingTxId('');
         setPendingCheckoutUrl('');
-        setFailedTxId(txIdToCheck);
+        setFailedTxId(res.status === 'FAILED' ? txIdToCheck : '');
         setPayStatusText(null);
         idempotencyKeyRef.current = generateIdempotencyUuid();
         setPayError(
-          lang === 'en'
-            ? 'Payment failed or was cancelled. No charge was applied — you can retry below.'
-            : 'Paiement refusé ou annulé. Aucun abonnement n’a été débité — vous pouvez réessayer.'
+          res.failureReason
+            ? `Paiement non validé : ${res.failureReason}`
+            : lang === 'en'
+              ? 'Payment failed or was cancelled. No charge was applied — you can retry below.'
+              : 'Paiement refusé ou annulé par l’opérateur. Vérifiez que votre réseau mobile (hors mode avion) et votre solde sont actifs puis réessayez.'
         );
       } else if (!silent) {
         setPayStatusText(
@@ -241,12 +304,42 @@ export const SubscriptionsScreen: React.FC<SubscriptionsScreenProps> = ({
     }
   };
 
-  // Auto-poll pending transaction every 4s (and immediately on app focus/return)
+  const handleCancelPendingPayment = async (reason = 'Annulé par l’utilisateur') => {
+    const txToCancel = pendingTxId;
+    setPendingTxId('');
+    setPendingCheckoutUrl('');
+    setPayStatusText(null);
+    setCountdownSec(120);
+    idempotencyKeyRef.current = generateIdempotencyUuid();
+    try {
+      localStorage.removeItem('koda_pending_payment_tx');
+    } catch {}
+    if (txToCancel) {
+      await cancelSasPayPayment(txToCancel, reason);
+    }
+  };
+
+  // Auto-poll pending transaction every 4s + live 120s countdown so it NEVER spins forever
   useEffect(() => {
     if (!pendingTxId || step === 'confirmed') return;
+    setCountdownSec(120);
     const poll = setInterval(() => {
       handleVerifyTx(pendingTxId, true);
-    }, 4500);
+    }, 4000);
+    const tick = setInterval(() => {
+      setCountdownSec((prev) => {
+        if (prev <= 1) {
+          clearInterval(tick);
+          handleCancelPendingPayment('Délai de confirmation expiré (2 min)').then(() => {
+            setPayError(
+              'Aucune confirmation reçue sous 2 minutes. Vérifiez que votre téléphone capte le réseau mobile (hors mode avion) et réessayez.'
+            );
+          });
+          return 0;
+        }
+        return prev - 1;
+      });
+    }, 1000);
     const onResume = () => {
       if (document.visibilityState === 'visible' || !document.hidden) {
         handleVerifyTx(pendingTxId, true);
@@ -256,6 +349,7 @@ export const SubscriptionsScreen: React.FC<SubscriptionsScreenProps> = ({
     document.addEventListener('visibilitychange', onResume);
     return () => {
       clearInterval(poll);
+      clearInterval(tick);
       window.removeEventListener('focus', onResume);
       document.removeEventListener('visibilitychange', onResume);
     };
@@ -311,9 +405,9 @@ export const SubscriptionsScreen: React.FC<SubscriptionsScreenProps> = ({
       setPayError('Sélectionnez votre pays et votre opérateur Mobile Money.');
       return;
     }
-    const cleanPhone = phone.trim().replace(/\s+/g, '');
-    if (cleanPhone.length < 8) {
-      setPayError('Entrez un numéro de téléphone valide avec indicatif (ex: +2376XXXXXXXX).');
+    const cleanPhone = buildFullPhone(currentCountry.code, phone);
+    if (cleanPhone.length < 10) {
+      setPayError(`Entrez un numéro valide après l’indicatif ${getDialCode(currentCountry.code)}.`);
       return;
     }
 
@@ -437,7 +531,11 @@ export const SubscriptionsScreen: React.FC<SubscriptionsScreenProps> = ({
         <button
           type="button"
           onClick={() => {
-            if (step === 'payment' && !pendingTxId) setStep('plan');
+            if (pendingTxId) {
+              handleCancelPendingPayment('Annulé via bouton Retour');
+              return;
+            }
+            if (step === 'payment') setStep('plan');
             else if (step === 'auth') setStep('plan');
             else onBack?.();
           }}
@@ -791,12 +889,21 @@ export const SubscriptionsScreen: React.FC<SubscriptionsScreenProps> = ({
           {/* Pending Payment Live Waiting Card */}
           {pendingTxId ? (
             <div className="rounded-2xl bg-[#111622] border border-emerald-500/35 p-4 space-y-3.5 text-center">
-              <Loader2 className="w-8 h-8 animate-spin text-emerald-400 mx-auto" />
+              <div className="flex items-center justify-center gap-2">
+                <Loader2 className="w-7 h-7 animate-spin text-emerald-400" />
+                <span className="px-2.5 py-1 rounded-full bg-white/10 text-amber-300 font-mono text-xs font-black">
+                  {String(Math.floor(countdownSec / 60)).padStart(2, '0')}:
+                  {String(countdownSec % 60).padStart(2, '0')}
+                </span>
+              </div>
               <div>
                 <h3 className="text-sm font-black text-white">Confirmation du paiement en cours</h3>
                 <p className="text-xs text-slate-300 mt-1 leading-relaxed">
                   {payStatusText ||
                     'Validez la transaction sur votre téléphone. Votre abonnement PRO s’activera automatiquement dès confirmation.'}
+                </p>
+                <p className="text-[10.5px] text-amber-300/90 mt-2 bg-amber-500/10 border border-amber-400/20 rounded-xl px-2.5 py-2 leading-snug">
+                  Vérifiez que votre réseau mobile/SIM est actif (hors mode avion). Sur Orange Money Cameroun, vous pouvez aussi composer <strong>#150*50#</strong> si la fenêtre USSD ne s’affiche pas.
                 </p>
               </div>
 
@@ -850,18 +957,10 @@ export const SubscriptionsScreen: React.FC<SubscriptionsScreenProps> = ({
                 </button>
                 <button
                   type="button"
-                  onClick={() => {
-                    setPendingTxId('');
-                    setPendingCheckoutUrl('');
-                    setPayStatusText(null);
-                    idempotencyKeyRef.current = generateIdempotencyUuid();
-                    try {
-                      localStorage.removeItem('koda_pending_payment_tx');
-                    } catch {}
-                  }}
-                  className="px-3.5 py-2.5 rounded-xl bg-white/10 text-slate-300 text-xs font-bold cursor-pointer"
+                  onClick={() => handleCancelPendingPayment('Annulé par l’utilisateur')}
+                  className="px-3.5 py-2.5 rounded-xl bg-rose-500/20 border border-rose-500/35 text-rose-200 text-xs font-bold cursor-pointer"
                 >
-                  Changer
+                  Annuler
                 </button>
               </div>
             </div>
@@ -955,16 +1054,21 @@ export const SubscriptionsScreen: React.FC<SubscriptionsScreenProps> = ({
 
                       <div>
                         <label className="block text-[11px] font-bold text-slate-300 mb-1">
-                          Numéro Mobile Money (avec indicatif pays)
+                          Numéro Mobile Money ({currentCountry?.name || 'Local'})
                         </label>
-                        <input
-                          type="tel"
-                          required
-                          value={phone}
-                          onChange={(e) => setPhone(e.target.value)}
-                          placeholder="Ex: +237699000000 ou +2250700000000"
-                          className="w-full px-3 py-2.5 rounded-xl bg-black/60 border border-white/15 text-xs text-white font-mono focus:outline-none focus:border-amber-400"
-                        />
+                        <div className="flex items-center rounded-xl bg-black/60 border border-white/15 focus-within:border-amber-400 overflow-hidden">
+                          <span className="px-3 py-2.5 bg-white/10 text-amber-300 font-mono text-xs font-black border-r border-white/15 shrink-0 select-none">
+                            {getDialCode(selectedCountryCode)}
+                          </span>
+                          <input
+                            type="tel"
+                            required
+                            value={phone}
+                            onChange={(e) => setPhone(e.target.value)}
+                            placeholder="Ex: 699000000"
+                            className="flex-1 px-3 py-2.5 bg-transparent text-xs text-white font-mono focus:outline-none"
+                          />
+                        </div>
                       </div>
 
                       {showOtpField && (

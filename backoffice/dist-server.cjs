@@ -2428,6 +2428,13 @@ function dbFindPaymentTxByIdempotencyKey(userId, idempotencyKey) {
   }
   return null;
 }
+function dbReadRecentPaymentTxs(limit = 200) {
+  const rows = getDb().prepare(
+    `SELECT * FROM payment_transactions
+       ORDER BY created_at DESC LIMIT ?`
+  ).all(Math.max(1, Math.min(500, Number(limit) || 200)));
+  return rows.map(rowToPaymentTx);
+}
 
 // server/auth.ts
 var import_crypto = __toESM(require("crypto"), 1);
@@ -3503,13 +3510,45 @@ function registerAuthAndUserRoutes(app2, deps) {
       entitlements: updatedUser?.entitlements || null
     });
   });
+  app2.post("/api/payments/:txId/cancel", async (req, res) => {
+    const txId = String(req.params.txId || "").trim();
+    const tx = dbGetPaymentTxById(txId) || dbGetPaymentTxByExternalRef(txId);
+    if (!tx) {
+      return res.status(404).json({ success: false, error: "Transaction introuvable." });
+    }
+    const curStatus = String(tx.status || "").toUpperCase();
+    if (curStatus === "SUCCESS") {
+      return res.status(409).json({
+        success: false,
+        status: "SUCCESS",
+        error: "Cette transaction est d\xE9j\xE0 confirm\xE9e et ne peut pas \xEAtre annul\xE9e."
+      });
+    }
+    if (curStatus !== "FAILED" && curStatus !== "CANCELLED") {
+      const reason = String(req.body?.reason || "Annul\xE9 par l\u2019utilisateur");
+      dbUpdatePaymentTxStatus(tx.id, "CANCELLED", {
+        cancelledAt: Date.now(),
+        failureReason: reason
+      });
+      if (tx.rawPayload?.mode !== "softpay" && tx.rawPayload?.sessionId && getSasPayKey()) {
+        saspayRequestV4(
+          "POST",
+          `/checkout-sessions/${encodeURIComponent(String(tx.rawPayload.sessionId))}/cancel/`,
+          {}
+        ).catch(() => {
+        });
+      }
+    }
+    return res.json({ success: true, txId: tx.id, status: "CANCELLED" });
+  });
   app2.get("/api/payments/:txId/verify", async (req, res) => {
     const txId = String(req.params.txId || "").trim();
     const tx = dbGetPaymentTxById(txId) || dbGetPaymentTxByExternalRef(txId);
     if (!tx) {
       return res.status(404).json({ success: false, error: "Transaction introuvable." });
     }
-    if (String(tx.status).toUpperCase() === "SUCCESS") {
+    const localStatus = String(tx.status || "").toUpperCase();
+    if (localStatus === "SUCCESS") {
       const user = dbGetUserById(tx.userId);
       const publicUser = user ? formatPublicUser(user, readAppConfig2()) : null;
       return res.json({
@@ -3519,6 +3558,16 @@ function registerAuthAndUserRoutes(app2, deps) {
         txId: tx.id,
         user: publicUser,
         entitlements: publicUser?.entitlements || null
+      });
+    }
+    if (localStatus === "FAILED" || localStatus === "CANCELLED" || localStatus === "EXPIRED") {
+      const failureReason = tx.rawPayload?.webhookData?.failure_reason || tx.rawPayload?.providerData?.failure_reason || tx.rawPayload?.failureReason || (localStatus === "CANCELLED" ? "Transaction annul\xE9e." : "Paiement refus\xE9 par l\u2019op\xE9rateur.");
+      return res.json({
+        success: true,
+        status: localStatus,
+        delivered: false,
+        txId: tx.id,
+        failureReason
       });
     }
     if (!getSasPayKey()) {
@@ -3580,7 +3629,15 @@ function registerAuthAndUserRoutes(app2, deps) {
         });
       }
       if (verifiedStatus === "FAILED" || verifiedStatus === "CANCELLED" || verifiedStatus === "EXPIRED") {
-        dbUpdatePaymentTxStatus(tx.id, verifiedStatus, { providerData });
+        const failureReason = providerData.failure_reason || providerData.reason || providerData.error_message || (verifiedStatus === "CANCELLED" ? "Transaction annul\xE9e." : "Paiement refus\xE9 par l\u2019op\xE9rateur.");
+        dbUpdatePaymentTxStatus(tx.id, verifiedStatus, { providerData, failureReason });
+        return res.json({
+          success: true,
+          status: verifiedStatus,
+          delivered: false,
+          txId: tx.id,
+          failureReason
+        });
       }
       return res.json({
         success: true,
@@ -3661,6 +3718,62 @@ function registerAuthAndUserRoutes(app2, deps) {
   });
   app2.post("/api/payments/webhook/sasspay", handleSasPayWebhook);
   app2.post("/api/payments/webhook/saspay", handleSasPayWebhook);
+  app2.get("/api/admin/payments/transactions", (req, res) => {
+    const limit = Math.min(500, Math.max(10, Number(req.query.limit) || 150));
+    const statusFilter = String(req.query.status || "all").toUpperCase();
+    const appConfig = readAppConfig2();
+    const users = dbReadUsers();
+    const userMap = new Map(users.map((u) => [u.id, formatPublicUser(u, appConfig)]));
+    const plans = Array.isArray(appConfig?.subscriptionConfig?.plans) ? appConfig.subscriptionConfig.plans : [];
+    const planMap = new Map(plans.map((p) => [String(p.id), p]));
+    const allTxs = dbReadRecentPaymentTxs(limit);
+    const enriched = allTxs.map((tx) => {
+      const u = userMap.get(tx.userId) || null;
+      const plan = planMap.get(tx.planId) || null;
+      const raw = tx.rawPayload || {};
+      const wh = raw.webhookData || raw.providerDetails || raw.providerData || {};
+      const status = String(tx.status || "PENDING").toUpperCase();
+      return {
+        id: tx.id,
+        provider: tx.provider,
+        externalRef: tx.externalRef,
+        status,
+        mode: raw.mode || "checkout",
+        planId: tx.planId,
+        planName: plan?.name || (tx.planId.includes("year") ? "Koda PRO Annuel" : "Koda PRO"),
+        durationHours: Number(raw.durationHours || plan?.durationHours || 720),
+        amountDisplay: raw.amountDecimal ? `${raw.amountDecimal} ${tx.currency}` : `${(tx.amountUnits / 100).toFixed(2)} ${tx.currency}`,
+        currency: tx.currency,
+        charged: wh.charged || null,
+        netAmount: wh.net_amount || raw.net_amount || null,
+        fee: wh.fee || null,
+        providerCurrency: wh.currency || tx.currency,
+        country: raw.country || wh.country || "",
+        network: raw.network || wh.network || "",
+        phone: tx.phone || wh.msisdn || "",
+        failureReason: wh.failure_reason || raw.failureReason || "",
+        createdAt: tx.createdAt,
+        updatedAt: tx.updatedAt,
+        user: u ? {
+          id: u.id,
+          username: u.username,
+          email: u.email,
+          vipActive: u.vipActive,
+          vipTier: u.vipTier,
+          vipExpiresAt: u.vipExpiresAt
+        } : { id: tx.userId, username: "Utilisateur inconnu", email: "", vipActive: false, vipTier: "free", vipExpiresAt: 0 }
+      };
+    });
+    const filtered = statusFilter && statusFilter !== "ALL" ? enriched.filter((t) => t.status === statusFilter) : enriched;
+    const summary = {
+      total: enriched.length,
+      success: enriched.filter((t) => t.status === "SUCCESS").length,
+      pending: enriched.filter((t) => t.status === "PENDING").length,
+      failed: enriched.filter((t) => t.status === "FAILED").length,
+      cancelled: enriched.filter((t) => t.status === "CANCELLED" || t.status === "EXPIRED").length
+    };
+    res.json({ success: true, summary, transactions: filtered });
+  });
   app2.get("/api/admin/users", (_req, res) => {
     const appConfig = readAppConfig2();
     const users = dbReadUsers();

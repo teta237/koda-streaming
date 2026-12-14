@@ -16,6 +16,7 @@ import {
   dbLogEntitlement,
   dbMarkPaymentTxSuccessOnce,
   dbReadCommentsMap,
+  dbReadRecentPaymentTxs,
   dbReadUsers,
   dbSaveCommentsForMedia,
   dbUpdatePaymentTxStatus,
@@ -954,13 +955,47 @@ export function registerAuthAndUserRoutes(app: express.Express, deps: AuthRoutes
     });
   });
 
+  // Cancel a pending payment transaction cleanly (called on user Cancel/Back or timeout)
+  app.post('/api/payments/:txId/cancel', async (req, res) => {
+    const txId = String(req.params.txId || '').trim();
+    const tx = dbGetPaymentTxById(txId) || dbGetPaymentTxByExternalRef(txId);
+    if (!tx) {
+      return res.status(404).json({ success: false, error: 'Transaction introuvable.' });
+    }
+    const curStatus = String(tx.status || '').toUpperCase();
+    if (curStatus === 'SUCCESS') {
+      return res.status(409).json({
+        success: false,
+        status: 'SUCCESS',
+        error: 'Cette transaction est déjà confirmée et ne peut pas être annulée.',
+      });
+    }
+    if (curStatus !== 'FAILED' && curStatus !== 'CANCELLED') {
+      const reason = String(req.body?.reason || 'Annulé par l’utilisateur');
+      dbUpdatePaymentTxStatus(tx.id, 'CANCELLED', {
+        cancelledAt: Date.now(),
+        failureReason: reason,
+      });
+      // If hosted checkout session, also cancel on SasPay best-effort
+      if (tx.rawPayload?.mode !== 'softpay' && tx.rawPayload?.sessionId && getSasPayKey()) {
+        saspayRequestV4(
+          'POST',
+          `/checkout-sessions/${encodeURIComponent(String(tx.rawPayload.sessionId))}/cancel/`,
+          {}
+        ).catch(() => {});
+      }
+    }
+    return res.json({ success: true, txId: tx.id, status: 'CANCELLED' });
+  });
+
   app.get('/api/payments/:txId/verify', async (req, res) => {
     const txId = String(req.params.txId || '').trim();
     const tx = dbGetPaymentTxById(txId) || dbGetPaymentTxByExternalRef(txId);
     if (!tx) {
       return res.status(404).json({ success: false, error: 'Transaction introuvable.' });
     }
-    if (String(tx.status).toUpperCase() === 'SUCCESS') {
+    const localStatus = String(tx.status || '').toUpperCase();
+    if (localStatus === 'SUCCESS') {
       const user = dbGetUserById(tx.userId);
       const publicUser = user ? formatPublicUser(user, readAppConfig()) : null;
       return res.json({
@@ -970,6 +1005,20 @@ export function registerAuthAndUserRoutes(app: express.Express, deps: AuthRoutes
         txId: tx.id,
         user: publicUser,
         entitlements: publicUser?.entitlements || null,
+      });
+    }
+    if (localStatus === 'FAILED' || localStatus === 'CANCELLED' || localStatus === 'EXPIRED') {
+      const failureReason =
+        tx.rawPayload?.webhookData?.failure_reason ||
+        tx.rawPayload?.providerData?.failure_reason ||
+        tx.rawPayload?.failureReason ||
+        (localStatus === 'CANCELLED' ? 'Transaction annulée.' : 'Paiement refusé par l’opérateur.');
+      return res.json({
+        success: true,
+        status: localStatus,
+        delivered: false,
+        txId: tx.id,
+        failureReason,
       });
     }
 
@@ -1037,7 +1086,19 @@ export function registerAuthAndUserRoutes(app: express.Express, deps: AuthRoutes
       }
 
       if (verifiedStatus === 'FAILED' || verifiedStatus === 'CANCELLED' || verifiedStatus === 'EXPIRED') {
-        dbUpdatePaymentTxStatus(tx.id, verifiedStatus, { providerData });
+        const failureReason =
+          providerData.failure_reason ||
+          providerData.reason ||
+          providerData.error_message ||
+          (verifiedStatus === 'CANCELLED' ? 'Transaction annulée.' : 'Paiement refusé par l’opérateur.');
+        dbUpdatePaymentTxStatus(tx.id, verifiedStatus, { providerData, failureReason });
+        return res.json({
+          success: true,
+          status: verifiedStatus,
+          delivered: false,
+          txId: tx.id,
+          failureReason,
+        });
       }
 
       return res.json({
@@ -1133,6 +1194,75 @@ export function registerAuthAndUserRoutes(app: express.Express, deps: AuthRoutes
   });
   app.post('/api/payments/webhook/sasspay', handleSasPayWebhook);
   app.post('/api/payments/webhook/saspay', handleSasPayWebhook);
+
+  // --- ADMIN: Payment Transactions History (Protected by adminAuthGuard) ---
+  app.get('/api/admin/payments/transactions', (req, res) => {
+    const limit = Math.min(500, Math.max(10, Number(req.query.limit) || 150));
+    const statusFilter = String(req.query.status || 'all').toUpperCase();
+    const appConfig = readAppConfig();
+    const users = dbReadUsers();
+    const userMap = new Map(users.map((u) => [u.id, formatPublicUser(u, appConfig)]));
+    const plans: any[] = Array.isArray(appConfig?.subscriptionConfig?.plans)
+      ? appConfig.subscriptionConfig.plans
+      : [];
+    const planMap = new Map(plans.map((p) => [String(p.id), p]));
+
+    const allTxs = dbReadRecentPaymentTxs(limit);
+    const enriched = allTxs.map((tx) => {
+      const u = userMap.get(tx.userId) || null;
+      const plan = planMap.get(tx.planId) || null;
+      const raw = tx.rawPayload || {};
+      const wh = raw.webhookData || raw.providerDetails || raw.providerData || {};
+      const status = String(tx.status || 'PENDING').toUpperCase();
+      return {
+        id: tx.id,
+        provider: tx.provider,
+        externalRef: tx.externalRef,
+        status,
+        mode: raw.mode || 'checkout',
+        planId: tx.planId,
+        planName: plan?.name || (tx.planId.includes('year') ? 'Koda PRO Annuel' : 'Koda PRO'),
+        durationHours: Number(raw.durationHours || plan?.durationHours || 720),
+        amountDisplay: raw.amountDecimal ? `${raw.amountDecimal} ${tx.currency}` : `${(tx.amountUnits / 100).toFixed(2)} ${tx.currency}`,
+        currency: tx.currency,
+        charged: wh.charged || null,
+        netAmount: wh.net_amount || raw.net_amount || null,
+        fee: wh.fee || null,
+        providerCurrency: wh.currency || tx.currency,
+        country: raw.country || wh.country || '',
+        network: raw.network || wh.network || '',
+        phone: tx.phone || wh.msisdn || '',
+        failureReason: wh.failure_reason || raw.failureReason || '',
+        createdAt: tx.createdAt,
+        updatedAt: tx.updatedAt,
+        user: u
+          ? {
+              id: u.id,
+              username: u.username,
+              email: u.email,
+              vipActive: u.vipActive,
+              vipTier: u.vipTier,
+              vipExpiresAt: u.vipExpiresAt,
+            }
+          : { id: tx.userId, username: 'Utilisateur inconnu', email: '', vipActive: false, vipTier: 'free', vipExpiresAt: 0 },
+      };
+    });
+
+    const filtered =
+      statusFilter && statusFilter !== 'ALL'
+        ? enriched.filter((t) => t.status === statusFilter)
+        : enriched;
+
+    const summary = {
+      total: enriched.length,
+      success: enriched.filter((t) => t.status === 'SUCCESS').length,
+      pending: enriched.filter((t) => t.status === 'PENDING').length,
+      failed: enriched.filter((t) => t.status === 'FAILED').length,
+      cancelled: enriched.filter((t) => t.status === 'CANCELLED' || t.status === 'EXPIRED').length,
+    };
+
+    res.json({ success: true, summary, transactions: filtered });
+  });
 
   // --- ADMIN: Users & Moderation (Protected by adminAuthGuard) ---
   app.get('/api/admin/users', (_req, res) => {

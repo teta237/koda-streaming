@@ -859,3 +859,14 @@ export function dbFindPaymentTxByIdempotencyKey(
   }
   return null;
 }
+
+
+export function dbReadRecentPaymentTxs(limit = 200): PaymentTransactionRecord[] {
+  const rows = getDb()
+    .prepare(
+      `SELECT * FROM payment_transactions
+       ORDER BY created_at DESC LIMIT ?`
+    )
+    .all(Math.max(1, Math.min(500, Number(limit) || 200)));
+  return rows.map(rowToPaymentTx);
+}

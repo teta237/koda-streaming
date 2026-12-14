@@ -1327,6 +1327,7 @@ export interface SasPayVerifyResponse {
   txId?: string;
   user?: any;
   entitlements?: any;
+  failureReason?: string;
   error?: string;
 }
 
@@ -1484,4 +1485,28 @@ export async function reconcileSasPayPayments(
     }
   } catch {}
   return { activated: false };
+}
+
+
+export async function cancelSasPayPayment(
+  txId: string,
+  reason = 'Annulé par l’utilisateur'
+): Promise<{ success: boolean; status?: string }> {
+  if (!txId) return { success: true };
+  const base = getBaseApiUrl();
+  const token = getAuthToken();
+  try {
+    const res = await fetch(`${base}/api/payments/${encodeURIComponent(txId)}/cancel`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      },
+      body: JSON.stringify({ reason }),
+    });
+    const data = await res.json().catch(() => ({}));
+    return { success: res.ok, status: data?.status };
+  } catch {
+    return { success: false };
+  }
 }

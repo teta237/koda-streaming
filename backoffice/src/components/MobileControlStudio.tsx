@@ -143,6 +143,37 @@ export const MobileControlStudio: React.FC<MobileControlStudioProps> = ({ showTo
     errors: string[];
   } | null>(null);
   const [isResendingApkPush, setIsResendingApkPush] = useState(false);
+  const [txList, setTxList] = useState<any[]>([]);
+  const [txSummary, setTxSummary] = useState<{ total: number; success: number; pending: number; failed: number; cancelled: number }>({
+    total: 0,
+    success: 0,
+    pending: 0,
+    failed: 0,
+    cancelled: 0,
+  });
+  const [txFilter, setTxFilter] = useState<'ALL' | 'SUCCESS' | 'PENDING' | 'FAILED' | 'CANCELLED'>('ALL');
+  const [isLoadingTx, setIsLoadingTx] = useState(false);
+
+  const loadPaymentTransactions = async (statusFilter = txFilter) => {
+    setIsLoadingTx(true);
+    try {
+      const res = await fetch(`/api/admin/payments/transactions?limit=150&status=${encodeURIComponent(statusFilter)}`);
+      if (res.ok) {
+        const data = await res.json();
+        if (data.success) {
+          setTxList(Array.isArray(data.transactions) ? data.transactions : []);
+          if (data.summary) setTxSummary(data.summary);
+        }
+      }
+    } catch {}
+    setIsLoadingTx(false);
+  };
+
+  useEffect(() => {
+    if (activeTab === 'vip') {
+      loadPaymentTransactions(txFilter);
+    }
+  }, [activeTab, txFilter]);
   const didInitVersionsRef = React.useRef(false);
 
   const formatPushStatsSummary = (ps: any) => {
@@ -1724,6 +1755,161 @@ export const MobileControlStudio: React.FC<MobileControlStudioProps> = ({ showTo
                   ))}
                 </div>
               </div>
+            </div>
+
+            {/* Payment Transactions History Card */}
+            <div className="bg-[#12141d] border border-zinc-800/80 rounded-2xl p-6 space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <h3 className="font-bebas text-2xl text-white tracking-wide flex items-center gap-2">
+                    <TrendingUp className="w-5 h-5 text-emerald-400" />
+                    HISTORIQUE DES TRANSACTIONS SASPAY ({txSummary.total})
+                  </h3>
+                  <p className="text-xs text-zinc-400 mt-0.5">
+                    Suivi complet en temps réel : paiements réussis, en attente, échoués et annulés avec détails client et abonnement.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => loadPaymentTransactions(txFilter)}
+                  disabled={isLoadingTx}
+                  className="px-3.5 py-2 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-xs font-bold text-white flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                >
+                  <RefreshCw className={`w-3.5 h-3.5 ${isLoadingTx ? 'animate-spin' : ''}`} />
+                  <span>Actualiser</span>
+                </button>
+              </div>
+
+              {/* KPI Summary Pills */}
+              <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
+                {[
+                  { key: 'ALL' as const, label: 'Toutes', count: txSummary.total, cls: 'bg-zinc-900 border-zinc-700 text-white' },
+                  { key: 'SUCCESS' as const, label: 'Réussies', count: txSummary.success, cls: 'bg-emerald-950/50 border-emerald-500/40 text-emerald-300' },
+                  { key: 'PENDING' as const, label: 'En attente', count: txSummary.pending, cls: 'bg-amber-950/50 border-amber-500/40 text-amber-300' },
+                  { key: 'FAILED' as const, label: 'Échouées', count: txSummary.failed, cls: 'bg-rose-950/50 border-rose-500/40 text-rose-300' },
+                  { key: 'CANCELLED' as const, label: 'Annulées', count: txSummary.cancelled, cls: 'bg-zinc-900/70 border-zinc-700 text-zinc-300' },
+                ].map((pill) => (
+                  <button
+                    key={pill.key}
+                    type="button"
+                    onClick={() => setTxFilter(pill.key)}
+                    className={`p-2.5 rounded-xl border text-left transition-all cursor-pointer ${pill.cls} ${
+                      txFilter === pill.key ? 'ring-2 ring-yellow-400/70' : 'opacity-80 hover:opacity-100'
+                    }`}
+                  >
+                    <div className="text-[10px] font-bold uppercase tracking-wider opacity-80">{pill.label}</div>
+                    <div className="text-lg font-black font-mono mt-0.5">{pill.count}</div>
+                  </button>
+                ))}
+              </div>
+
+              {/* Transactions Table */}
+              {isLoadingTx ? (
+                <div className="py-10 text-center text-xs text-zinc-400">Chargement de l&apos;historique...</div>
+              ) : txList.length === 0 ? (
+                <div className="py-10 text-center text-xs text-zinc-500 bg-black/30 rounded-xl border border-zinc-800">
+                  Aucune transaction enregistrée pour ce filtre.
+                </div>
+              ) : (
+                <div className="overflow-x-auto rounded-xl border border-zinc-800">
+                  <table className="w-full text-left border-collapse text-xs">
+                    <thead>
+                      <tr className="bg-black/70 text-[10px] uppercase tracking-wider text-zinc-400 border-b border-zinc-800">
+                        <th className="py-2.5 px-3">Date &amp; Heure</th>
+                        <th className="py-2.5 px-3">Client</th>
+                        <th className="py-2.5 px-3">Abonnement &amp; Montant</th>
+                        <th className="py-2.5 px-3">Opérateur / Mode</th>
+                        <th className="py-2.5 px-3">Statut &amp; Détails</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-zinc-800/80 bg-black/30">
+                      {txList.map((tx) => {
+                        const dt = tx.createdAt ? new Date(tx.createdAt) : null;
+                        const statusColor =
+                          tx.status === 'SUCCESS'
+                            ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40'
+                            : tx.status === 'PENDING'
+                              ? 'bg-amber-500/20 text-amber-300 border-amber-500/40'
+                              : tx.status === 'FAILED'
+                                ? 'bg-rose-500/20 text-rose-300 border-rose-500/40'
+                                : 'bg-zinc-700/40 text-zinc-300 border-zinc-600';
+                        const statusLabel =
+                          tx.status === 'SUCCESS'
+                            ? 'RÉUSSI'
+                            : tx.status === 'PENDING'
+                              ? 'EN ATTENTE'
+                              : tx.status === 'FAILED'
+                                ? 'ÉCHOUÉ'
+                                : 'ANNULÉ';
+                        return (
+                          <tr key={tx.id} className="hover:bg-white/[0.02] align-top">
+                            <td className="py-2.5 px-3 whitespace-nowrap font-mono text-[11px] text-zinc-300">
+                              <div>{dt ? dt.toLocaleDateString('fr-FR') : '-'}</div>
+                              <div className="text-[10px] text-zinc-500">{dt ? dt.toLocaleTimeString('fr-FR') : ''}</div>
+                              <div className="text-[9px] text-zinc-600 mt-0.5">{tx.id.slice(0, 18)}</div>
+                            </td>
+                            <td className="py-2.5 px-3">
+                              <div className="font-bold text-white">{tx.user?.username || 'Client'}</div>
+                              <div className="text-[11px] text-zinc-400">{tx.user?.email || '—'}</div>
+                              {tx.phone && (
+                                <div className="text-[10.5px] font-mono text-cyan-300 mt-0.5">{tx.phone}</div>
+                              )}
+                            </td>
+                            <td className="py-2.5 px-3">
+                              <div className="font-bold text-yellow-300">{tx.planName}</div>
+                              <div className="font-mono text-white font-bold">{tx.amountDisplay}</div>
+                              {(tx.charged || tx.netAmount) && (
+                                <div className="text-[10px] text-zinc-400 mt-0.5">
+                                  {tx.charged ? `Débité: ${tx.charged} ${tx.providerCurrency}` : ''}
+                                  {tx.netAmount ? ` • Net: ${tx.netAmount} ${tx.providerCurrency}` : ''}
+                                </div>
+                              )}
+                              {tx.user?.vipExpiresAt > Date.now() && (
+                                <div className="text-[10px] text-emerald-400 mt-0.5">
+                                  PRO jusqu&apos;au {new Date(tx.user.vipExpiresAt).toLocaleDateString('fr-FR')}
+                                </div>
+                              )}
+                            </td>
+                            <td className="py-2.5 px-3 whitespace-nowrap">
+                              <span className="px-2 py-0.5 rounded bg-zinc-800 text-zinc-200 text-[10px] font-bold uppercase">
+                                {tx.mode === 'softpay' ? 'Mobile Money' : 'Checkout'}
+                              </span>
+                              {(tx.country || tx.network) && (
+                                <div className="text-[10.5px] text-zinc-400 mt-1 font-mono">
+                                  {tx.country} {tx.network ? `• ${tx.network}` : ''}
+                                </div>
+                              )}
+                            </td>
+                            <td className="py-2.5 px-3">
+                              <span className={`inline-block px-2 py-0.5 rounded-full border text-[10px] font-black ${statusColor}`}>
+                                {statusLabel}
+                              </span>
+                              {tx.failureReason && (
+                                <div className="text-[10.5px] text-rose-300 mt-1 max-w-[200px]">
+                                  {tx.failureReason}
+                                </div>
+                              )}
+                              {tx.status === 'PENDING' && (
+                                <button
+                                  type="button"
+                                  onClick={async () => {
+                                    await fetch(`/api/payments/${encodeURIComponent(tx.id)}/verify`);
+                                    loadPaymentTransactions(txFilter);
+                                    showToast('Statut vérifié auprès de SasPay');
+                                  }}
+                                  className="mt-1.5 block px-2 py-1 rounded bg-amber-500/20 hover:bg-amber-500/30 text-amber-200 text-[10px] font-bold cursor-pointer"
+                                >
+                                  Vérifier sur SasPay
+                                </button>
+                              )}
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              )}
             </div>
 
             {/* Live TV (IPTV) Readiness Card */}
