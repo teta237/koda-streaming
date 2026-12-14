@@ -14722,10 +14722,11 @@ app.get("/api/mobile/ota/check", (req, res) => {
   }
   const proto = req.headers["x-forwarded-proto"] || req.protocol || "http";
   const host = req.get("host") || "localhost:3005";
-  const publicBase = host.includes("sslip.io") || Boolean(req.headers["x-real-client-ip"]) || Boolean(req.headers["cf-connecting-ip"]) ? "https://koda-edge-api.koda-app-stream.workers.dev" : `${proto}://${host}`;
+  const isLocalHost = host.startsWith("localhost") || host.startsWith("127.0.0.1");
+  const otaFilesBase = isLocalHost ? `${proto}://${host}` : (process.env.OTA_FILES_ORIGIN || "http://92.4.142.34:3000").replace(/\/+$/, "");
   const files = updateAvailable ? distFiles.map((relPath) => ({
     path: relPath,
-    url: `${publicBase}/ota-files/${relPath}`
+    url: `${otaFilesBase}/ota-files/${relPath}`
   })) : [];
   res.setHeader("Cache-Control", "no-store");
   res.json({
