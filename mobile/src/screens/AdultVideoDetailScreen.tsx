@@ -149,10 +149,18 @@ export const AdultVideoDetailScreen: React.FC<AdultVideoDetailScreenProps> = ({
   const [replyingTo, setReplyingTo] = useState<{ id: string; author: string } | null>(null);
   const [isSubmittingComment, setIsSubmittingComment] = useState<boolean>(false);
 
-  // Similar Videos (>= 9, diversified across categories)
-  const [similarVideos, setSimilarVideos] = useState<AdultVideoItem[]>([]);
-  const [loadingSimilar, setLoadingSimilar] = useState<boolean>(true);
-  const similarPreview = useAdultGrazePreview(similarVideos, !loadingSimilar && similarVideos.length > 0);
+  // Similar Videos (>= 9, diversified across categories) — hydrate immediately from fallbackVideos so covers load at t=0ms
+  const [similarVideos, setSimilarVideos] = useState<AdultVideoItem[]>(() =>
+    (fallbackVideos || []).filter((x) => x.id !== video.id).slice(0, 12)
+  );
+  const [loadingSimilar, setLoadingSimilar] = useState<boolean>(
+    () => !(fallbackVideos && fallbackVideos.length > 0)
+  );
+  const similarPreview = useAdultGrazePreview(
+    similarVideos,
+    !loadingSimilar && similarVideos.length > 0,
+    false
+  );
 
   const embedUrl = useMemo(() => getAdultEmbedUrl(video), [video]);
   const thumbUrl = useMemo(() => resolveAdultThumbUrl(video.thumbnail), [video.thumbnail]);

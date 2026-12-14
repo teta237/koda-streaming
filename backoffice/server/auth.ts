@@ -302,7 +302,7 @@ export function computeUserEntitlements(user: Partial<UserRecord> | null | undef
     pipMode: true,
     commercializationEnabled,
     paymentProvider: 'sasspay',
-    paymentConfigured: Boolean((process.env.SASSPAY_API_KEY || '').trim()),
+    paymentConfigured: Boolean((process.env.SASPAY_API_KEY || process.env.SASSPAY_API_KEY || '').trim()),
   };
 }
 

@@ -2,13 +2,11 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Heart, Loader2, Play } from 'lucide-react';
 import {
   AdultVideoItem,
-  getAdultEmbedUrl,
   getBaseApiUrl,
   resolveAdultThumbUrl,
 } from '../services/api';
 import {
   ResolvedAdultPreview,
-  prefetchAdultStream,
   resolveAdultPreview,
 } from '../services/nativeStreamExtractor';
 import { ProgressiveImage } from './ProgressiveImage';
@@ -17,7 +15,11 @@ export interface ActiveAdultPreview extends ResolvedAdultPreview {
   id: string;
 }
 
-export function useAdultGrazePreview(videos: AdultVideoItem[], enabled = true) {
+export function useAdultGrazePreview(
+  videos: AdultVideoItem[],
+  enabled = true,
+  proactivePreload = true
+) {
   const [activePreviewId, setActivePreviewId] = useState<string | null>(null);
   const [activePreviewData, setActivePreviewData] = useState<ActiveAdultPreview | null>(null);
   const [previewPlayingId, setPreviewPlayingId] = useState<string | null>(null);
@@ -48,7 +50,6 @@ export function useAdultGrazePreview(videos: AdultVideoItem[], enabled = true) {
   const activateCard = useCallback((video: AdultVideoItem) => {
     if (!video?.id) return;
     lastDirectTouchAtRef.current = Date.now();
-    prefetchAdultStream(getAdultEmbedUrl(video));
     setActivePreviewId((cur) => (cur === video.id ? cur : video.id));
   }, []);
 
@@ -85,12 +86,12 @@ export function useAdultGrazePreview(videos: AdultVideoItem[], enabled = true) {
     [activateCard]
   );
 
-  // Proactive background preview pre-resolution for first 6 items (batches of 2)
+  // Proactive background preview pre-resolution ONLY when no main video is competing for bandwidth
   useEffect(() => {
-    if (!enabled || videos.length === 0) return;
+    if (!enabled || !proactivePreload || videos.length === 0) return;
     let cancelled = false;
     const base = getBaseApiUrl();
-    const batchTarget = videos.slice(0, 6);
+    const batchTarget = videos.slice(0, 4);
     (async () => {
       for (let i = 0; i < batchTarget.length; i += 2) {
         if (cancelled) return;
@@ -103,7 +104,7 @@ export function useAdultGrazePreview(videos: AdultVideoItem[], enabled = true) {
     return () => {
       cancelled = true;
     };
-  }, [enabled, videos]);
+  }, [enabled, proactivePreload, videos]);
 
   // IntersectionObserver auto-preview during scroll (yields to direct finger-graze for 1.2s)
   useEffect(() => {
@@ -269,7 +270,7 @@ export const AdultPreviewCard: React.FC<AdultPreviewCardProps> = ({
         <ProgressiveImage
           src={thumbUrl}
           alt={video.title}
-          priority={index < 6}
+          priority={index < 12}
           containerClassName="relative w-full h-full overflow-hidden bg-[#18181f]"
           className="w-full h-full object-cover"
           fallback={

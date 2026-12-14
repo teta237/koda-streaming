@@ -1,16 +1,24 @@
 import type express from 'express';
+import crypto from 'crypto';
+import https from 'https';
 import {
   dbDeleteUser,
   dbGetCommentsForMedia,
+  dbGetPaymentTxByExternalRef,
+  dbGetPaymentTxById,
   dbGetSqliteStats,
   dbGetUserByEmail,
   dbGetUserById,
+  dbInsertPaymentTx,
   dbLogAnalyticsEvent,
   dbLogEntitlement,
+  dbMarkPaymentTxSuccessOnce,
   dbReadCommentsMap,
   dbReadUsers,
   dbSaveCommentsForMedia,
+  dbUpdatePaymentTxStatus,
   dbUpsertUser,
+  PaymentTransactionRecord,
 } from '../db';
 import {
   computeUserEntitlements,
@@ -272,9 +280,121 @@ export function registerAuthAndUserRoutes(app: express.Express, deps: AuthRoutes
     return res.json({ success: true, user: publicUser, entitlements: publicUser.entitlements });
   });
 
-  // --- Payment Hooks (Ready for SassPay API Integration) ---
+  // --- SasPay REST v1 Integration (https://api.saspay.me/api/v1) ---
+  const getSasPayKey = () =>
+    String(process.env.SASPAY_API_KEY || process.env.SASSPAY_API_KEY || '').trim();
+  const getSasPayWebhookSecret = () =>
+    String(process.env.SASPAY_WEBHOOK_SECRET || process.env.SASSPAY_WEBHOOK_SECRET || '').trim();
+  const getPublicAppUrl = () =>
+    String(process.env.APP_URL || 'https://koda-edge-api.koda-app-stream.workers.dev').replace(/\/+$/, '');
+
+  const mapCurrencyToIso = (rawCurrency: string): string => {
+    const c = String(rawCurrency || 'EUR').trim().toUpperCase();
+    if (c === '€' || c === 'EUR') return 'EUR';
+    if (c === '$' || c === 'USD') return 'USD';
+    if (c === 'FCFA' || c === 'XOF' || c === 'CFA') return 'XOF';
+    if (c === 'XAF') return 'XAF';
+    return c;
+  };
+
+  const saspayRequestV4 = (
+    method: 'GET' | 'POST',
+    apiPath: string,
+    payload?: Record<string, any>,
+    extraHeaders?: Record<string, string>
+  ): Promise<{ status: number; data: any }> => {
+    return new Promise((resolve, reject) => {
+      const apiKey = getSasPayKey();
+      const bodyStr = payload ? JSON.stringify(payload) : '';
+      const headers: Record<string, string> = {
+        Accept: 'application/json',
+        ...(apiKey ? { Authorization: `Bearer ${apiKey}` } : {}),
+        ...(bodyStr ? { 'Content-Type': 'application/json', 'Content-Length': String(Buffer.byteLength(bodyStr)) } : {}),
+        ...(extraHeaders || {}),
+      };
+      const req = https.request(
+        {
+          hostname: 'api.saspay.me',
+          path: `/api/v1${apiPath}`,
+          method,
+          family: 4,
+          timeout: 15000,
+          headers,
+        },
+        (resp) => {
+          const chunks: Buffer[] = [];
+          resp.on('data', (c) => chunks.push(Buffer.isBuffer(c) ? c : Buffer.from(c)));
+          resp.on('end', () => {
+            const raw = Buffer.concat(chunks).toString('utf8');
+            let parsed: any = {};
+            try {
+              parsed = raw ? JSON.parse(raw) : {};
+            } catch {
+              parsed = { raw };
+            }
+            resolve({ status: resp.statusCode || 500, data: parsed });
+          });
+        }
+      );
+      req.on('timeout', () => {
+        req.destroy();
+        reject(new Error('SasPay API timeout'));
+      });
+      req.on('error', (err) => reject(err));
+      if (bodyStr) req.write(bodyStr);
+      req.end();
+    });
+  };
+
+  const grantProEntitlementOnce = (
+    tx: PaymentTransactionRecord,
+    providerDetails: Record<string, any>,
+    sourceLabel: string
+  ) => {
+    const charged = providerDetails.charged ?? providerDetails.amount ?? tx.rawPayload?.amountDecimal;
+    const netAmount = providerDetails.net_amount ?? providerDetails.netAmount ?? null;
+    const firstTime = dbMarkPaymentTxSuccessOnce(
+      tx.id,
+      {
+        charged,
+        net_amount: netAmount,
+        verifiedAt: Date.now(),
+        providerDetails,
+      },
+      providerDetails.payment_id || providerDetails.id || tx.externalRef
+    );
+
+    const user = dbGetUserById(tx.userId);
+    if (!user) return { delivered: false, user: null };
+
+    if (firstTime) {
+      const durationHours = Math.max(1, Number(tx.rawPayload?.durationHours || 720));
+      const now = Date.now();
+      const baseExp = Math.max(now, Number(user.vipExpiresAt || 0));
+      const nextExp = baseExp + durationHours * 3600 * 1000;
+      const tier = tx.planId.includes('year') || tx.planId.includes('annual') ? 'vip_annual' : 'vip_monthly';
+      user.vipExpiresAt = nextExp;
+      user.vipTier = tier;
+      dbUpsertUser(user);
+      dbLogEntitlement({
+        userId: user.id,
+        source: sourceLabel,
+        planId: tier,
+        deltaHours: durationHours,
+        expiresAt: nextExp,
+        note: `SasPay ${tx.id} (charged=${charged ?? ''}, net=${netAmount ?? ''})`,
+      });
+      const publicUser = formatPublicUser(user, readAppConfig());
+      safeFirestoreSet?.('users', user.id, { ...publicUser, passwordHash: user.passwordHash });
+      return { delivered: true, user: publicUser };
+    }
+
+    return { delivered: false, user: formatPublicUser(user, readAppConfig()) };
+  };
+
   app.get('/api/payments/config', (_req, res) => {
-    const configured = Boolean((process.env.SASSPAY_API_KEY || '').trim());
+    const configured = Boolean(getSasPayKey());
+    const webhookConfigured = Boolean(getSasPayWebhookSecret());
     const subCfg = readAppConfig()?.subscriptionConfig || {};
     const currency = String(subCfg.currency || '€');
     const referencePrice = Number(subCfg.referencePrice ?? 1.99);
@@ -288,6 +408,7 @@ export function registerAuthAndUserRoutes(app: express.Express, deps: AuthRoutes
             priceAmount: Number(p.priceAmount ?? referencePrice),
             price: String(p.price || `${referencePrice.toFixed(2).replace('.', ',')} ${currency} / mois`),
             currency,
+            isoCurrency: mapCurrencyToIso(currency),
             durationHours: Number(p.durationHours || 720),
           }))
       : [
@@ -297,23 +418,46 @@ export function registerAuthAndUserRoutes(app: express.Express, deps: AuthRoutes
             priceAmount: referencePrice,
             price: `${referencePrice.toFixed(2).replace('.', ',')} ${currency} / mois`,
             currency,
+            isoCurrency: mapCurrencyToIso(currency),
             durationHours: 720,
           },
         ];
 
     res.json({
       success: true,
-      provider: 'sasspay',
+      provider: 'saspay',
       configured,
+      webhookConfigured,
       commercializationEnabled,
-      methods: ['MTN MoMo', 'Orange Money', 'Carte bancaire'],
+      methods: ['MTN MoMo', 'Orange Money', 'Wave', 'Carte bancaire'],
       currency,
+      isoCurrency: mapCurrencyToIso(currency),
       referencePrice,
       plans: dynamicPlans,
     });
   });
 
-  app.post('/api/payments/initiate', (req, res) => {
+  app.get('/api/payments/health', async (_req, res) => {
+    const configured = Boolean(getSasPayKey());
+    if (!configured) {
+      return res.status(503).json({ success: false, configured: false, error: 'SASPAY_API_KEY manquante' });
+    }
+    try {
+      const rates = await saspayRequestV4('GET', '/pricing/my-rates/');
+      const count = Array.isArray(rates.data?.data) ? rates.data.data.length : 0;
+      return res.json({
+        success: rates.status >= 200 && rates.status < 300,
+        configured: true,
+        webhookConfigured: Boolean(getSasPayWebhookSecret()),
+        httpStatus: rates.status,
+        availableNetworksCount: count,
+      });
+    } catch (err: any) {
+      return res.status(502).json({ success: false, configured: true, error: err?.message || 'SasPay unreachable' });
+    }
+  });
+
+  app.post('/api/payments/initiate', async (req, res) => {
     const subCfg = readAppConfig()?.subscriptionConfig || {};
     if (subCfg.enabled === false) {
       return res.status(403).json({
@@ -323,36 +467,294 @@ export function registerAuthAndUserRoutes(app: express.Express, deps: AuthRoutes
       });
     }
     const jwtPayload = extractUserJwt(req);
-    if (!jwtPayload) {
+    const fallbackUserId = String(req.body?.userId || '').trim();
+    const effectiveUserId = jwtPayload?.sub || fallbackUserId;
+    if (!effectiveUserId) {
       return res.status(401).json({
         success: false,
-        error: 'Connexion compte requise pour initier un paiement Mobile Money.',
+        error: 'Connexion compte requise pour initier un paiement.',
       });
     }
-    const configured = Boolean((process.env.SASSPAY_API_KEY || '').trim());
-    if (!configured) {
+    const user = dbGetUserById(effectiveUserId);
+    if (!user) {
+      return res.status(404).json({ success: false, error: 'Compte utilisateur introuvable.' });
+    }
+    if (!getSasPayKey()) {
       return res.status(503).json({
         success: false,
         configured: false,
-        provider: 'sasspay',
-        error: 'Passerelle de paiement SassPay en attente de configuration API.',
+        provider: 'saspay',
+        error: 'Passerelle de paiement SasPay en attente de configuration API.',
       });
     }
-    return res.status(501).json({
-      success: false,
-      configured: true,
-      provider: 'sasspay',
-      error: 'Flux de requête SassPay prêt à être finalisé avec la documentation officielle.',
-    });
+
+    const requestedPlanId = String(req.body?.planId || 'vip-monthly').trim();
+    const plans: any[] = Array.isArray(subCfg.plans) ? subCfg.plans : [];
+    const matchedPlan =
+      plans.find((p) => p && String(p.id) === requestedPlanId && p.id !== 'free' && p.enabled !== false) ||
+      plans.find((p) => p && p.id !== 'free' && p.enabled !== false);
+
+    const priceAmount = Number(matchedPlan?.priceAmount ?? subCfg.referencePrice ?? 1.99);
+    const amountDecimal = Math.max(0.01, priceAmount).toFixed(2);
+    const isoCurrency = mapCurrencyToIso(String(subCfg.currency || 'EUR'));
+    const durationHours = Number(matchedPlan?.durationHours || 720);
+    const planId = String(matchedPlan?.id || requestedPlanId || 'vip-monthly');
+    const planName = String(matchedPlan?.name || 'Koda PRO');
+
+    const txId = `koda_tx_${Date.now()}_${crypto.randomBytes(4).toString('hex')}`;
+    const idempotencyKey = crypto.randomUUID();
+    const returnUrl = `${getPublicAppUrl()}/app/?payment_tx=${encodeURIComponent(txId)}`;
+
+    try {
+      const payload: Record<string, any> = {
+        amount: amountDecimal,
+        currency: isoCurrency,
+        description: `Abonnement ${planName} (${txId})`,
+        customer_email: user.email || `${user.username}@koda.app`,
+        customer_name: user.username || 'Client Koda',
+        return_url: returnUrl,
+        metadata: {
+          txId,
+          userId: user.id,
+          planId,
+          durationHours,
+        },
+      };
+      if (req.body?.phone) {
+        payload.customer_phone = String(req.body.phone).trim();
+      }
+      if (req.body?.country) {
+        payload.country = String(req.body.country).trim().toUpperCase();
+      }
+
+      const resp = await saspayRequestV4('POST', '/checkout-sessions/', payload, {
+        'Idempotency-Key': idempotencyKey,
+      });
+
+      if (resp.status === 401 || resp.status === 403) {
+        return res.status(502).json({
+          success: false,
+          error: 'Configuration API SasPay refusée côté serveur. Contactez le support.',
+        });
+      }
+      if (resp.status === 429) {
+        return res.status(429).json({
+          success: false,
+          error: 'Trop de requêtes de paiement. Veuillez patienter quelques secondes.',
+        });
+      }
+      if (resp.status < 200 || resp.status >= 300) {
+        const msg =
+          resp.data?.error?.message ||
+          resp.data?.detail ||
+          (typeof resp.data === 'object' ? JSON.stringify(resp.data).slice(0, 200) : 'Erreur SasPay');
+        return res.status(resp.status >= 400 && resp.status < 500 ? 400 : 502).json({
+          success: false,
+          error: `Impossible de créer la session de paiement : ${msg}`,
+        });
+      }
+
+      const sessionData = resp.data?.data || resp.data || {};
+      const sessionId = String(sessionData.id || sessionData.slug || '');
+      const checkoutUrl = String(sessionData.checkout_url || sessionData.url || '');
+      if (!checkoutUrl) {
+        return res.status(502).json({
+          success: false,
+          error: 'URL de paiement SasPay absente dans la réponse.',
+        });
+      }
+
+      const now = Date.now();
+      dbInsertPaymentTx({
+        id: txId,
+        provider: 'saspay',
+        externalRef: sessionId || txId,
+        userId: user.id,
+        planId,
+        amountUnits: Math.round(priceAmount * 100),
+        currency: isoCurrency,
+        phone: String(req.body?.phone || ''),
+        status: 'PENDING',
+        rawPayload: {
+          idempotencyKey,
+          amountDecimal,
+          durationHours,
+          sessionId,
+          slug: sessionData.slug || '',
+          checkoutUrl,
+        },
+        createdAt: now,
+        updatedAt: now,
+      });
+
+      return res.json({
+        success: true,
+        provider: 'saspay',
+        txId,
+        sessionId,
+        checkoutUrl,
+        amount: amountDecimal,
+        currency: isoCurrency,
+        planId,
+        planName,
+      });
+    } catch (err: any) {
+      return res.status(502).json({
+        success: false,
+        error: err?.message || 'Erreur réseau vers la passerelle SasPay.',
+      });
+    }
   });
 
-  app.post('/api/payments/webhook/sasspay', (_req, res) => {
-    return res.status(501).json({
-      success: false,
-      provider: 'sasspay',
-      error: 'Webhook SassPay en attente de configuration des clés et signature API.',
-    });
+  app.get('/api/payments/:txId/verify', async (req, res) => {
+    const txId = String(req.params.txId || '').trim();
+    const tx = dbGetPaymentTxById(txId) || dbGetPaymentTxByExternalRef(txId);
+    if (!tx) {
+      return res.status(404).json({ success: false, error: 'Transaction introuvable.' });
+    }
+    if (String(tx.status).toUpperCase() === 'SUCCESS') {
+      const user = dbGetUserById(tx.userId);
+      const publicUser = user ? formatPublicUser(user, readAppConfig()) : null;
+      return res.json({
+        success: true,
+        status: 'SUCCESS',
+        delivered: true,
+        txId: tx.id,
+        user: publicUser,
+        entitlements: publicUser?.entitlements || null,
+      });
+    }
+
+    if (!getSasPayKey()) {
+      return res.status(503).json({ success: false, error: 'SasPay non configuré.' });
+    }
+
+    try {
+      const sessionId = String(tx.rawPayload?.sessionId || tx.externalRef || '');
+      let verifiedStatus = 'PENDING';
+      let providerData: Record<string, any> = {};
+
+      if (sessionId) {
+        const sessResp = await saspayRequestV4(
+          'GET',
+          `/checkout-sessions/${encodeURIComponent(sessionId)}/status/`
+        );
+        if (sessResp.status >= 200 && sessResp.status < 300) {
+          const sData = sessResp.data?.data || sessResp.data || {};
+          providerData = { ...providerData, ...sData };
+          const paymentId = String(sData.payment_id || sData.payment?.id || '');
+          const sStatus = String(sData.status || sData.payment_status || '').toUpperCase();
+
+          if (paymentId) {
+            const payResp = await saspayRequestV4(
+              'GET',
+              `/payments/${encodeURIComponent(paymentId)}/verify/`
+            );
+            if (payResp.status >= 200 && payResp.status < 300) {
+              const pData = payResp.data?.data || payResp.data || {};
+              providerData = { ...providerData, ...pData, payment_id: paymentId };
+              verifiedStatus = String(pData.status || sStatus || 'PENDING').toUpperCase();
+            }
+          } else if (sStatus === 'SUCCESS' || sStatus === 'COMPLETED' || sStatus === 'PAID') {
+            verifiedStatus = 'SUCCESS';
+          } else if (sStatus === 'FAILED' || sStatus === 'EXPIRED' || sStatus === 'CANCELLED') {
+            verifiedStatus = sStatus;
+          }
+        }
+      }
+
+      if (verifiedStatus === 'SUCCESS') {
+        const granted = grantProEntitlementOnce(tx, providerData, 'saspay:verify');
+        return res.json({
+          success: true,
+          status: 'SUCCESS',
+          delivered: true,
+          txId: tx.id,
+          user: granted.user,
+          entitlements: granted.user?.entitlements || null,
+        });
+      }
+
+      if (verifiedStatus === 'FAILED' || verifiedStatus === 'CANCELLED' || verifiedStatus === 'EXPIRED') {
+        dbUpdatePaymentTxStatus(tx.id, verifiedStatus, { providerData });
+      }
+
+      return res.json({
+        success: true,
+        status: verifiedStatus,
+        delivered: false,
+        txId: tx.id,
+      });
+    } catch (err: any) {
+      return res.status(502).json({
+        success: false,
+        error: err?.message || 'Erreur lors de la vérification du paiement.',
+      });
+    }
   });
+
+  const handleSasPayWebhook = (req: express.Request, res: express.Response) => {
+    const secret = getSasPayWebhookSecret();
+    if (!secret) {
+      return res.status(503).json({
+        success: false,
+        error: 'SASPAY_WEBHOOK_SECRET non configuré sur le serveur.',
+      });
+    }
+
+    const signature = String(req.headers['x-webhook-signature'] || '').trim().toLowerCase();
+    const timestamp = String(req.headers['x-webhook-timestamp'] || '').trim();
+    const eventName = String(req.headers['x-webhook-event'] || req.body?.event || '').trim();
+    const rawBody: Buffer =
+      (req as any).rawBody && Buffer.isBuffer((req as any).rawBody)
+        ? (req as any).rawBody
+        : Buffer.from(JSON.stringify(req.body || {}), 'utf8');
+
+    const tsNum = Number(timestamp);
+    if (!signature || !timestamp || !Number.isFinite(tsNum) || Math.abs(Date.now() / 1000 - tsNum) > 300) {
+      return res.status(401).json({ success: false, error: 'Timestamp ou signature webhook invalide' });
+    }
+
+    const signedBuffer = Buffer.concat([Buffer.from(`${timestamp}.`, 'utf8'), rawBody]);
+    const expectedSig = crypto.createHmac('sha256', secret).update(signedBuffer).digest('hex').toLowerCase();
+    const sigBuf = Buffer.from(signature, 'utf8');
+    const expBuf = Buffer.from(expectedSig, 'utf8');
+    if (sigBuf.length !== expBuf.length || !crypto.timingSafeEqual(sigBuf, expBuf)) {
+      return res.status(401).json({ success: false, error: 'Signature HMAC webhook invalide' });
+    }
+
+    // Respond quickly 2xx then process idempotently
+    res.status(200).json({ success: true, received: true, event: eventName });
+
+    setImmediate(() => {
+      try {
+        if (eventName === 'webhook.test') {
+          console.log('[SasPay Webhook] webhook.test vérifié avec succès.');
+          return;
+        }
+        const data = req.body?.data || {};
+        const meta = data.metadata || {};
+        const txId = String(meta.txId || '');
+        const extRef = String(data.checkout_session_id || data.session_id || data.id || '');
+        const tx = (txId ? dbGetPaymentTxById(txId) : null) || (extRef ? dbGetPaymentTxByExternalRef(extRef) : null);
+        if (!tx) {
+          console.warn(`[SasPay Webhook] Transaction non trouvée pour event=${eventName} ref=${extRef || txId}`);
+          return;
+        }
+        if (eventName === 'transaction.success' || String(data.status || '').toUpperCase() === 'SUCCESS') {
+          const granted = grantProEntitlementOnce(tx, data, 'saspay:webhook');
+          console.log(`[SasPay Webhook] transaction.success tx=${tx.id} delivered=${granted.delivered}`);
+        } else if (eventName === 'transaction.failed' || eventName === 'transaction.cancelled') {
+          dbUpdatePaymentTxStatus(tx.id, eventName === 'transaction.cancelled' ? 'CANCELLED' : 'FAILED', { webhookData: data });
+        }
+      } catch (err) {
+        console.error('[SasPay Webhook] Erreur traitement asynchrone:', err);
+      }
+    });
+  };
+
+  app.post('/api/payments/webhook/sasspay', handleSasPayWebhook);
+  app.post('/api/payments/webhook/saspay', handleSasPayWebhook);
 
   // --- ADMIN: Users & Moderation (Protected by adminAuthGuard) ---
   app.get('/api/admin/users', (_req, res) => {

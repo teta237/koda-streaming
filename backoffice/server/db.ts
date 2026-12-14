@@ -715,3 +715,112 @@ export function migrateLegacyJsonToSqlite(): void {
     );
   }
 }
+
+
+export interface PaymentTransactionRecord {
+  id: string;
+  provider: string;
+  externalRef: string;
+  userId: string;
+  planId: string;
+  amountUnits: number;
+  currency: string;
+  phone: string;
+  status: string;
+  rawPayload: Record<string, any>;
+  createdAt: number;
+  updatedAt: number;
+}
+
+function rowToPaymentTx(row: any): PaymentTransactionRecord {
+  let rawPayload: Record<string, any> = {};
+  try {
+    rawPayload = JSON.parse(row.raw_payload_json || '{}');
+  } catch {}
+  return {
+    id: String(row.id),
+    provider: String(row.provider),
+    externalRef: String(row.external_ref || ''),
+    userId: String(row.user_id),
+    planId: String(row.plan_id),
+    amountUnits: Number(row.amount_fcfa || 0),
+    currency: String(row.currency || 'EUR'),
+    phone: String(row.phone || ''),
+    status: String(row.status || 'PENDING'),
+    rawPayload,
+    createdAt: Number(row.created_at || 0),
+    updatedAt: Number(row.updated_at || 0),
+  };
+}
+
+export function dbInsertPaymentTx(tx: PaymentTransactionRecord): void {
+  const db = getDb();
+  db.prepare(
+    `INSERT OR REPLACE INTO payment_transactions
+      (id, provider, external_ref, user_id, plan_id, amount_fcfa, currency, phone, status, raw_payload_json, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+  ).run(
+    tx.id,
+    tx.provider,
+    tx.externalRef || null,
+    tx.userId,
+    tx.planId,
+    Math.round(tx.amountUnits),
+    tx.currency,
+    tx.phone || '',
+    tx.status,
+    JSON.stringify(tx.rawPayload || {}),
+    tx.createdAt,
+    tx.updatedAt
+  );
+}
+
+export function dbGetPaymentTxById(id: string): PaymentTransactionRecord | null {
+  const row = getDb().prepare('SELECT * FROM payment_transactions WHERE id = ?').get(String(id));
+  return row ? rowToPaymentTx(row) : null;
+}
+
+export function dbGetPaymentTxByExternalRef(externalRef: string): PaymentTransactionRecord | null {
+  if (!externalRef) return null;
+  const row = getDb()
+    .prepare('SELECT * FROM payment_transactions WHERE external_ref = ?')
+    .get(String(externalRef));
+  return row ? rowToPaymentTx(row) : null;
+}
+
+export function dbUpdatePaymentTxStatus(
+  id: string,
+  status: string,
+  patchPayload?: Record<string, any>,
+  externalRef?: string
+): void {
+  const cur = dbGetPaymentTxById(id);
+  if (!cur) return;
+  const merged = { ...(cur.rawPayload || {}), ...(patchPayload || {}) };
+  getDb()
+    .prepare(
+      `UPDATE payment_transactions
+       SET status = ?, external_ref = COALESCE(?, external_ref), raw_payload_json = ?, updated_at = ?
+       WHERE id = ?`
+    )
+    .run(status, externalRef || null, JSON.stringify(merged), Date.now(), id);
+}
+
+export function dbMarkPaymentTxSuccessOnce(
+  id: string,
+  patchPayload?: Record<string, any>,
+  externalRef?: string
+): boolean {
+  const db = getDb();
+  const cur = dbGetPaymentTxById(id);
+  if (!cur) return false;
+  const merged = { ...(cur.rawPayload || {}), ...(patchPayload || {}) };
+  const info = db
+    .prepare(
+      `UPDATE payment_transactions
+       SET status = 'SUCCESS', external_ref = COALESCE(?, external_ref), raw_payload_json = ?, updated_at = ?
+       WHERE id = ? AND UPPER(status) != 'SUCCESS'`
+    )
+    .run(externalRef || null, JSON.stringify(merged), Date.now(), id);
+  return info.changes === 1;
+}

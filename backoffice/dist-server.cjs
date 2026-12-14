@@ -31,7 +31,7 @@ var require_main = __commonJS({
     var fs3 = require("fs");
     var path3 = require("path");
     var os = require("os");
-    var crypto3 = require("crypto");
+    var crypto4 = require("crypto");
     var TIPS = [
       "\u25C8 encrypted .env [www.dotenvx.com]",
       "\u25C8 secrets for agents [www.dotenvx.com]",
@@ -275,7 +275,7 @@ var require_main = __commonJS({
       const authTag = ciphertext.subarray(-16);
       ciphertext = ciphertext.subarray(12, -16);
       try {
-        const aesgcm = crypto3.createDecipheriv("aes-256-gcm", key, nonce);
+        const aesgcm = crypto4.createDecipheriv("aes-256-gcm", key, nonce);
         aesgcm.setAuthTag(authTag);
         return `${aesgcm.update(ciphertext)}${aesgcm.final()}`;
       } catch (error) {
@@ -408,11 +408,11 @@ module.exports = __toCommonJS(server_exports);
 // server.ts
 var import_express = __toESM(require("express"), 1);
 var import_path2 = __toESM(require("path"), 1);
-var import_https = __toESM(require("https"), 1);
+var import_https2 = __toESM(require("https"), 1);
 var import_http = __toESM(require("http"), 1);
 var import_fs2 = __toESM(require("fs"), 1);
 var import_zlib = __toESM(require("zlib"), 1);
-var import_crypto2 = __toESM(require("crypto"), 1);
+var import_crypto3 = __toESM(require("crypto"), 1);
 var import_dns = __toESM(require("dns"), 1);
 var import_app = require("firebase/app");
 var import_firestore = require("firebase/firestore");
@@ -2333,6 +2333,79 @@ function migrateLegacyJsonToSqlite() {
     );
   }
 }
+function rowToPaymentTx(row) {
+  let rawPayload = {};
+  try {
+    rawPayload = JSON.parse(row.raw_payload_json || "{}");
+  } catch {
+  }
+  return {
+    id: String(row.id),
+    provider: String(row.provider),
+    externalRef: String(row.external_ref || ""),
+    userId: String(row.user_id),
+    planId: String(row.plan_id),
+    amountUnits: Number(row.amount_fcfa || 0),
+    currency: String(row.currency || "EUR"),
+    phone: String(row.phone || ""),
+    status: String(row.status || "PENDING"),
+    rawPayload,
+    createdAt: Number(row.created_at || 0),
+    updatedAt: Number(row.updated_at || 0)
+  };
+}
+function dbInsertPaymentTx(tx) {
+  const db = getDb();
+  db.prepare(
+    `INSERT OR REPLACE INTO payment_transactions
+      (id, provider, external_ref, user_id, plan_id, amount_fcfa, currency, phone, status, raw_payload_json, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+  ).run(
+    tx.id,
+    tx.provider,
+    tx.externalRef || null,
+    tx.userId,
+    tx.planId,
+    Math.round(tx.amountUnits),
+    tx.currency,
+    tx.phone || "",
+    tx.status,
+    JSON.stringify(tx.rawPayload || {}),
+    tx.createdAt,
+    tx.updatedAt
+  );
+}
+function dbGetPaymentTxById(id) {
+  const row = getDb().prepare("SELECT * FROM payment_transactions WHERE id = ?").get(String(id));
+  return row ? rowToPaymentTx(row) : null;
+}
+function dbGetPaymentTxByExternalRef(externalRef) {
+  if (!externalRef) return null;
+  const row = getDb().prepare("SELECT * FROM payment_transactions WHERE external_ref = ?").get(String(externalRef));
+  return row ? rowToPaymentTx(row) : null;
+}
+function dbUpdatePaymentTxStatus(id, status, patchPayload, externalRef) {
+  const cur = dbGetPaymentTxById(id);
+  if (!cur) return;
+  const merged = { ...cur.rawPayload || {}, ...patchPayload || {} };
+  getDb().prepare(
+    `UPDATE payment_transactions
+       SET status = ?, external_ref = COALESCE(?, external_ref), raw_payload_json = ?, updated_at = ?
+       WHERE id = ?`
+  ).run(status, externalRef || null, JSON.stringify(merged), Date.now(), id);
+}
+function dbMarkPaymentTxSuccessOnce(id, patchPayload, externalRef) {
+  const db = getDb();
+  const cur = dbGetPaymentTxById(id);
+  if (!cur) return false;
+  const merged = { ...cur.rawPayload || {}, ...patchPayload || {} };
+  const info = db.prepare(
+    `UPDATE payment_transactions
+       SET status = 'SUCCESS', external_ref = COALESCE(?, external_ref), raw_payload_json = ?, updated_at = ?
+       WHERE id = ? AND UPPER(status) != 'SUCCESS'`
+  ).run(externalRef || null, JSON.stringify(merged), Date.now(), id);
+  return info.changes === 1;
+}
 
 // server/auth.ts
 var import_crypto = __toESM(require("crypto"), 1);
@@ -2535,7 +2608,7 @@ function computeUserEntitlements(user, appConfig) {
     pipMode: true,
     commercializationEnabled,
     paymentProvider: "sasspay",
-    paymentConfigured: Boolean((process.env.SASSPAY_API_KEY || "").trim())
+    paymentConfigured: Boolean((process.env.SASPAY_API_KEY || process.env.SASSPAY_API_KEY || "").trim())
   };
 }
 function formatPublicUser(u, appConfig) {
@@ -2595,6 +2668,8 @@ var adminAuthGuard = (req, res, next) => {
 };
 
 // server/routes/authAndUsers.ts
+var import_crypto2 = __toESM(require("crypto"), 1);
+var import_https = __toESM(require("https"), 1);
 function registerAuthAndUserRoutes(app2, deps) {
   const { readCatalogDb: readCatalogDb2, readAppConfig: readAppConfig2, broadcastMobileSync: broadcastMobileSync2, safeFirestoreSet: safeFirestoreSet2, onDeleteFirestoreUser } = deps;
   app2.get("/api/comments/:mediaId", (req, res) => {
@@ -2809,8 +2884,101 @@ function registerAuthAndUserRoutes(app2, deps) {
     safeFirestoreSet2?.("users", user.id, { ...publicUser, passwordHash: user.passwordHash });
     return res.json({ success: true, user: publicUser, entitlements: publicUser.entitlements });
   });
+  const getSasPayKey = () => String(process.env.SASPAY_API_KEY || process.env.SASSPAY_API_KEY || "").trim();
+  const getSasPayWebhookSecret = () => String(process.env.SASPAY_WEBHOOK_SECRET || process.env.SASSPAY_WEBHOOK_SECRET || "").trim();
+  const getPublicAppUrl = () => String(process.env.APP_URL || "https://koda-edge-api.koda-app-stream.workers.dev").replace(/\/+$/, "");
+  const mapCurrencyToIso = (rawCurrency) => {
+    const c = String(rawCurrency || "EUR").trim().toUpperCase();
+    if (c === "\u20AC" || c === "EUR") return "EUR";
+    if (c === "$" || c === "USD") return "USD";
+    if (c === "FCFA" || c === "XOF" || c === "CFA") return "XOF";
+    if (c === "XAF") return "XAF";
+    return c;
+  };
+  const saspayRequestV4 = (method, apiPath, payload, extraHeaders) => {
+    return new Promise((resolve, reject) => {
+      const apiKey = getSasPayKey();
+      const bodyStr = payload ? JSON.stringify(payload) : "";
+      const headers = {
+        Accept: "application/json",
+        ...apiKey ? { Authorization: `Bearer ${apiKey}` } : {},
+        ...bodyStr ? { "Content-Type": "application/json", "Content-Length": String(Buffer.byteLength(bodyStr)) } : {},
+        ...extraHeaders || {}
+      };
+      const req = import_https.default.request(
+        {
+          hostname: "api.saspay.me",
+          path: `/api/v1${apiPath}`,
+          method,
+          family: 4,
+          timeout: 15e3,
+          headers
+        },
+        (resp) => {
+          const chunks = [];
+          resp.on("data", (c) => chunks.push(Buffer.isBuffer(c) ? c : Buffer.from(c)));
+          resp.on("end", () => {
+            const raw = Buffer.concat(chunks).toString("utf8");
+            let parsed = {};
+            try {
+              parsed = raw ? JSON.parse(raw) : {};
+            } catch {
+              parsed = { raw };
+            }
+            resolve({ status: resp.statusCode || 500, data: parsed });
+          });
+        }
+      );
+      req.on("timeout", () => {
+        req.destroy();
+        reject(new Error("SasPay API timeout"));
+      });
+      req.on("error", (err) => reject(err));
+      if (bodyStr) req.write(bodyStr);
+      req.end();
+    });
+  };
+  const grantProEntitlementOnce = (tx, providerDetails, sourceLabel) => {
+    const charged = providerDetails.charged ?? providerDetails.amount ?? tx.rawPayload?.amountDecimal;
+    const netAmount = providerDetails.net_amount ?? providerDetails.netAmount ?? null;
+    const firstTime = dbMarkPaymentTxSuccessOnce(
+      tx.id,
+      {
+        charged,
+        net_amount: netAmount,
+        verifiedAt: Date.now(),
+        providerDetails
+      },
+      providerDetails.payment_id || providerDetails.id || tx.externalRef
+    );
+    const user = dbGetUserById(tx.userId);
+    if (!user) return { delivered: false, user: null };
+    if (firstTime) {
+      const durationHours = Math.max(1, Number(tx.rawPayload?.durationHours || 720));
+      const now = Date.now();
+      const baseExp = Math.max(now, Number(user.vipExpiresAt || 0));
+      const nextExp = baseExp + durationHours * 3600 * 1e3;
+      const tier = tx.planId.includes("year") || tx.planId.includes("annual") ? "vip_annual" : "vip_monthly";
+      user.vipExpiresAt = nextExp;
+      user.vipTier = tier;
+      dbUpsertUser(user);
+      dbLogEntitlement({
+        userId: user.id,
+        source: sourceLabel,
+        planId: tier,
+        deltaHours: durationHours,
+        expiresAt: nextExp,
+        note: `SasPay ${tx.id} (charged=${charged ?? ""}, net=${netAmount ?? ""})`
+      });
+      const publicUser = formatPublicUser(user, readAppConfig2());
+      safeFirestoreSet2?.("users", user.id, { ...publicUser, passwordHash: user.passwordHash });
+      return { delivered: true, user: publicUser };
+    }
+    return { delivered: false, user: formatPublicUser(user, readAppConfig2()) };
+  };
   app2.get("/api/payments/config", (_req, res) => {
-    const configured = Boolean((process.env.SASSPAY_API_KEY || "").trim());
+    const configured = Boolean(getSasPayKey());
+    const webhookConfigured = Boolean(getSasPayWebhookSecret());
     const subCfg = readAppConfig2()?.subscriptionConfig || {};
     const currency = String(subCfg.currency || "\u20AC");
     const referencePrice = Number(subCfg.referencePrice ?? 1.99);
@@ -2821,6 +2989,7 @@ function registerAuthAndUserRoutes(app2, deps) {
       priceAmount: Number(p.priceAmount ?? referencePrice),
       price: String(p.price || `${referencePrice.toFixed(2).replace(".", ",")} ${currency} / mois`),
       currency,
+      isoCurrency: mapCurrencyToIso(currency),
       durationHours: Number(p.durationHours || 720)
     })) : [
       {
@@ -2829,21 +2998,43 @@ function registerAuthAndUserRoutes(app2, deps) {
         priceAmount: referencePrice,
         price: `${referencePrice.toFixed(2).replace(".", ",")} ${currency} / mois`,
         currency,
+        isoCurrency: mapCurrencyToIso(currency),
         durationHours: 720
       }
     ];
     res.json({
       success: true,
-      provider: "sasspay",
+      provider: "saspay",
       configured,
+      webhookConfigured,
       commercializationEnabled,
-      methods: ["MTN MoMo", "Orange Money", "Carte bancaire"],
+      methods: ["MTN MoMo", "Orange Money", "Wave", "Carte bancaire"],
       currency,
+      isoCurrency: mapCurrencyToIso(currency),
       referencePrice,
       plans: dynamicPlans
     });
   });
-  app2.post("/api/payments/initiate", (req, res) => {
+  app2.get("/api/payments/health", async (_req, res) => {
+    const configured = Boolean(getSasPayKey());
+    if (!configured) {
+      return res.status(503).json({ success: false, configured: false, error: "SASPAY_API_KEY manquante" });
+    }
+    try {
+      const rates = await saspayRequestV4("GET", "/pricing/my-rates/");
+      const count = Array.isArray(rates.data?.data) ? rates.data.data.length : 0;
+      return res.json({
+        success: rates.status >= 200 && rates.status < 300,
+        configured: true,
+        webhookConfigured: Boolean(getSasPayWebhookSecret()),
+        httpStatus: rates.status,
+        availableNetworksCount: count
+      });
+    } catch (err) {
+      return res.status(502).json({ success: false, configured: true, error: err?.message || "SasPay unreachable" });
+    }
+  });
+  app2.post("/api/payments/initiate", async (req, res) => {
     const subCfg = readAppConfig2()?.subscriptionConfig || {};
     if (subCfg.enabled === false) {
       return res.status(403).json({
@@ -2852,35 +3043,261 @@ function registerAuthAndUserRoutes(app2, deps) {
       });
     }
     const jwtPayload = extractUserJwt(req);
-    if (!jwtPayload) {
+    const fallbackUserId = String(req.body?.userId || "").trim();
+    const effectiveUserId = jwtPayload?.sub || fallbackUserId;
+    if (!effectiveUserId) {
       return res.status(401).json({
         success: false,
-        error: "Connexion compte requise pour initier un paiement Mobile Money."
+        error: "Connexion compte requise pour initier un paiement."
       });
     }
-    const configured = Boolean((process.env.SASSPAY_API_KEY || "").trim());
-    if (!configured) {
+    const user = dbGetUserById(effectiveUserId);
+    if (!user) {
+      return res.status(404).json({ success: false, error: "Compte utilisateur introuvable." });
+    }
+    if (!getSasPayKey()) {
       return res.status(503).json({
         success: false,
         configured: false,
-        provider: "sasspay",
-        error: "Passerelle de paiement SassPay en attente de configuration API."
+        provider: "saspay",
+        error: "Passerelle de paiement SasPay en attente de configuration API."
       });
     }
-    return res.status(501).json({
-      success: false,
-      configured: true,
-      provider: "sasspay",
-      error: "Flux de requ\xEAte SassPay pr\xEAt \xE0 \xEAtre finalis\xE9 avec la documentation officielle."
-    });
+    const requestedPlanId = String(req.body?.planId || "vip-monthly").trim();
+    const plans = Array.isArray(subCfg.plans) ? subCfg.plans : [];
+    const matchedPlan = plans.find((p) => p && String(p.id) === requestedPlanId && p.id !== "free" && p.enabled !== false) || plans.find((p) => p && p.id !== "free" && p.enabled !== false);
+    const priceAmount = Number(matchedPlan?.priceAmount ?? subCfg.referencePrice ?? 1.99);
+    const amountDecimal = Math.max(0.01, priceAmount).toFixed(2);
+    const isoCurrency = mapCurrencyToIso(String(subCfg.currency || "EUR"));
+    const durationHours = Number(matchedPlan?.durationHours || 720);
+    const planId = String(matchedPlan?.id || requestedPlanId || "vip-monthly");
+    const planName = String(matchedPlan?.name || "Koda PRO");
+    const txId = `koda_tx_${Date.now()}_${import_crypto2.default.randomBytes(4).toString("hex")}`;
+    const idempotencyKey = import_crypto2.default.randomUUID();
+    const returnUrl = `${getPublicAppUrl()}/app/?payment_tx=${encodeURIComponent(txId)}`;
+    try {
+      const payload = {
+        amount: amountDecimal,
+        currency: isoCurrency,
+        description: `Abonnement ${planName} (${txId})`,
+        customer_email: user.email || `${user.username}@koda.app`,
+        customer_name: user.username || "Client Koda",
+        return_url: returnUrl,
+        metadata: {
+          txId,
+          userId: user.id,
+          planId,
+          durationHours
+        }
+      };
+      if (req.body?.phone) {
+        payload.customer_phone = String(req.body.phone).trim();
+      }
+      if (req.body?.country) {
+        payload.country = String(req.body.country).trim().toUpperCase();
+      }
+      const resp = await saspayRequestV4("POST", "/checkout-sessions/", payload, {
+        "Idempotency-Key": idempotencyKey
+      });
+      if (resp.status === 401 || resp.status === 403) {
+        return res.status(502).json({
+          success: false,
+          error: "Configuration API SasPay refus\xE9e c\xF4t\xE9 serveur. Contactez le support."
+        });
+      }
+      if (resp.status === 429) {
+        return res.status(429).json({
+          success: false,
+          error: "Trop de requ\xEAtes de paiement. Veuillez patienter quelques secondes."
+        });
+      }
+      if (resp.status < 200 || resp.status >= 300) {
+        const msg = resp.data?.error?.message || resp.data?.detail || (typeof resp.data === "object" ? JSON.stringify(resp.data).slice(0, 200) : "Erreur SasPay");
+        return res.status(resp.status >= 400 && resp.status < 500 ? 400 : 502).json({
+          success: false,
+          error: `Impossible de cr\xE9er la session de paiement : ${msg}`
+        });
+      }
+      const sessionData = resp.data?.data || resp.data || {};
+      const sessionId = String(sessionData.id || sessionData.slug || "");
+      const checkoutUrl = String(sessionData.checkout_url || sessionData.url || "");
+      if (!checkoutUrl) {
+        return res.status(502).json({
+          success: false,
+          error: "URL de paiement SasPay absente dans la r\xE9ponse."
+        });
+      }
+      const now = Date.now();
+      dbInsertPaymentTx({
+        id: txId,
+        provider: "saspay",
+        externalRef: sessionId || txId,
+        userId: user.id,
+        planId,
+        amountUnits: Math.round(priceAmount * 100),
+        currency: isoCurrency,
+        phone: String(req.body?.phone || ""),
+        status: "PENDING",
+        rawPayload: {
+          idempotencyKey,
+          amountDecimal,
+          durationHours,
+          sessionId,
+          slug: sessionData.slug || "",
+          checkoutUrl
+        },
+        createdAt: now,
+        updatedAt: now
+      });
+      return res.json({
+        success: true,
+        provider: "saspay",
+        txId,
+        sessionId,
+        checkoutUrl,
+        amount: amountDecimal,
+        currency: isoCurrency,
+        planId,
+        planName
+      });
+    } catch (err) {
+      return res.status(502).json({
+        success: false,
+        error: err?.message || "Erreur r\xE9seau vers la passerelle SasPay."
+      });
+    }
   });
-  app2.post("/api/payments/webhook/sasspay", (_req, res) => {
-    return res.status(501).json({
-      success: false,
-      provider: "sasspay",
-      error: "Webhook SassPay en attente de configuration des cl\xE9s et signature API."
-    });
+  app2.get("/api/payments/:txId/verify", async (req, res) => {
+    const txId = String(req.params.txId || "").trim();
+    const tx = dbGetPaymentTxById(txId) || dbGetPaymentTxByExternalRef(txId);
+    if (!tx) {
+      return res.status(404).json({ success: false, error: "Transaction introuvable." });
+    }
+    if (String(tx.status).toUpperCase() === "SUCCESS") {
+      const user = dbGetUserById(tx.userId);
+      const publicUser = user ? formatPublicUser(user, readAppConfig2()) : null;
+      return res.json({
+        success: true,
+        status: "SUCCESS",
+        delivered: true,
+        txId: tx.id,
+        user: publicUser,
+        entitlements: publicUser?.entitlements || null
+      });
+    }
+    if (!getSasPayKey()) {
+      return res.status(503).json({ success: false, error: "SasPay non configur\xE9." });
+    }
+    try {
+      const sessionId = String(tx.rawPayload?.sessionId || tx.externalRef || "");
+      let verifiedStatus = "PENDING";
+      let providerData = {};
+      if (sessionId) {
+        const sessResp = await saspayRequestV4(
+          "GET",
+          `/checkout-sessions/${encodeURIComponent(sessionId)}/status/`
+        );
+        if (sessResp.status >= 200 && sessResp.status < 300) {
+          const sData = sessResp.data?.data || sessResp.data || {};
+          providerData = { ...providerData, ...sData };
+          const paymentId = String(sData.payment_id || sData.payment?.id || "");
+          const sStatus = String(sData.status || sData.payment_status || "").toUpperCase();
+          if (paymentId) {
+            const payResp = await saspayRequestV4(
+              "GET",
+              `/payments/${encodeURIComponent(paymentId)}/verify/`
+            );
+            if (payResp.status >= 200 && payResp.status < 300) {
+              const pData = payResp.data?.data || payResp.data || {};
+              providerData = { ...providerData, ...pData, payment_id: paymentId };
+              verifiedStatus = String(pData.status || sStatus || "PENDING").toUpperCase();
+            }
+          } else if (sStatus === "SUCCESS" || sStatus === "COMPLETED" || sStatus === "PAID") {
+            verifiedStatus = "SUCCESS";
+          } else if (sStatus === "FAILED" || sStatus === "EXPIRED" || sStatus === "CANCELLED") {
+            verifiedStatus = sStatus;
+          }
+        }
+      }
+      if (verifiedStatus === "SUCCESS") {
+        const granted = grantProEntitlementOnce(tx, providerData, "saspay:verify");
+        return res.json({
+          success: true,
+          status: "SUCCESS",
+          delivered: true,
+          txId: tx.id,
+          user: granted.user,
+          entitlements: granted.user?.entitlements || null
+        });
+      }
+      if (verifiedStatus === "FAILED" || verifiedStatus === "CANCELLED" || verifiedStatus === "EXPIRED") {
+        dbUpdatePaymentTxStatus(tx.id, verifiedStatus, { providerData });
+      }
+      return res.json({
+        success: true,
+        status: verifiedStatus,
+        delivered: false,
+        txId: tx.id
+      });
+    } catch (err) {
+      return res.status(502).json({
+        success: false,
+        error: err?.message || "Erreur lors de la v\xE9rification du paiement."
+      });
+    }
   });
+  const handleSasPayWebhook = (req, res) => {
+    const secret = getSasPayWebhookSecret();
+    if (!secret) {
+      return res.status(503).json({
+        success: false,
+        error: "SASPAY_WEBHOOK_SECRET non configur\xE9 sur le serveur."
+      });
+    }
+    const signature = String(req.headers["x-webhook-signature"] || "").trim().toLowerCase();
+    const timestamp = String(req.headers["x-webhook-timestamp"] || "").trim();
+    const eventName = String(req.headers["x-webhook-event"] || req.body?.event || "").trim();
+    const rawBody = req.rawBody && Buffer.isBuffer(req.rawBody) ? req.rawBody : Buffer.from(JSON.stringify(req.body || {}), "utf8");
+    const tsNum = Number(timestamp);
+    if (!signature || !timestamp || !Number.isFinite(tsNum) || Math.abs(Date.now() / 1e3 - tsNum) > 300) {
+      return res.status(401).json({ success: false, error: "Timestamp ou signature webhook invalide" });
+    }
+    const signedBuffer = Buffer.concat([Buffer.from(`${timestamp}.`, "utf8"), rawBody]);
+    const expectedSig = import_crypto2.default.createHmac("sha256", secret).update(signedBuffer).digest("hex").toLowerCase();
+    const sigBuf = Buffer.from(signature, "utf8");
+    const expBuf = Buffer.from(expectedSig, "utf8");
+    if (sigBuf.length !== expBuf.length || !import_crypto2.default.timingSafeEqual(sigBuf, expBuf)) {
+      return res.status(401).json({ success: false, error: "Signature HMAC webhook invalide" });
+    }
+    res.status(200).json({ success: true, received: true, event: eventName });
+    setImmediate(() => {
+      try {
+        if (eventName === "webhook.test") {
+          console.log("[SasPay Webhook] webhook.test v\xE9rifi\xE9 avec succ\xE8s.");
+          return;
+        }
+        const data = req.body?.data || {};
+        const meta = data.metadata || {};
+        const txId = String(meta.txId || "");
+        const extRef = String(data.checkout_session_id || data.session_id || data.id || "");
+        const tx = (txId ? dbGetPaymentTxById(txId) : null) || (extRef ? dbGetPaymentTxByExternalRef(extRef) : null);
+        if (!tx) {
+          console.warn(`[SasPay Webhook] Transaction non trouv\xE9e pour event=${eventName} ref=${extRef || txId}`);
+          return;
+        }
+        if (eventName === "transaction.success" || String(data.status || "").toUpperCase() === "SUCCESS") {
+          const granted = grantProEntitlementOnce(tx, data, "saspay:webhook");
+          console.log(`[SasPay Webhook] transaction.success tx=${tx.id} delivered=${granted.delivered}`);
+        } else if (eventName === "transaction.failed" || eventName === "transaction.cancelled") {
+          dbUpdatePaymentTxStatus(tx.id, eventName === "transaction.cancelled" ? "CANCELLED" : "FAILED", { webhookData: data });
+        }
+      } catch (err) {
+        console.error("[SasPay Webhook] Erreur traitement asynchrone:", err);
+      }
+    });
+  };
+  app2.post("/api/payments/webhook/sasspay", handleSasPayWebhook);
+  app2.post("/api/payments/webhook/saspay", handleSasPayWebhook);
   app2.get("/api/admin/users", (_req, res) => {
     const appConfig = readAppConfig2();
     const users = dbReadUsers();
@@ -3014,7 +3431,16 @@ import_dns.default.setDefaultResultOrder("ipv4first");
 migrateLegacyJsonToSqlite();
 var ENABLE_FIRESTORE_SYNC = process.env.ENABLE_FIRESTORE_SYNC === "true";
 var app = (0, import_express.default)();
-app.use(import_express.default.json({ limit: "30mb" }));
+app.use(
+  import_express.default.json({
+    limit: "30mb",
+    verify: (req, _res, buf) => {
+      if (buf && buf.length > 0) {
+        req.rawBody = buf;
+      }
+    }
+  })
+);
 app.use((req, res, next) => {
   const acceptEncoding = String(req.headers["accept-encoding"] || "");
   if (!acceptEncoding.includes("gzip") || req.path.includes("/stream") || req.path.includes("/sync") || req.path.includes("/proxy-stream")) {
@@ -5445,7 +5871,7 @@ app.get(["/api/proxy-image", "/proxy-image"], async (req, res) => {
           return { errorStatus: 404, errorMsg: "Not an image" };
         }
         const buf = Buffer.from(await resp.arrayBuffer());
-        const etag = `"${import_crypto2.default.createHash("sha1").update(buf).digest("hex").slice(0, 16)}"`;
+        const etag = `"${import_crypto3.default.createHash("sha1").update(buf).digest("hex").slice(0, 16)}"`;
         if (buf.length > 0 && buf.length <= PROXY_IMAGE_MAX_BYTES) {
           if (proxyImageCache.size >= PROXY_IMAGE_MAX_ENTRIES) {
             const oldestKey = proxyImageCache.keys().next().value;
@@ -6379,7 +6805,7 @@ async function checkSingleSourceHealth(src) {
   const startTime = Date.now();
   try {
     const pingRes = await new Promise((resolve) => {
-      const reqH = import_https.default.request({
+      const reqH = import_https2.default.request({
         hostname: cleanDomain,
         port: 443,
         path: "/",
@@ -6526,7 +6952,7 @@ app.get("/api/ping-server", async (req, res) => {
     const start = Date.now();
     const check = await new Promise((resolve) => {
       const isHttps = parsed.protocol === "https:";
-      const client = isHttps ? import_https.default : import_http.default;
+      const client = isHttps ? import_https2.default : import_http.default;
       const reqP = client.request({
         hostname: parsed.hostname,
         port: parsed.port || (isHttps ? 443 : 80),
@@ -6607,7 +7033,7 @@ app.post("/api/sources/test", async (req, res) => {
     const cleanDomain = domain.replace(/^https?:\/\//, "").replace(/\/.*$/, "").trim();
     const startTime = Date.now();
     const pingCheck = await new Promise((resolve) => {
-      const reqH = import_https.default.request({
+      const reqH = import_https2.default.request({
         hostname: cleanDomain,
         port: 443,
         path: "/",
@@ -6650,7 +7076,7 @@ app.post("/api/multi-search", async (req, res) => {
     try {
       const searchPostData = `query=${encodeURIComponent(cleanQuery)}`;
       const searchHtml = await new Promise((resolve) => {
-        const reqPost = import_https.default.request({
+        const reqPost = import_https2.default.request({
           hostname: "french-stream.net",
           port: 443,
           path: "/engine/ajax/search.php",
@@ -6884,7 +7310,7 @@ app.post("/api/multi-inspect", async (req, res) => {
         logs.push(`[3/5 Scraping Live Moteur DLE] Recherche en temps r\xE9el de "${targetQuery}" sur French-Stream...`);
         const searchPostData = `query=${encodeURIComponent(targetQuery)}`;
         const searchHtml = await new Promise((resolve) => {
-          const reqPost = import_https.default.request({
+          const reqPost = import_https2.default.request({
             hostname: "french-stream.net",
             port: 443,
             path: "/engine/ajax/search.php",
@@ -7338,7 +7764,7 @@ app.post("/api/multi-grab", async (req, res) => {
       try {
         const searchPostData = `query=${encodeURIComponent(target)}`;
         const searchHtml = await new Promise((resolve) => {
-          const reqPost = import_https.default.request({
+          const reqPost = import_https2.default.request({
             hostname: "french-stream.net",
             port: 443,
             path: "/engine/ajax/search.php",
@@ -7518,7 +7944,7 @@ function fetchDramaUrl(url, headers = {}) {
   return new Promise((resolve) => {
     try {
       const parsed = new URL(url);
-      const req = import_https.default.get(url, {
+      const req = import_https2.default.get(url, {
         headers: {
           "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
           "Referer": "https://v2.dramafren.org/",
@@ -13999,7 +14425,7 @@ async function httpsJsonRequestV4(urlStr, options = {}) {
         const bodyBuf = options.body !== void 0 ? Buffer.from(options.body, "utf8") : void 0;
         const headers = { ...options.headers || {} };
         if (bodyBuf) headers["Content-Length"] = String(bodyBuf.length);
-        const req = import_https.default.request(
+        const req = import_https2.default.request(
           {
             hostname: u.hostname,
             port: u.port ? Number(u.port) : 443,
@@ -14061,7 +14487,7 @@ async function getFcmOAuthTokenV4(sa, forceRefresh = false) {
     iat: now,
     exp: now + 3600
   })}`;
-  const signer = import_crypto2.default.createSign("RSA-SHA256");
+  const signer = import_crypto3.default.createSign("RSA-SHA256");
   signer.update(unsignedJwt);
   const signature = signer.sign(sa.private_key, "base64url");
   const formBody = new URLSearchParams({
@@ -14994,7 +15420,7 @@ app.get(["/api/announcements/active", "/announcements/active"], (req, res) => {
     } : null
   });
 });
-var keepAliveHttpsAgent = new import_https.default.Agent({
+var keepAliveHttpsAgent = new import_https2.default.Agent({
   keepAlive: true,
   maxSockets: 50,
   maxFreeSockets: 10,
@@ -15460,7 +15886,7 @@ async function resolveStreamFromEmbed(rawEmbedUrl) {
   if (host.includes("sibnet.ru")) {
     try {
       const html = await new Promise((resolve, reject) => {
-        import_https.default.get(embedUrl, {
+        import_https2.default.get(embedUrl, {
           headers: {
             "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36",
             "Referer": "https://video.sibnet.ru/"
@@ -15674,7 +16100,7 @@ app.get(["/api/proxy-stream", "/proxy-stream"], async (req, res) => {
     const localPort = process.env.PORT || 3005;
     const rawTarget = streamUrl.startsWith("/") ? `http://127.0.0.1:${localPort}${streamUrl}` : streamUrl;
     const parsed = new URL(rawTarget);
-    const client = parsed.protocol === "http:" ? import_http.default : import_https.default;
+    const client = parsed.protocol === "http:" ? import_http.default : import_https2.default;
     const hostLower = parsed.hostname.toLowerCase();
     const queryReferer = typeof req.query.referer === "string" && req.query.referer.startsWith("http") ? req.query.referer : "";
     const customReferer = queryReferer ? queryReferer : hostLower.includes("tnmr.org") || hostLower.includes("lplaygo") || hostLower.includes("luluvid") || hostLower.includes("lulustream") || hostLower.includes("luplaylu") ? "https://lplaygo.com/" : hostLower.includes("uqload") ? "https://uqload.vc/" : hostLower.includes("vmpx.online") || hostLower.includes("vmptp.online") || hostLower.includes("vmbox.space") || hostLower.includes("vidmoly") ? "https://vidmoly.to/" : hostLower.includes("ansembed") ? "https://ansembed.net/" : hostLower.includes("97bf1.") || hostLower.includes("sufgbva") || hostLower.includes("pioqthn") ? "https://sufgbva.co/" : hostLower.includes("vidzy") ? "https://vidzy.org/" : hostLower.includes("fsvid") ? "https://fsvid.lol/" : hostLower.includes("xvideos") ? "https://www.xvideos.com/" : hostLower.includes("pornhub") || hostLower.includes("phncdn") ? "https://www.pornhub.com/" : `${parsed.protocol}//${parsed.hostname}/`;
@@ -15787,7 +16213,7 @@ function fetchFromFS(url, headers = {}) {
       "Accept-Language": "fr-FR,fr;q=0.9,en-US;q=0.8,en;q=0.7",
       ...headers
     };
-    const req = import_https.default.get(url, { headers: defaultHeaders, timeout: 8e3 }, (res) => {
+    const req = import_https2.default.get(url, { headers: defaultHeaders, timeout: 8e3 }, (res) => {
       let data = "";
       res.on("data", (chunk) => data += chunk);
       res.on("end", () => {
@@ -16043,7 +16469,7 @@ async function fetchCompleteSeriesWithAllSeasons(initialNewsId, initialHtml, ini
     try {
       const searchPostData = `query=${encodeURIComponent(baseTitle)}`;
       const searchResponse = await new Promise((resolve) => {
-        const reqPost = import_https.default.request({
+        const reqPost = import_https2.default.request({
           hostname: "french-stream.net",
           port: 443,
           path: "/engine/ajax/search.php",
@@ -16568,7 +16994,7 @@ app.post("/api/search-source", async (req, res) => {
         try {
           const searchPostData = `query=${encodeURIComponent(cleanQuery)}`;
           const searchResponse = await new Promise((resolve) => {
-            const reqPost = import_https.default.request({
+            const reqPost = import_https2.default.request({
               hostname: "french-stream.net",
               port: 443,
               path: "/engine/ajax/search.php",
@@ -16659,7 +17085,7 @@ app.post("/api/search-source", async (req, res) => {
         const postFormData = `do=search&subaction=search&search_start=${pageNum}&full_search=0&result_from=${offset + 1}&story=${encodeURIComponent(cleanQuery)}`;
         try {
           const searchHtml = await new Promise((resolve) => {
-            const reqPost = import_https.default.request({
+            const reqPost = import_https2.default.request({
               hostname: "french-stream.net",
               port: 443,
               path: "/index.php?do=search",
@@ -19088,7 +19514,7 @@ function writeAdultPins(pins) {
   dbSetKv("adult_pins", pins);
 }
 function hashAdultPin(key, pin) {
-  return import_crypto2.default.createHash("sha256").update(`koda_adult_pin_v1:${key.trim()}:${pin.trim()}`).digest("hex");
+  return import_crypto3.default.createHash("sha256").update(`koda_adult_pin_v1:${key.trim()}:${pin.trim()}`).digest("hex");
 }
 function computeAdultCategoriesWithStats() {
   const cats = readAdultCategories();
@@ -19172,7 +19598,7 @@ function parseXvideosCardsFromHtml(html, categorySlug, categoryLabel) {
     }
     const duration = decodeHtmlEntities(block.match(/<span[^>]*class=["'][^"']*duration[^"']*["'][^>]*>([^<]+)<\/span>/i)?.[1] || "").trim() || "10 min";
     const qualityRaw = decodeHtmlEntities(block.match(/<span[^>]*class=["'][^"']*video-hd-mark[^"']*["'][^>]*>([^<]+)<\/span>/i)?.[1] || "").trim() || "HD";
-    const uid = eidAttr || idAttr || import_crypto2.default.createHash("md5").update(relHref).digest("hex").slice(0, 10);
+    const uid = eidAttr || idAttr || import_crypto3.default.createHash("md5").update(relHref).digest("hex").slice(0, 10);
     const iframeUrl = eidAttr ? `https://www.xvideos.com/embedframe/${eidAttr}` : idAttr ? `https://www.xvideos.com/embedframe/${idAttr}` : fullUrl;
     results.push({
       id: `xv-${uid}`,
@@ -19963,12 +20389,49 @@ app.get("/api/adult/preview/:id", async (req, res) => {
         endSec = 0;
       }
     }
-    if (!targetUrl) {
-      const info = await extractPornhubDirectStream(v.sourceUrl);
-      targetUrl = info.lowestMp4Url || info.mp4Url || "";
-      isClip = false;
-      startSec = 5;
-      endSec = 15;
+    if (!targetUrl && vkey) {
+      try {
+        const searchHtml = await new Promise((resolve) => {
+          const reqPh = import_https2.default.request(
+            {
+              hostname: "www.pornhub.com",
+              path: `/video/search?search=${encodeURIComponent(vkey)}`,
+              method: "GET",
+              family: 4,
+              timeout: 4500,
+              headers: {
+                "User-Agent": XV_UA,
+                Cookie: "accessAgeDisclaimerPH=1; platform=pc",
+                Referer: "https://www.pornhub.com/"
+              }
+            },
+            (respPh) => {
+              const chunks = [];
+              respPh.on("data", (c) => chunks.push(Buffer.isBuffer(c) ? c : Buffer.from(c)));
+              respPh.on("end", () => resolve(Buffer.concat(chunks).toString("utf8")));
+            }
+          );
+          reqPh.on("timeout", () => {
+            reqPh.destroy();
+            resolve("");
+          });
+          reqPh.on("error", () => resolve(""));
+          reqPh.end();
+        });
+        if (searchHtml) {
+          const idx = searchHtml.indexOf(vkey);
+          const slice = idx !== -1 ? searchHtml.slice(Math.max(0, idx - 800), idx + 2500) : searchHtml;
+          const mb = slice.match(/data-mediabook=["'](https?:\/\/[^"']+)["']/i)?.[1];
+          if (mb) {
+            targetUrl = mb.replace(/&amp;/g, "&");
+            isClip = true;
+            startSec = 0;
+            endSec = 0;
+            pornhubMediabookCache.set(vkey, { url: targetUrl, expiresAt: Date.now() + 24e5 });
+          }
+        }
+      } catch {
+      }
     }
     if (!targetUrl) {
       return res.status(404).json({ success: false, error: "Pr\xE9visualisation introuvable" });
@@ -19976,9 +20439,9 @@ app.get("/api/adult/preview/:id", async (req, res) => {
     if (!wantsStream) {
       return res.json({
         success: true,
-        previewUrl: `/api/adult/preview/${encodeURIComponent(v.id)}?stream=1`,
+        previewUrl: targetUrl,
         directUrl: targetUrl,
-        requiresReferer: true,
+        requiresReferer: false,
         startSec,
         endSec,
         isClip
@@ -20450,7 +20913,7 @@ app.post("/api/adult/admin/scrape-url", async (req, res) => {
       return res.status(400).json({ success: false, error: "Contenu rejet\xE9 par le filtre de s\xE9curit\xE9." });
     }
     const eidMatch = targetUrl.match(/\/embedframe\/([a-z0-9]+)/i) || targetUrl.match(/\/video\.([a-z0-9]+)\//i) || targetUrl.match(/\/video(\d+)\//i);
-    const uid = eidMatch?.[1] || import_crypto2.default.createHash("md5").update(targetUrl).digest("hex").slice(0, 10);
+    const uid = eidMatch?.[1] || import_crypto3.default.createHash("md5").update(targetUrl).digest("hex").slice(0, 10);
     const iframeUrl = eidMatch?.[1] ? `https://www.xvideos.com/embedframe/${eidMatch[1]}` : targetUrl;
     const video = {
       id: `xv-${uid}`,
@@ -20521,7 +20984,7 @@ app.post("/api/adult/admin/import", async (req, res) => {
       importedCount += 1;
       byUrl.set(raw.sourceUrl, {
         id: String(
-          raw.id || (isPh && vkey ? `ph-${vkey}` : `xv-${import_crypto2.default.createHash("md5").update(raw.sourceUrl).digest("hex").slice(0, 10)}`)
+          raw.id || (isPh && vkey ? `ph-${vkey}` : `xv-${import_crypto3.default.createHash("md5").update(raw.sourceUrl).digest("hex").slice(0, 10)}`)
         ),
         sourceId: raw.sourceId || vkey || void 0,
         eid: isPh ? void 0 : raw.eid,

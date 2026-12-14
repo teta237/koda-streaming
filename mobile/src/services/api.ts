@@ -1281,3 +1281,69 @@ export function hasExceededAdultFreeQuota(
   if (nextVideoId && watched.includes(nextVideoId)) return false;
   return watched.length >= limit;
 }
+
+
+export interface SasPayInitiateResponse {
+  success: boolean;
+  txId?: string;
+  sessionId?: string;
+  checkoutUrl?: string;
+  amount?: string;
+  currency?: string;
+  planId?: string;
+  planName?: string;
+  error?: string;
+}
+
+export async function initiateSasPayCheckout(
+  planId: string,
+  userId?: string
+): Promise<SasPayInitiateResponse> {
+  const base = getBaseApiUrl();
+  const token = getAuthToken();
+  try {
+    const res = await fetch(`${base}/api/payments/initiate`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      },
+      body: JSON.stringify({ planId, userId }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      return { success: false, error: data?.error || `Erreur paiement (${res.status})` };
+    }
+    return data as SasPayInitiateResponse;
+  } catch (err: any) {
+    return { success: false, error: err?.message || 'Erreur réseau vers le serveur de paiement.' };
+  }
+}
+
+export interface SasPayVerifyResponse {
+  success: boolean;
+  status?: string;
+  delivered?: boolean;
+  txId?: string;
+  user?: any;
+  entitlements?: any;
+  error?: string;
+}
+
+export async function verifySasPayTransaction(txId: string): Promise<SasPayVerifyResponse> {
+  const base = getBaseApiUrl();
+  const token = getAuthToken();
+  try {
+    const res = await fetch(`${base}/api/payments/${encodeURIComponent(txId)}/verify`, {
+      cache: 'no-store',
+      headers: token ? { Authorization: `Bearer ${token}` } : {},
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      return { success: false, error: data?.error || `Erreur vérification (${res.status})` };
+    }
+    return data as SasPayVerifyResponse;
+  } catch (err: any) {
+    return { success: false, error: err?.message || 'Impossible de vérifier le paiement.' };
+  }
+}

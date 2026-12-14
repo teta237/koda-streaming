@@ -13,7 +13,11 @@ import {
   Info,
 } from 'lucide-react';
 import { AuthUser } from '../components/AccountDrawer';
-import { fetchPaymentConfig, RemoteCommercialConfig } from '../services/api';
+import {
+  initiateSasPayCheckout,
+  verifySasPayTransaction,
+  RemoteCommercialConfig,
+} from '../services/api';
 import { AppLanguage, getUserSettings, subscribeUserSettings } from '../services/userSettings';
 import { tr } from '../services/i18n';
 
@@ -24,6 +28,7 @@ interface SubscriptionsScreenProps {
   commercializationEnabled?: boolean;
   freeMode?: RemoteCommercialConfig['freeMode'];
   proMode?: RemoteCommercialConfig['proMode'];
+  onAuthUserUpdated?: (user: AuthUser) => void;
   onRequireAuth: () => void;
   onBack?: () => void;
 }
@@ -44,6 +49,7 @@ export const SubscriptionsScreen: React.FC<SubscriptionsScreenProps> = ({
   commercializationEnabled = true,
   freeMode,
   proMode,
+  onAuthUserUpdated,
   onRequireAuth,
   onBack,
 }) => {
@@ -51,39 +57,121 @@ export const SubscriptionsScreen: React.FC<SubscriptionsScreenProps> = ({
   const [selectedPlanId, setSelectedPlanId] = useState<string>(defaultPaidPlan);
   const [lang, setLang] = useState<AppLanguage>(() => getUserSettings().language);
   const [isCheckingGateway, setIsCheckingGateway] = useState<boolean>(false);
+  const [isVerifyingTx, setIsVerifyingTx] = useState<boolean>(false);
   const [gatewayNotice, setGatewayNotice] = useState<string | null>(null);
+  const [pendingTxId, setPendingTxId] = useState<string>(() => {
+    try {
+      const fromUrl = new URLSearchParams(window.location.search).get('payment_tx');
+      if (fromUrl) return fromUrl;
+      return localStorage.getItem('koda_pending_payment_tx') || '';
+    } catch {
+      return '';
+    }
+  });
 
   useEffect(() => {
     return subscribeUserSettings((s) => setLang(s.language));
   }, []);
+
+  const handleVerifyPendingPayment = async (txIdToCheck: string) => {
+    if (!txIdToCheck) return;
+    setIsVerifyingTx(true);
+    try {
+      const res = await verifySasPayTransaction(txIdToCheck);
+      if (res.success && res.status === 'SUCCESS') {
+        try {
+          localStorage.removeItem('koda_pending_payment_tx');
+        } catch {}
+        setPendingTxId('');
+        if (res.user && onAuthUserUpdated) {
+          onAuthUserUpdated(res.user);
+        }
+        setGatewayNotice(
+          lang === 'en'
+            ? 'Payment confirmed! Your Koda PRO subscription is now active.'
+            : 'Paiement confirmé ! Votre abonnement Koda PRO est maintenant actif.'
+        );
+      } else if (res.status === 'FAILED' || res.status === 'CANCELLED' || res.status === 'EXPIRED') {
+        try {
+          localStorage.removeItem('koda_pending_payment_tx');
+        } catch {}
+        setPendingTxId('');
+        setGatewayNotice(
+          lang === 'en'
+            ? 'Payment was not completed. You can try again whenever you want.'
+            : 'Le paiement n’a pas abouti. Vous pouvez réessayer à tout moment.'
+        );
+      } else {
+        setGatewayNotice(
+          lang === 'en'
+            ? 'Payment is still pending confirmation. Complete it in the checkout tab then tap Verify.'
+            : 'Paiement en attente de confirmation. Finalisez sur la page SasPay puis cliquez sur Vérifier.'
+        );
+      }
+    } catch {
+      setGatewayNotice(
+        lang === 'en'
+          ? 'Unable to verify payment right now.'
+          : 'Impossible de vérifier le paiement pour le moment.'
+      );
+    } finally {
+      setIsVerifyingTx(false);
+    }
+  };
+
+  // Auto-verify pending transaction when user returns to the app after SasPay checkout
+  useEffect(() => {
+    if (!pendingTxId || isVip) return;
+    const onResume = () => {
+      if (document.visibilityState === 'visible' || !document.hidden) {
+        handleVerifyPendingPayment(pendingTxId);
+      }
+    };
+    window.addEventListener('focus', onResume);
+    document.addEventListener('visibilitychange', onResume);
+    return () => {
+      window.removeEventListener('focus', onResume);
+      document.removeEventListener('visibilitychange', onResume);
+    };
+  }, [pendingTxId, isVip]);
 
   const handlePayMobileMoney = async () => {
     if (!authUser) {
       onRequireAuth();
       return;
     }
+    const targetPlanId = selectedPlanId === 'free' ? defaultPaidPlan : selectedPlanId;
     setIsCheckingGateway(true);
     setGatewayNotice(null);
     try {
-      const cfg = await fetchPaymentConfig();
-      if (cfg.configured) {
+      const resp = await initiateSasPayCheckout(targetPlanId, authUser.id);
+      if (resp.success && resp.checkoutUrl && resp.txId) {
+        setPendingTxId(resp.txId);
+        try {
+          localStorage.setItem('koda_pending_payment_tx', resp.txId);
+        } catch {}
+        const win = window.open(resp.checkoutUrl, '_blank', 'noopener,noreferrer');
+        if (!win) {
+          window.location.href = resp.checkoutUrl;
+        }
         setGatewayNotice(
           lang === 'en'
-            ? 'SassPay Mobile Money (MTN MoMo / Orange Money) checkout will open here once final webhook credentials are active.'
-            : 'Passerelle SassPay (MTN MoMo / Orange Money) détectée : finalisation du flux de paiement en cours.'
+            ? 'Secure SasPay checkout opened. Return here after paying to activate Koda PRO automatically.'
+            : 'Page de paiement sécurisée SasPay ouverte. Revenez ici après le règlement pour activer Koda PRO automatiquement.'
         );
       } else {
         setGatewayNotice(
-          lang === 'en'
-            ? 'Mobile Money payment (MTN MoMo & Orange Money via SassPay) is being finalized on the server. Free self-activation is disabled.'
-            : 'Le paiement Mobile Money (MTN MoMo & Orange Money via SassPay) est en cours de finalisation côté serveur. Aucune activation gratuite non vérifiée n’est autorisée.'
+          resp.error ||
+            (lang === 'en'
+              ? 'Unable to start SasPay checkout right now.'
+              : 'Impossible de lancer le paiement SasPay pour le moment.')
         );
       }
     } catch {
       setGatewayNotice(
         lang === 'en'
           ? 'Unable to reach payment gateway right now. Please try again shortly.'
-          : 'Passerelle SassPay momentanément indisponible. Réessayez dans quelques instants.'
+          : 'Passerelle SasPay momentanément indisponible. Réessayez dans quelques instants.'
       );
     } finally {
       setIsCheckingGateway(false);
@@ -275,6 +363,23 @@ export const SubscriptionsScreen: React.FC<SubscriptionsScreenProps> = ({
           <span>
             {isCheckingGateway ? '...' : tr('vip.payMobileMoneyCta', lang)}
           </span>
+        </button>
+      )}
+
+      {pendingTxId && !isVip && (
+        <button
+          type="button"
+          disabled={isVerifyingTx}
+          onClick={() => handleVerifyPendingPayment(pendingTxId)}
+          className="mt-2.5 w-full py-2.5 px-4 rounded-xl bg-emerald-500/20 border border-emerald-400/40 text-emerald-300 font-extrabold text-xs active:scale-98 transition-all cursor-pointer disabled:opacity-60"
+        >
+          {isVerifyingTx
+            ? lang === 'en'
+              ? 'Verifying payment...'
+              : 'Vérification du paiement...'
+            : lang === 'en'
+              ? 'Verify my SasPay payment'
+              : 'Vérifier mon paiement SasPay'}
         </button>
       )}
 

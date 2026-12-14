@@ -34,7 +34,16 @@ migrateLegacyJsonToSqlite();
 const ENABLE_FIRESTORE_SYNC = process.env.ENABLE_FIRESTORE_SYNC === 'true';
 
 const app = express();
-app.use(express.json({ limit: '30mb' }));
+app.use(
+  express.json({
+    limit: '30mb',
+    verify: (req: any, _res, buf) => {
+      if (buf && buf.length > 0) {
+        req.rawBody = buf;
+      }
+    },
+  })
+);
 
 // Built-in Gzip compression for large JSON responses (e.g. /api/catalog 11MB -> ~500KB)
 app.use((req, res, next) => {
@@ -19295,12 +19304,46 @@ app.get('/api/adult/preview/:id', async (req, res) => {
       }
     }
 
-    if (!targetUrl) {
-      const info = await extractPornhubDirectStream(v.sourceUrl);
-      targetUrl = info.lowestMp4Url || info.mp4Url || '';
-      isClip = false;
-      startSec = 5;
-      endSec = 15;
+    if (!targetUrl && vkey) {
+      // Fast IPv4 fetch of Pornhub search card to grab fresh ~200KB direct mediabook webm
+      try {
+        const searchHtml = await new Promise<string>((resolve) => {
+          const reqPh = https.request(
+            {
+              hostname: 'www.pornhub.com',
+              path: `/video/search?search=${encodeURIComponent(vkey)}`,
+              method: 'GET',
+              family: 4,
+              timeout: 4500,
+              headers: {
+                'User-Agent': XV_UA,
+                Cookie: 'accessAgeDisclaimerPH=1; platform=pc',
+                Referer: 'https://www.pornhub.com/',
+              },
+            },
+            (respPh) => {
+              const chunks: Buffer[] = [];
+              respPh.on('data', (c) => chunks.push(Buffer.isBuffer(c) ? c : Buffer.from(c)));
+              respPh.on('end', () => resolve(Buffer.concat(chunks).toString('utf8')));
+            }
+          );
+          reqPh.on('timeout', () => { reqPh.destroy(); resolve(''); });
+          reqPh.on('error', () => resolve(''));
+          reqPh.end();
+        });
+        if (searchHtml) {
+          const idx = searchHtml.indexOf(vkey);
+          const slice = idx !== -1 ? searchHtml.slice(Math.max(0, idx - 800), idx + 2500) : searchHtml;
+          const mb = slice.match(/data-mediabook=["'](https?:\/\/[^"']+)["']/i)?.[1];
+          if (mb) {
+            targetUrl = mb.replace(/&amp;/g, '&');
+            isClip = true;
+            startSec = 0;
+            endSec = 0;
+            pornhubMediabookCache.set(vkey, { url: targetUrl, expiresAt: Date.now() + 2400000 });
+          }
+        }
+      } catch {}
     }
 
     if (!targetUrl) {
@@ -19310,9 +19353,9 @@ app.get('/api/adult/preview/:id', async (req, res) => {
     if (!wantsStream) {
       return res.json({
         success: true,
-        previewUrl: `/api/adult/preview/${encodeURIComponent(v.id)}?stream=1`,
+        previewUrl: targetUrl,
         directUrl: targetUrl,
-        requiresReferer: true,
+        requiresReferer: false,
         startSec,
         endSec,
         isClip,

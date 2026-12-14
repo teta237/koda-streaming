@@ -1429,6 +1429,12 @@ export const App: React.FC = () => {
             commercializationEnabled={commercialConfig.commercializationEnabled}
             freeMode={commercialConfig.freeMode}
             proMode={commercialConfig.proMode}
+            onAuthUserUpdated={(updatedUser) => {
+              setAuthUser(updatedUser);
+              try {
+                localStorage.setItem('koda_auth_user', JSON.stringify(updatedUser));
+              } catch {}
+            }}
             onRequireAuth={() => setIsAccountDrawerOpen(true)}
             onBack={() => setActiveTab(previousTab === 'vip' ? 'home' : previousTab)}
           />

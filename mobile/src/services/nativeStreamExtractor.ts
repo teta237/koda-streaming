@@ -961,6 +961,37 @@ function isAdultPreviewSignatureFresh(rawUrl?: string): boolean {
   return Number(m[1]) > Math.floor(Date.now() / 1000) + 30;
 }
 
+async function extractPornhubMediabookLocally(vkey: string): Promise<string | null> {
+  if (!vkey || !Capacitor.isNativePlatform()) return null;
+  try {
+    const resp = await CapacitorHttp.get({
+      url: `https://www.pornhub.com/video/search?search=${encodeURIComponent(vkey)}`,
+      headers: {
+        'User-Agent':
+          'Mozilla/5.0 (Linux; Android 13; SM-S918B) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36',
+        Cookie: 'accessAgeDisclaimerPH=1; platform=pc',
+        Referer: 'https://www.pornhub.com/',
+        'Accept-Language': 'fr-FR,fr;q=0.9,en;q=0.8',
+      },
+      connectTimeout: 4500,
+      readTimeout: 4500,
+    });
+    const html = typeof resp.data === 'string' ? resp.data : '';
+    if (!html) return null;
+    // Prefer the exact card matching vkey, otherwise first mediabook in search results
+    const vkeyIdx = html.indexOf(vkey);
+    if (vkeyIdx !== -1) {
+      const slice = html.slice(Math.max(0, vkeyIdx - 800), vkeyIdx + 2500);
+      const exactMb = slice.match(/data-mediabook=["'](https?:\/\/[^"']+)["']/i)?.[1];
+      if (exactMb) return exactMb.replace(/&amp;/g, '&');
+    }
+    const anyMb = html.match(/data-mediabook=["'](https?:\/\/[^"']+)["']/i)?.[1];
+    return anyMb ? anyMb.replace(/&amp;/g, '&') : null;
+  } catch {
+    return null;
+  }
+}
+
 export async function resolveAdultPreview(
   video: {
     id: string;
@@ -984,60 +1015,52 @@ export async function resolveAdultPreview(
     video.id.startsWith('ph-') ||
     /pornhub\.com/i.test(video.sourceUrl || video.embedUrl || '');
 
-  if (!isPh) {
-    if (!video.previewMp4) return null;
+  // 1. Direct source preview clip (XVideos mp4 or still-fresh Pornhub mediabook webm) — ZERO VPS proxy!
+  if (video.previewMp4 && (!isPh || isAdultPreviewSignatureFresh(video.previewMp4))) {
     const data: ResolvedAdultPreview = { url: video.previewMp4, startSec: 0, endSec: 0, isClip: true };
     adultPreviewCache.set(video.id, { data, expiresAt: now + 900000 });
     return data;
   }
 
-  const cleanBase = String(apiBaseUrl || '').replace(/\/+$/, '');
-  if (video.previewMp4 && isAdultPreviewSignatureFresh(video.previewMp4)) {
-    const url = Capacitor.isNativePlatform()
-      ? video.previewMp4
-      : `${cleanBase}/api/adult/preview/${encodeURIComponent(video.id)}?stream=1`;
-    const data: ResolvedAdultPreview = { url, startSec: 0, endSec: 0, isClip: true };
-    adultPreviewCache.set(video.id, { data, expiresAt: now + 600000 });
-    return data;
-  }
+  if (!isPh) return null;
 
-  if (Capacitor.isNativePlatform()) {
-    const targetUrl =
-      video.embedUrl ||
-      (video.sourceId ? `https://www.pornhub.com/embed/${video.sourceId}` : video.sourceUrl) ||
-      '';
-    if (targetUrl) {
-      const localRes = await extractStreamLocally(targetUrl).catch(() => null);
-      const mp4Candidate = localRes?.lowestMp4Url || localRes?.fallbackUrl;
-      if (mp4Candidate) {
-        const data: ResolvedAdultPreview = { url: mp4Candidate, startSec: 5, endSec: 15, isClip: false };
-        adultPreviewCache.set(video.id, { data, expiresAt: now + 900000 });
-        return data;
-      }
+  // 2. On Android/iOS (Capacitor): fetch tiny ~200KB Pornhub mediabook directly from source via phone IP (~200ms)
+  const vkey =
+    video.sourceId ||
+    video.id.replace(/^ph-/, '') ||
+    (video.sourceUrl || '').match(/viewkey=([a-zA-Z0-9]+)/i)?.[1] ||
+    '';
+
+  if (Capacitor.isNativePlatform() && vkey) {
+    const directMediabook = await extractPornhubMediabookLocally(vkey);
+    if (directMediabook) {
+      const data: ResolvedAdultPreview = { url: directMediabook, startSec: 0, endSec: 0, isClip: true };
+      adultPreviewCache.set(video.id, { data, expiresAt: now + 1800000 });
+      return data;
     }
   }
 
+  // 3. Fast JSON lookup from API returning direct source URL (no VPS byte proxying)
+  const cleanBase = String(apiBaseUrl || '').replace(/\/+$/, '');
   try {
-    const resp = await fetch(`${cleanBase}/api/adult/preview/${encodeURIComponent(video.id)}`);
+    const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    const timer = controller ? setTimeout(() => controller.abort(), 5000) : null;
+    const resp = await fetch(`${cleanBase}/api/adult/preview/${encodeURIComponent(video.id)}`, {
+      signal: controller?.signal,
+    });
+    if (timer) clearTimeout(timer);
     if (resp.ok) {
       const d = await resp.json();
-      if (d?.success) {
-        const remoteStream = d.previewUrl
-          ? String(d.previewUrl).startsWith('http')
-            ? String(d.previewUrl)
-            : `${cleanBase}${d.previewUrl}`
-          : '';
-        const chosenUrl = Capacitor.isNativePlatform() ? String(d.directUrl || remoteStream) : remoteStream;
-        if (chosenUrl) {
-          const data: ResolvedAdultPreview = {
-            url: chosenUrl,
-            startSec: typeof d.startSec === 'number' ? d.startSec : 5,
-            endSec: typeof d.endSec === 'number' ? d.endSec : 15,
-            isClip: Boolean(d.isClip),
-          };
-          adultPreviewCache.set(video.id, { data, expiresAt: now + 900000 });
-          return data;
-        }
+      const directSourceUrl = String(d?.directUrl || d?.previewUrl || '');
+      if (d?.success && directSourceUrl.startsWith('http')) {
+        const data: ResolvedAdultPreview = {
+          url: directSourceUrl,
+          startSec: typeof d.startSec === 'number' ? d.startSec : 0,
+          endSec: typeof d.endSec === 'number' ? d.endSec : 0,
+          isClip: d.isClip !== false,
+        };
+        adultPreviewCache.set(video.id, { data, expiresAt: now + 1800000 });
+        return data;
       }
     }
   } catch {
