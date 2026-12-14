@@ -695,6 +695,18 @@ export function registerAuthAndUserRoutes(app: express.Express, deps: AuthRoutes
 
   const handleSasPayWebhook = (req: express.Request, res: express.Response) => {
     const secret = getSasPayWebhookSecret();
+    const signature = String(req.headers['x-webhook-signature'] || '').trim().toLowerCase();
+    const timestamp = String(req.headers['x-webhook-timestamp'] || '').trim();
+    const eventName = String(req.headers['x-webhook-event'] || req.body?.event || '').trim();
+    console.log(
+      `[SasPay Webhook IN] method=${req.method} event=${eventName || 'none'} hasSig=${Boolean(signature)} hasTs=${Boolean(timestamp)}`
+    );
+
+    // Allow SasPay's unsigned reachability/creation probe (never grants entitlements or mutates DB)
+    if (!signature && (!eventName || eventName === 'webhook.test' || eventName === 'ping')) {
+      return res.status(200).json({ success: true, status: 'ready', probe: true });
+    }
+
     if (!secret) {
       return res.status(503).json({
         success: false,
@@ -702,9 +714,6 @@ export function registerAuthAndUserRoutes(app: express.Express, deps: AuthRoutes
       });
     }
 
-    const signature = String(req.headers['x-webhook-signature'] || '').trim().toLowerCase();
-    const timestamp = String(req.headers['x-webhook-timestamp'] || '').trim();
-    const eventName = String(req.headers['x-webhook-event'] || req.body?.event || '').trim();
     const rawBody: Buffer =
       (req as any).rawBody && Buffer.isBuffer((req as any).rawBody)
         ? (req as any).rawBody
@@ -712,6 +721,7 @@ export function registerAuthAndUserRoutes(app: express.Express, deps: AuthRoutes
 
     const tsNum = Number(timestamp);
     if (!signature || !timestamp || !Number.isFinite(tsNum) || Math.abs(Date.now() / 1000 - tsNum) > 300) {
+      console.warn(`[SasPay Webhook] Rejected (timestamp/sig missing or expired): event=${eventName} ts=${timestamp}`);
       return res.status(401).json({ success: false, error: 'Timestamp ou signature webhook invalide' });
     }
 
@@ -720,6 +730,7 @@ export function registerAuthAndUserRoutes(app: express.Express, deps: AuthRoutes
     const sigBuf = Buffer.from(signature, 'utf8');
     const expBuf = Buffer.from(expectedSig, 'utf8');
     if (sigBuf.length !== expBuf.length || !crypto.timingSafeEqual(sigBuf, expBuf)) {
+      console.warn(`[SasPay Webhook] Rejected (HMAC mismatch): event=${eventName}`);
       return res.status(401).json({ success: false, error: 'Signature HMAC webhook invalide' });
     }
 

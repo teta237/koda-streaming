@@ -3248,18 +3248,25 @@ function registerAuthAndUserRoutes(app2, deps) {
   });
   const handleSasPayWebhook = (req, res) => {
     const secret = getSasPayWebhookSecret();
+    const signature = String(req.headers["x-webhook-signature"] || "").trim().toLowerCase();
+    const timestamp = String(req.headers["x-webhook-timestamp"] || "").trim();
+    const eventName = String(req.headers["x-webhook-event"] || req.body?.event || "").trim();
+    console.log(
+      `[SasPay Webhook IN] method=${req.method} event=${eventName || "none"} hasSig=${Boolean(signature)} hasTs=${Boolean(timestamp)}`
+    );
+    if (!signature && (!eventName || eventName === "webhook.test" || eventName === "ping")) {
+      return res.status(200).json({ success: true, status: "ready", probe: true });
+    }
     if (!secret) {
       return res.status(503).json({
         success: false,
         error: "SASPAY_WEBHOOK_SECRET non configur\xE9 sur le serveur."
       });
     }
-    const signature = String(req.headers["x-webhook-signature"] || "").trim().toLowerCase();
-    const timestamp = String(req.headers["x-webhook-timestamp"] || "").trim();
-    const eventName = String(req.headers["x-webhook-event"] || req.body?.event || "").trim();
     const rawBody = req.rawBody && Buffer.isBuffer(req.rawBody) ? req.rawBody : Buffer.from(JSON.stringify(req.body || {}), "utf8");
     const tsNum = Number(timestamp);
     if (!signature || !timestamp || !Number.isFinite(tsNum) || Math.abs(Date.now() / 1e3 - tsNum) > 300) {
+      console.warn(`[SasPay Webhook] Rejected (timestamp/sig missing or expired): event=${eventName} ts=${timestamp}`);
       return res.status(401).json({ success: false, error: "Timestamp ou signature webhook invalide" });
     }
     const signedBuffer = Buffer.concat([Buffer.from(`${timestamp}.`, "utf8"), rawBody]);
@@ -3267,6 +3274,7 @@ function registerAuthAndUserRoutes(app2, deps) {
     const sigBuf = Buffer.from(signature, "utf8");
     const expBuf = Buffer.from(expectedSig, "utf8");
     if (sigBuf.length !== expBuf.length || !import_crypto2.default.timingSafeEqual(sigBuf, expBuf)) {
+      console.warn(`[SasPay Webhook] Rejected (HMAC mismatch): event=${eventName}`);
       return res.status(401).json({ success: false, error: "Signature HMAC webhook invalide" });
     }
     res.status(200).json({ success: true, received: true, event: eventName });
