@@ -207,23 +207,40 @@ public class OtaUpdatePlugin extends Plugin {
                         parent.mkdirs();
                     }
 
-                    HttpURLConnection conn = (HttpURLConnection) new URL(fileUrl).openConnection();
-                    conn.setConnectTimeout(15000);
-                    conn.setReadTimeout(30000);
-                    conn.connect();
-                    if (conn.getResponseCode() >= 400) {
-                        throw new RuntimeException("HTTP " + conn.getResponseCode() + " for " + fileUrl);
-                    }
-
-                    try (InputStream in = conn.getInputStream();
-                         FileOutputStream out = new FileOutputStream(outFile)) {
-                        byte[] buf = new byte[8192];
-                        int n;
-                        while ((n = in.read(buf)) > 0) {
-                            out.write(buf, 0, n);
+                    Exception lastFileErr = null;
+                    for (int attempt = 1; attempt <= 3; attempt++) {
+                        HttpURLConnection conn = null;
+                        try {
+                            conn = (HttpURLConnection) new URL(fileUrl).openConnection();
+                            conn.setConnectTimeout(15000);
+                            conn.setReadTimeout(30000);
+                            conn.connect();
+                            int code = conn.getResponseCode();
+                            if (code >= 400) {
+                                throw new RuntimeException("HTTP " + code + " for " + fileUrl);
+                            }
+                            try (InputStream in = conn.getInputStream();
+                                 FileOutputStream out = new FileOutputStream(outFile)) {
+                                byte[] buf = new byte[8192];
+                                int n;
+                                while ((n = in.read(buf)) > 0) {
+                                    out.write(buf, 0, n);
+                                }
+                            }
+                            lastFileErr = null;
+                            break;
+                        } catch (Exception fe) {
+                            lastFileErr = fe;
+                            if (attempt < 3) {
+                                try { Thread.sleep(800L * attempt); } catch (InterruptedException ignored) {}
+                            }
+                        } finally {
+                            if (conn != null) conn.disconnect();
                         }
                     }
-                    conn.disconnect();
+                    if (lastFileErr != null) {
+                        throw lastFileErr;
+                    }
                 }
 
                 File tempIndexFile = new File(tempDir, "index.html");

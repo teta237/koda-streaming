@@ -14607,9 +14607,14 @@ var OTA_DIST_DIR = import_path2.default.resolve("ota-dist");
 var LEGACY_MOBILE_DIST_DIR = import_path2.default.resolve("../mobile/dist");
 var MOBILE_DIST_DIR = import_fs2.default.existsSync(OTA_DIST_DIR) || !import_fs2.default.existsSync(LEGACY_MOBILE_DIST_DIR) ? OTA_DIST_DIR : LEGACY_MOBILE_DIST_DIR;
 var OTA_MANIFEST_PATH = import_path2.default.resolve("data/ota_manifest.json");
-var OTA_EXCLUDED_FILES = /* @__PURE__ */ new Set(["sample.mp4", "ref_moviebox.jpg", "view_ref.html", "_redirects"]);
+var OTA_EXCLUDED_FILES = /* @__PURE__ */ new Set(["sample.mp4", "ref_moviebox.jpg", "view_ref.html", "_redirects", "koda-build.json"]);
+var OTA_EXCLUDED_DIRS = /* @__PURE__ */ new Set(["posters"]);
 app.use("/ota-files", (req, res, next) => {
-  res.setHeader("Cache-Control", "no-store");
+  if (req.path.startsWith("/assets/") || req.path.startsWith("/logos/")) {
+    res.setHeader("Cache-Control", "public, max-age=31536000, immutable");
+  } else {
+    res.setHeader("Cache-Control", "no-store");
+  }
   import_express.default.static(MOBILE_DIST_DIR)(req, res, next);
 });
 function readOtaManifest() {
@@ -14627,6 +14632,7 @@ function listDistFilesRecursively(dir, baseDir = dir) {
   for (const entry of import_fs2.default.readdirSync(dir, { withFileTypes: true })) {
     const fullPath = import_path2.default.join(dir, entry.name);
     if (entry.isDirectory()) {
+      if (OTA_EXCLUDED_DIRS.has(entry.name.toLowerCase())) continue;
       results.push(...listDistFilesRecursively(fullPath, baseDir));
     } else {
       const baseName = entry.name.toLowerCase();

@@ -212,12 +212,23 @@ export async function applyOtaUpdate(info: OtaUpdateInfo): Promise<boolean> {
       if (!info.files || info.files.length === 0) {
         throw new Error('Aucun fichier OTA disponible.');
       }
-      await OtaUpdate.downloadAndApply({
-        version: info.latestVersion,
-        publishedAt: info.publishedAt || '',
-        files: info.files,
-      });
-      return true;
+      let lastErr: any = null;
+      for (let attempt = 1; attempt <= 2; attempt++) {
+        try {
+          await OtaUpdate.downloadAndApply({
+            version: info.latestVersion,
+            publishedAt: info.publishedAt || '',
+            files: info.files,
+          });
+          return true;
+        } catch (e) {
+          lastErr = e;
+          if (attempt < 2) {
+            await new Promise((r) => setTimeout(r, 1500));
+          }
+        }
+      }
+      throw lastErr || new Error('Échec du téléchargement OTA.');
     } else {
       window.location.reload();
       return true;
