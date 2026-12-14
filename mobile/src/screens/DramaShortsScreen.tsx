@@ -133,7 +133,7 @@ export const DramaShortsScreen: React.FC<DramaShortsScreenProps> = ({
     setShowControls(true);
     controlsTimeoutRef.current = setTimeout(() => {
       setShowControls(false);
-    }, 3500); // 3.5 secondes
+    }, 3000); // 3.0 secondes
   };
 
   useEffect(() => {

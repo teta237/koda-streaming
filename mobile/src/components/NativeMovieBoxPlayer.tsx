@@ -148,7 +148,7 @@ export const NativeMovieBoxPlayer: React.FC<NativeMovieBoxPlayerProps> = ({
   const [consumedMidRolls, setConsumedMidRolls] = useState<Set<number>>(new Set());
   const [watchSeconds, setWatchSeconds] = useState<number>(0);
 
-  // Auto-hide HUD after 3.5 seconds while playing; keep visible while paused so similar videos stay browsable
+  // Auto-hide HUD after 3.0 seconds while playing; keep visible while paused or toggled on screen tap
   const resetControlsTimeout = useCallback(() => {
     if (controlsTimeoutRef.current) clearTimeout(controlsTimeoutRef.current);
     setShowControls(true);
@@ -157,7 +157,7 @@ export const NativeMovieBoxPlayer: React.FC<NativeMovieBoxPlayerProps> = ({
         setShowControls(false);
         setShowSpeedMenu(false);
         setShowServerMenu(false);
-      }, 3500);
+      }, 3000);
     }
   }, [isScreenLocked, isPlaying]);
 
@@ -170,7 +170,7 @@ export const NativeMovieBoxPlayer: React.FC<NativeMovieBoxPlayerProps> = ({
         setShowControls(false);
         setShowSpeedMenu(false);
         setShowServerMenu(false);
-      }, 3500);
+      }, 3000);
     }
     return () => {
       if (controlsTimeoutRef.current) clearTimeout(controlsTimeoutRef.current);
@@ -764,30 +764,15 @@ export const NativeMovieBoxPlayer: React.FC<NativeMovieBoxPlayerProps> = ({
     <div
       ref={containerRef}
       className="fixed inset-0 z-50 bg-black flex items-center justify-center select-none overflow-hidden"
-      onMouseMove={resetControlsTimeout}
       onClick={(e) => {
         if (e.target === e.currentTarget) handleTouchTap(e);
       }}
     >
-      {/* 🛡️ 1. PLAYBACK VIEWPORT: LECTEUR NATIF (+ RECADRAGE CENTRÉ TOP+BOT UNIQUEMENT POUR MASQUER LE BANDEAU HAUT XVIDEOS) */}
-      <div
-        className={
-          isXvideosVideo
-            ? isFullscreen
-              ? 'relative w-full h-full overflow-hidden bg-black flex items-center justify-center'
-              : 'relative w-full aspect-[16/7.0] overflow-hidden bg-black flex items-center justify-center'
-            : 'w-full h-full flex items-center justify-center'
-        }
-      >
+      {/* 🛡️ 1. PLAYBACK VIEWPORT: LECTEUR NATIF (HAUTEUR PAR DÉFAUT) */}
+      <div className="w-full h-full flex items-center justify-center">
         <video
           ref={videoRef}
-          className={
-            isXvideosVideo
-              ? isFullscreen
-                ? 'w-full h-full object-cover object-center scale-[1.18] transition-all duration-200 cursor-pointer'
-                : 'w-full h-full object-cover object-center scale-[1.22] transition-all duration-200 cursor-pointer'
-              : `w-full h-full object-${aspectRatio} transition-all duration-200 cursor-pointer`
-          }
+          className={`w-full h-full object-${aspectRatio} transition-all duration-200 cursor-pointer`}
           playsInline
           onTimeUpdate={handleTimeUpdate}
           onWaiting={() => setIsBuffering(true)}

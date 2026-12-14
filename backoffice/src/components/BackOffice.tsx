@@ -91,6 +91,8 @@ export const BackOffice: React.FC<BackOfficeProps> = ({
   const [deleteConfirmItem, setDeleteConfirmItem] = useState<MediaItem | null>(null);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [isBulkDeleting, setIsBulkDeleting] = useState<boolean>(false);
+  const [bulkDeleteAck, setBulkDeleteAck] = useState<boolean>(false);
+  const [isBulkDeletePending, setIsBulkDeletePending] = useState<boolean>(false);
   const [managingServersItem, setManagingServersItem] = useState<MediaItem | null>(null);
 
   // Form state for adding server directly inside Edit modal
@@ -276,19 +278,36 @@ export const BackOffice: React.FC<BackOfficeProps> = ({
     setSelectedIds(next);
   };
 
-  const handleConfirmBulkDelete = () => {
-    if (selectedIds.size === 0) return;
+  const handleConfirmBulkDelete = async () => {
+    if (selectedIds.size === 0 || isBulkDeletePending) return;
+    if (selectedIds.size >= 5 && !bulkDeleteAck) {
+      showToast('⚠️ Cochez la confirmation avant de supprimer 5+ vidéos.');
+      return;
+    }
     const ids = Array.from(selectedIds);
-    const updated = catalog.filter(m => !selectedIds.has(m.id));
-    onUpdateCatalog(updated);
-    fetch('/api/catalog/bulk-delete', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ ids })
-    }).catch(() => {});
-    setSelectedIds(new Set());
-    setIsBulkDeleting(false);
-    showToast(`🗑️ ${ids.length} vidéo(s) supprimée(s) définitivement.`);
+    setIsBulkDeletePending(true);
+    try {
+      const res = await fetch('/api/catalog/bulk-delete', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ids }),
+      });
+      const d = await res.json().catch(() => null);
+      if (!res.ok || (d && d.success === false)) {
+        showToast(`⚠️ Erreur serveur lors de la suppression (${d?.error || res.status}).`);
+        return;
+      }
+      const updated = catalog.filter(m => !selectedIds.has(m.id));
+      onUpdateCatalog(updated);
+      setSelectedIds(new Set());
+      setBulkDeleteAck(false);
+      setIsBulkDeleting(false);
+      showToast(`🗑️ ${ids.length} vidéo(s) supprimée(s) définitivement.`);
+    } catch (err: any) {
+      showToast(`⚠️ Erreur réseau suppression groupée : ${err?.message || 'échec'}`);
+    } finally {
+      setIsBulkDeletePending(false);
+    }
   };
 
   const handleBulkPublish = (publish: boolean) => {
@@ -951,12 +970,15 @@ export const BackOffice: React.FC<BackOfficeProps> = ({
                         <span>Brouillon</span>
                       </button>
                       <button
-                        onClick={() => setIsBulkDeleting(true)}
+                        onClick={() => {
+                          setBulkDeleteAck(false);
+                          setIsBulkDeleting(true);
+                        }}
                         className="px-2.5 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-500 text-white font-bold text-xs flex items-center gap-1 cursor-pointer"
                         title="Supprimer la sélection"
                       >
                         <Trash2 className="w-3.5 h-3.5" />
-                        <span>Supprimer</span>
+                        <span>Supprimer la sélection ({selectedIds.size})</span>
                       </button>
                     </div>
                   )}
@@ -1831,23 +1853,47 @@ export const BackOffice: React.FC<BackOfficeProps> = ({
           <div className="w-full max-w-md bg-[#12141d] border border-rose-500/40 rounded-3xl p-6 space-y-4 shadow-2xl">
             <div className="flex items-center gap-3 text-rose-400">
               <AlertCircle className="w-6 h-6" />
-              <h3 className="font-bold text-base text-white">Supprimer {selectedIds.size} vidéo(s) ?</h3>
+              <h3 className="font-bold text-base text-white">Supprimer la sélection ({selectedIds.size}) ?</h3>
             </div>
             <p className="text-xs text-zinc-300 leading-relaxed">
-              Vous êtes sur le point de supprimer en masse <strong className="text-rose-400">{selectedIds.size} vidéo(s)</strong> du catalogue.
+              Vous êtes sur le point de supprimer définitivement <strong className="text-rose-400">{selectedIds.size} vidéo(s)</strong> du catalogue. Cette action est irréversible.
             </p>
+            <div className="max-h-28 overflow-y-auto rounded-xl bg-black/40 border border-zinc-800 p-2.5 space-y-1 text-[11px] text-zinc-300">
+              {catalog.filter(m => selectedIds.has(m.id)).slice(0, 5).map(m => (
+                <div key={m.id} className="truncate">• {m.title}</div>
+              ))}
+              {selectedIds.size > 5 && (
+                <div className="text-zinc-500 italic">… et {selectedIds.size - 5} autre(s) vidéo(s)</div>
+              )}
+            </div>
+            {selectedIds.size >= 5 && (
+              <label className="flex items-start gap-2.5 p-2.5 rounded-xl bg-rose-950/30 border border-rose-500/30 text-[11px] text-rose-200 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={bulkDeleteAck}
+                  onChange={(e) => setBulkDeleteAck(e.target.checked)}
+                  className="mt-0.5 accent-rose-500"
+                />
+                <span>Je confirme vouloir supprimer définitivement ces {selectedIds.size} vidéos.</span>
+              </label>
+            )}
             <div className="flex items-center justify-end gap-2 pt-2">
               <button
-                onClick={() => setIsBulkDeleting(false)}
-                className="px-4 py-2 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-zinc-300 text-xs font-bold"
+                onClick={() => {
+                  setIsBulkDeleting(false);
+                  setBulkDeleteAck(false);
+                }}
+                disabled={isBulkDeletePending}
+                className="px-4 py-2 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-zinc-300 text-xs font-bold cursor-pointer"
               >
                 Annuler
               </button>
               <button
                 onClick={handleConfirmBulkDelete}
-                className="px-5 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-xs font-bold shadow-lg"
+                disabled={isBulkDeletePending || (selectedIds.size >= 5 && !bulkDeleteAck)}
+                className="px-5 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 disabled:opacity-40 text-white text-xs font-bold shadow-lg cursor-pointer"
               >
-                Confirmer la Suppression Groupée
+                {isBulkDeletePending ? 'Suppression...' : `Supprimer (${selectedIds.size})`}
               </button>
             </div>
           </div>

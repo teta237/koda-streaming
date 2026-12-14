@@ -90,7 +90,7 @@ public class NativeVideoActivity extends AppCompatActivity {
         ));
         playerView.setKeepScreenOn(true);
         playerView.setUseController(true);
-        playerView.setControllerShowTimeoutMs(3500);
+        playerView.setControllerShowTimeoutMs(3000);
         playerView.setShowRewindButton(true);
         playerView.setShowFastForwardButton(true);
         root.addView(playerView);

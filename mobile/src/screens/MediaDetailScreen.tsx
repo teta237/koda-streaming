@@ -339,14 +339,37 @@ export const MediaDetailScreen: React.FC<MediaDetailScreenProps> = ({
     })
     .slice(0, 10);
 
-  // Auto-hide controls timer
+  // Failed candidate tracker for current playback session
+  const failedUrlsRef = useRef<Set<string>>(new Set());
+
+  // Auto-hide controls timer (uniform 3 seconds across all players)
   const resetControlsTimeout = () => {
     if (controlsTimeoutRef.current) clearTimeout(controlsTimeoutRef.current);
     setShowControls(true);
     controlsTimeoutRef.current = setTimeout(() => {
       setShowControls(false);
       setShowLanguageMenu(false);
-    }, 3500);
+    }, 3000);
+  };
+
+  const handlePlayerSurfaceTap = () => {
+    if (!hasStarted || isAdActive) return;
+    if (controlsTimeoutRef.current) {
+      clearTimeout(controlsTimeoutRef.current);
+      controlsTimeoutRef.current = null;
+    }
+    setShowControls((prev) => {
+      const next = !prev;
+      if (next) {
+        controlsTimeoutRef.current = setTimeout(() => {
+          setShowControls(false);
+          setShowLanguageMenu(false);
+        }, 3000);
+      } else {
+        setShowLanguageMenu(false);
+      }
+      return next;
+    });
   };
 
   // Toast notification helper
@@ -413,12 +436,13 @@ export const MediaDetailScreen: React.FC<MediaDetailScreenProps> = ({
     const scoreCandidate = (u: string) => {
       const l = u.toLowerCase();
       if (l.includes('.m3u8') || l.includes('.mp4')) return 0;
-      if (l.includes('ansembed.') || l.includes('vidmoly.') || /anime-sama\.[a-z]+\/catalogue\/.*#lien=/i.test(l)) return 1;
-      if (l.includes('fsvid.')) return 2;
-      if (l.includes('uqload.') || l.includes('voe.') || l.includes('sibnet.')) return 3;
-      if (l.includes('sendvid.')) return 4;
-      if (l.includes('lplaygo.') || l.includes('luplaylu.') || l.includes('lulustream.') || l.includes('luluvid.') || l.includes('vidara.')) return 5;
-      if (l.includes('vidzy.')) return 7;
+      if (l.includes('kokoflix.') || l.includes('sufgbva.') || l.includes('pioqthn.')) return 1;
+      if (l.includes('uqload.')) return 1.5;
+      if (l.includes('ansembed.') || l.includes('vidmoly.') || /anime-sama\.[a-z]+\/catalogue\/.*#lien=/i.test(l)) return 2;
+      if (l.includes('lplaygo.') || l.includes('luplaylu.') || l.includes('lulustream.') || l.includes('luluvid.')) return 3;
+      if (l.includes('fsvid.')) return 4;
+      if (l.includes('voe.') || l.includes('sibnet.') || l.includes('sendvid.') || l.includes('vidara.')) return 5;
+      if (l.includes('vidzy.')) return 8;
       if (l.includes('fsprotect.')) return 9;
       return 6;
     };
@@ -427,7 +451,7 @@ export const MediaDetailScreen: React.FC<MediaDetailScreenProps> = ({
       const raw: string[] = [];
       for (const srv of srvs) {
         const u = srv?.directUrl || srv?.embedUrl;
-        if (u && typeof u === 'string' && u.startsWith('http') && !raw.includes(u)) {
+        if (u && typeof u === 'string' && u.startsWith('http') && !raw.includes(u) && !failedUrlsRef.current.has(u)) {
           raw.push(u);
         }
       }
@@ -514,17 +538,22 @@ export const MediaDetailScreen: React.FC<MediaDetailScreenProps> = ({
       if (data.success && data.streamUrl && !data.streamUrl.includes('/sample.mp4') && !data.streamUrl.includes('BigBuckBunny')) {
         const proxyFull = data.proxyUrl ? `${base}${data.proxyUrl}` : '';
         const needsWebProxy =
-          !Capacitor.isNativePlatform() &&
           Boolean(proxyFull) &&
-          (data.streamUrl.includes('fsvid.') ||
-            data.streamUrl.includes('cdn-tnmr.') ||
-            data.streamUrl.includes('lplaygo.') ||
-            data.streamUrl.includes('lulustream.') ||
-            data.streamUrl.includes('vmptp.online') ||
-            data.streamUrl.includes('vmpx.online') ||
-            data.streamUrl.includes('vmbox.space') ||
-            data.streamUrl.includes('ansembed.') ||
-            data.streamUrl.includes('vidmoly.'));
+          (Boolean(data.preferProxy) ||
+            data.streamUrl.includes('92.4.142.34') ||
+            /[?&]i=92\.4\b/i.test(data.streamUrl) ||
+            (!Capacitor.isNativePlatform() &&
+              (data.streamUrl.includes('fsvid.') ||
+                data.streamUrl.includes('cdn-tnmr.') ||
+                data.streamUrl.includes('lplaygo.') ||
+                data.streamUrl.includes('lulustream.') ||
+                data.streamUrl.includes('vmptp.online') ||
+                data.streamUrl.includes('vmpx.online') ||
+                data.streamUrl.includes('vmbox.space') ||
+                data.streamUrl.includes('ansembed.') ||
+                data.streamUrl.includes('vidmoly.') ||
+                data.streamUrl.includes('uqload.') ||
+                data.streamUrl.includes('97bf1.'))));
         return {
           streamUrl: needsWebProxy ? proxyFull : data.streamUrl,
           backupStream: needsWebProxy ? data.streamUrl : proxyFull,
@@ -533,6 +562,7 @@ export const MediaDetailScreen: React.FC<MediaDetailScreenProps> = ({
           sourceUrl: url,
         };
       }
+      failedUrlsRef.current.add(url);
       throw new Error('No stream');
     };
 
@@ -704,11 +734,14 @@ export const MediaDetailScreen: React.FC<MediaDetailScreenProps> = ({
           enableWorker: true,
           lowLatencyMode: false,
           startLevel: 0,
-          abrEwmaDefaultEstimate: 500000,
+          abrEwmaDefaultEstimate: 600000,
+          startFragPrefetch: true,
+          manifestLoadingTimeOut: 8000,
+          fragLoadingTimeOut: 10000,
           maxBufferLength: 15,
           maxMaxBufferLength: 30,
-          fragLoadingMaxRetry: 3,
-          manifestLoadingMaxRetry: 3,
+          fragLoadingMaxRetry: 2,
+          manifestLoadingMaxRetry: 2,
           levelLoadingMaxRetry: 2,
         });
         hls.loadSource(resolvedStreamUrl);
@@ -839,10 +872,12 @@ export const MediaDetailScreen: React.FC<MediaDetailScreenProps> = ({
         setCanSkipAd(false);
       } else {
         setIsBuffering(true);
+        resetControlsTimeout();
         if (videoRef.current && resolvedStreamUrl) {
           videoRef.current.play().then(() => {
             setIsBuffering(false);
             setIsPlaying(true);
+            resetControlsTimeout();
           }).catch(() => {});
         }
       }
@@ -856,6 +891,8 @@ export const MediaDetailScreen: React.FC<MediaDetailScreenProps> = ({
       setIsUserPaused(true);
       isUserPausedRef.current = true;
       setIsBuffering(false);
+      if (controlsTimeoutRef.current) clearTimeout(controlsTimeoutRef.current);
+      setShowControls(true);
       if (!isVip && adConfig?.enabled && maxAds !== 0 && adConfig.pauseBanner?.enabled) {
         setShowPauseBanner(true);
       }
@@ -864,9 +901,11 @@ export const MediaDetailScreen: React.FC<MediaDetailScreenProps> = ({
       setIsUserPaused(false);
       isUserPausedRef.current = false;
       setIsBuffering(true);
+      resetControlsTimeout();
       videoRef.current.play().then(() => {
         setIsBuffering(false);
         setIsPlaying(true);
+        resetControlsTimeout();
       }).catch(() => {});
     }
   };
@@ -1102,8 +1141,7 @@ export const MediaDetailScreen: React.FC<MediaDetailScreenProps> = ({
       {/* 🎬 1. RECTANGULAR INLINE VIDEO PLAYER (FORMAT RECTANGULAIRE CONFORME À LA CAPTURE) */}
       <div
         ref={playerContainerRef}
-        onMouseMove={resetControlsTimeout}
-        onClick={resetControlsTimeout}
+        onClick={handlePlayerSurfaceTap}
         className={`relative w-full bg-[#0B0D12] overflow-hidden select-none transition-all ${
           isFullscreen
             ? 'fixed inset-0 z-[9999] w-screen h-screen flex items-center justify-center bg-black'
@@ -1134,6 +1172,7 @@ export const MediaDetailScreen: React.FC<MediaDetailScreenProps> = ({
           onPlaying={() => {
             setIsBuffering(false);
             setIsPlaying(true);
+            resetControlsTimeout();
           }}
           onPause={() => setIsPlaying(false)}
           onEnded={() => {
@@ -1141,6 +1180,7 @@ export const MediaDetailScreen: React.FC<MediaDetailScreenProps> = ({
             setHasStarted(false);
           }}
           onError={() => {
+            if (resolvedStreamUrl) failedUrlsRef.current.add(resolvedStreamUrl);
             console.warn('[Player] Stream error on source, trying backup:', resolvedStreamUrl);
             switchToNextBackupServer().then((switched) => {
               if (!switched) {
@@ -1152,8 +1192,7 @@ export const MediaDetailScreen: React.FC<MediaDetailScreenProps> = ({
           }}
           onClick={(e) => {
             e.stopPropagation();
-            setShowControls((prev) => !prev);
-            resetControlsTimeout();
+            handlePlayerSurfaceTap();
           }}
         />
 

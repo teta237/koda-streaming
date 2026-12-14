@@ -8,7 +8,7 @@ interface MediaPosterCardProps {
   onClick: (item: MediaItem) => void;
 }
 
-export const MediaPosterCard: React.FC<MediaPosterCardProps> = ({ item, onClick }) => {
+export const MediaPosterCard: React.FC<MediaPosterCardProps> = React.memo(({ item, onClick }) => {
   // Determine Audio Track: VF or VOSTFR
   const isVostfr = (() => {
     const orig = (item.originalTitle || '').toLowerCase();
@@ -79,4 +79,6 @@ export const MediaPosterCard: React.FC<MediaPosterCardProps> = ({ item, onClick 
       </div>
     </div>
   );
-};
+});
+
+MediaPosterCard.displayName = 'MediaPosterCard';

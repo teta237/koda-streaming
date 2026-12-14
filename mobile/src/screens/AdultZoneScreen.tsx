@@ -9,6 +9,7 @@ import {
   Lock,
   Loader2,
   Play,
+  Sparkles,
 } from 'lucide-react';
 import {
   AdultCategoryItem,
@@ -18,9 +19,12 @@ import {
   changeAdultPin,
   getAdultEmbedUrl,
   resolveAdultThumbUrl,
+  recordAdultWatchedId,
+  hasExceededAdultFreeQuota,
 } from '../services/api';
 import { prefetchAdultStream } from '../services/nativeStreamExtractor';
 import { MediaItem } from '../types';
+import { ProgressiveImage } from '../components/ProgressiveImage';
 
 export function getAdultEmbedFrameUrl(v: AdultVideoItem): string {
   return getAdultEmbedUrl(v);
@@ -72,9 +76,17 @@ export function adultVideoToMediaItem(video: AdultVideoItem): MediaItem {
 
 interface AdultZoneScreenProps {
   pinKey: string;
+  isVip?: boolean;
+  adultProConfig?: {
+    proOnly: boolean;
+    freeVideoLimit: number;
+    proTitle?: string;
+    proMessage?: string;
+  };
   onExit: () => void;
   onLockImmediately: () => void;
-  onPlayVideo: (mediaItem: MediaItem, relatedItems?: MediaItem[]) => void;
+  onPlayVideo: (video: AdultVideoItem, relatedVideos?: AdultVideoItem[]) => void;
+  onOpenVip?: () => void;
 }
 
 const ADULT_FAV_KEY = 'koda_adult_favorites_v1';
@@ -82,10 +94,14 @@ const ADULT_HIST_KEY = 'koda_adult_history_v1';
 
 export const AdultZoneScreen: React.FC<AdultZoneScreenProps> = ({
   pinKey,
+  isVip = false,
+  adultProConfig,
   onExit,
   onLockImmediately,
   onPlayVideo,
+  onOpenVip,
 }) => {
+  const [showProUpgradeModal, setShowProUpgradeModal] = useState<boolean>(false);
   const [categories, setCategories] = useState<AdultCategoryItem[]>([]);
   const [loadingCats, setLoadingCats] = useState<boolean>(true);
   const [selectedCategory, setSelectedCategory] = useState<AdultCategoryItem | null>(null);
@@ -209,6 +225,15 @@ export const AdultZoneScreen: React.FC<AdultZoneScreenProps> = ({
   const handleLaunchVideo = (video: AdultVideoItem) => {
     clearPreviewTimer();
     setActivePreviewId(null);
+
+    const proOnly = Boolean(adultProConfig?.proOnly);
+    const limit = adultProConfig?.freeVideoLimit ?? 3;
+    if (hasExceededAdultFreeQuota(proOnly, isVip, limit, video.id)) {
+      setShowProUpgradeModal(true);
+      return;
+    }
+    recordAdultWatchedId(video.id);
+
     setAdultHistory((prev) => {
       const next = [video, ...prev.filter((h) => h.id !== video.id)].slice(0, 60);
       try {
@@ -218,11 +243,8 @@ export const AdultZoneScreen: React.FC<AdultZoneScreenProps> = ({
     });
 
     const sourceList = displayedVideos.length > 1 ? displayedVideos : videos;
-    const relatedItems = sourceList
-      .filter((x) => x.id !== video.id)
-      .slice(0, 18)
-      .map(adultVideoToMediaItem);
-    onPlayVideo(adultVideoToMediaItem(video), relatedItems);
+    const relatedVideos = sourceList.filter((x) => x.id !== video.id).slice(0, 18);
+    onPlayVideo(video, relatedVideos);
   };
 
   const handlePinChangeSubmit = async (e: React.FormEvent) => {
@@ -364,7 +386,7 @@ export const AdultZoneScreen: React.FC<AdultZoneScreenProps> = ({
             </div>
           ) : (
             <div className="grid grid-cols-2 gap-2.5">
-              {categories.map((cat) => {
+              {categories.map((cat, idx) => {
                 const catThumb = resolveAdultThumbUrl(cat.thumbnail);
                 return (
                 <div
@@ -372,21 +394,18 @@ export const AdultZoneScreen: React.FC<AdultZoneScreenProps> = ({
                   onClick={() => handleSelectCategory(cat)}
                   className="relative aspect-[4/3.1] rounded-xl overflow-hidden bg-[#141418] cursor-pointer active:scale-[0.98] transition-transform group"
                 >
-                  {catThumb ? (
-                    <img
-                      src={catThumb}
-                      alt={cat.label}
-                      loading="lazy"
-                      decoding="async"
-                      className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
-                    />
-                  ) : (
-                    <div className="w-full h-full flex items-center justify-center bg-[#18181f]">
+                  <ProgressiveImage
+                    src={catThumb}
+                    alt={cat.label}
+                    priority={idx < 6}
+                    containerClassName="relative w-full h-full overflow-hidden bg-[#18181f]"
+                    className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                    fallback={
                       <span className="w-9 h-9 rounded-lg border-2 border-white/30 flex items-center justify-center text-sm font-black text-white/40">
                         E
                       </span>
-                    </div>
-                  )}
+                    }
+                  />
                   <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/15 to-transparent" />
                   {(cat.videoCount || 0) > 0 && (
                     <span className="absolute top-2 right-2 px-1.5 py-0.5 rounded bg-black/70 text-[9px] font-bold text-white/90">
@@ -420,7 +439,7 @@ export const AdultZoneScreen: React.FC<AdultZoneScreenProps> = ({
             </div>
           ) : (
             <div className="grid grid-cols-2 gap-3">
-              {displayedVideos.map((v) => {
+              {displayedVideos.map((v, idx) => {
                 const fav = isAdultFav(v.id);
                 const videoThumb = resolveAdultThumbUrl(v.thumbnail);
                 const previewAvailable = isPreviewUrlFresh(v.previewMp4);
@@ -463,24 +482,18 @@ export const AdultZoneScreen: React.FC<AdultZoneScreenProps> = ({
                     className="flex flex-col rounded-xl overflow-hidden bg-[#141418] cursor-pointer active:scale-[0.98] transition-transform group"
                   >
                     <div className="relative aspect-[16/10] w-full overflow-hidden bg-black">
-                      {videoThumb ? (
-                        <img
-                          src={videoThumb}
-                          alt={v.title}
-                          loading="lazy"
-                          decoding="async"
-                          onError={(e) => {
-                            e.currentTarget.style.display = 'none';
-                          }}
-                          className="w-full h-full object-cover"
-                        />
-                      ) : (
-                        <div className="w-full h-full flex items-center justify-center bg-[#18181f]">
+                      <ProgressiveImage
+                        src={videoThumb}
+                        alt={v.title}
+                        priority={idx < 6}
+                        containerClassName="relative w-full h-full overflow-hidden bg-[#18181f]"
+                        className="w-full h-full object-cover"
+                        fallback={
                           <span className="w-8 h-8 rounded-[6px] border-2 border-white/30 flex items-center justify-center text-xs font-black text-white/40">
                             E
                           </span>
-                        </div>
-                      )}
+                        }
+                      />
 
                       {isPreviewActive && v.previewMp4 && (
                         <video
@@ -607,6 +620,43 @@ export const AdultZoneScreen: React.FC<AdultZoneScreenProps> = ({
                 Enregistrer le nouveau PIN
               </button>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* PRO Upgrade Modal (only shown when adultProConfig.proOnly is enabled) */}
+      {showProUpgradeModal && (
+        <div className="fixed inset-0 z-[105] bg-black/85 backdrop-blur-sm flex items-center justify-center p-5">
+          <div className="w-full max-w-[330px] rounded-[22px] bg-[#141722] border border-amber-400/30 p-5 space-y-4 text-center">
+            <div className="w-12 h-12 rounded-2xl bg-amber-500/20 border border-amber-400/40 text-amber-300 flex items-center justify-center mx-auto">
+              <Sparkles className="w-6 h-6" />
+            </div>
+            <h3 className="text-base font-black text-white">
+              {adultProConfig?.proTitle || 'Passez à Koda PRO'}
+            </h3>
+            <p className="text-xs text-slate-300 leading-relaxed">
+              {adultProConfig?.proMessage ||
+                'Vous avez atteint la limite de vidéos gratuites. Passez à Koda PRO pour profiter d’un accès illimité.'}
+            </p>
+            <div className="flex gap-2.5 pt-1">
+              <button
+                type="button"
+                onClick={() => setShowProUpgradeModal(false)}
+                className="flex-1 py-2.5 rounded-xl bg-white/10 text-slate-200 text-xs font-bold cursor-pointer"
+              >
+                Fermer
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setShowProUpgradeModal(false);
+                  onOpenVip?.();
+                }}
+                className="flex-1 py-2.5 rounded-xl bg-gradient-to-r from-amber-400 to-amber-500 text-black text-xs font-black cursor-pointer"
+              >
+                Passer PRO
+              </button>
+            </div>
           </div>
         </div>
       )}

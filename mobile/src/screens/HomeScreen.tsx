@@ -1,10 +1,69 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { MediaItem } from '../types';
 import { HeroBanner } from '../components/HeroBanner';
 import { PlatformLogoStrip, PlatformMiniBadge } from '../components/PlatformLogoStrip';
 import { MediaRow } from '../components/MediaRow';
-import { DiscoverMoreRow } from '../components/DiscoverMoreRow';
 import { Play, Search, X } from 'lucide-react';
+import { optimizeImageUrl } from '../utils/imageOptim';
+
+const isAnimeItem = (m: MediaItem) => {
+  const g = (m.genres || []).map((x) => x.toLowerCase());
+  const t = (m.title || '').toLowerCase();
+  return (
+    g.some((x) => ['animation', 'anime', 'manga', 'japanim'].includes(x)) ||
+    ['solo leveling', 'demon slayer', 'jujutsu', 'dandadan', 'attack on titan', 'naruto', 'one piece', 'bleach', 'chainsaw', 'kaiju', 'frieren', 'death note', 'spy x family', 'blue lock', 'steps'].some((k) => t.includes(k))
+  );
+};
+
+const isSwimmingItem = (m: MediaItem) => {
+  const g = (m.genres || []).map((x) => x.toLowerCase());
+  return g.some((x) => ['crawl', 'brasse', 'papillon', 'natation', 'swim', 'technique', 'respiration'].includes(x));
+};
+
+const isDramaShort = (m: MediaItem): boolean => {
+  const t = (m.title || '').toLowerCase();
+  const g = (m.genres || []).map((x) => x.toLowerCase());
+  return (
+    m.id.startsWith('flextv-') ||
+    m.id.startsWith('dramapops-') ||
+    m.id.startsWith('reelshort-') ||
+    m.id.startsWith('shortmax-') ||
+    m.id.startsWith('drama-short-') ||
+    m.type === ('short-drama' as any) ||
+    m.category === 'drama-short' ||
+    m.category === 'drama' ||
+    g.some((x) => ['short drama', 'drama short', 'shorts', 'short', 'dramabox', 'dramawave', 'netshort', 'mini-série', 'vertical', 'flextv', 'reelshort'].includes(x)) ||
+    Boolean(m.isShortDrama) ||
+    t.includes('drama') ||
+    t.includes('ceo') ||
+    t.includes('heiress') ||
+    t.includes('billionaire') ||
+    t.includes('wedding takeover') ||
+    t.includes('operation love')
+  );
+};
+
+const isRealSeries = (m: MediaItem): boolean => {
+  if (isAnimeItem(m) || isSwimmingItem(m) || isDramaShort(m)) return false;
+  const t = (m.title || '').toLowerCase();
+  const orig = (m.originalTitle || '').toLowerCase();
+
+  if (/\b(film|movie|le\s*film)\b/i.test(t) || /\b(film|movie)\b/i.test(orig)) {
+    return false;
+  }
+  if (Array.isArray(m.seasons) && m.seasons.length > 0 && m.seasons.some((s) => Array.isArray(s.episodes) && s.episodes.length > 0)) {
+    return true;
+  }
+  if (/\b(saison\s*\d+|season\s*\d+|s\d+\b)/i.test(t)) {
+    return true;
+  }
+  return m.type === 'series' && !t.includes('film') && !t.includes('movie');
+};
+
+const isRealMovie = (m: MediaItem): boolean => {
+  if (isAnimeItem(m) || isSwimmingItem(m) || isDramaShort(m)) return false;
+  return !isRealSeries(m);
+};
 
 interface HomeScreenProps {
   catalog: MediaItem[];
@@ -46,149 +105,88 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
 
   const trimmedQuery = searchQuery.trim().toLowerCase();
   const isSearching = isSearchActive || trimmedQuery.length > 0;
-  const searchResults = trimmedQuery
-    ? catalog.filter((m) => {
-        const t = (m.title || '').toLowerCase();
-        const ot = ((m as any).originalTitle || '').toLowerCase();
-        const s = (m.synopsis || '').toLowerCase();
-        const g = (m.genres || []).map((x) => x.toLowerCase()).join(' ');
-        const l = (m.language || '').toLowerCase();
-        return (
-          t.includes(trimmedQuery) ||
-          ot.includes(trimmedQuery) ||
-          s.includes(trimmedQuery) ||
-          g.includes(trimmedQuery) ||
-          l.includes(trimmedQuery)
-        );
-      })
-    : [];
+  const searchResults = useMemo(() => {
+    if (!trimmedQuery) return [];
+    return catalog.filter((m) => {
+      const t = (m.title || '').toLowerCase();
+      const ot = ((m as any).originalTitle || '').toLowerCase();
+      const s = (m.synopsis || '').toLowerCase();
+      const g = (m.genres || []).map((x) => x.toLowerCase()).join(' ');
+      const l = (m.language || '').toLowerCase();
+      return (
+        t.includes(trimmedQuery) ||
+        ot.includes(trimmedQuery) ||
+        s.includes(trimmedQuery) ||
+        g.includes(trimmedQuery) ||
+        l.includes(trimmedQuery)
+      );
+    });
+  }, [catalog, trimmedQuery]);
 
-  // Classification Helpers
-  const isAnimeItem = (m: MediaItem) => {
-    const g = (m.genres || []).map((x) => x.toLowerCase());
-    const t = (m.title || '').toLowerCase();
-    return (
-      g.some((x) => ['animation', 'anime', 'manga', 'japanim'].includes(x)) ||
-      ['solo leveling', 'demon slayer', 'jujutsu', 'dandadan', 'attack on titan', 'naruto', 'one piece', 'bleach', 'chainsaw', 'kaiju', 'frieren', 'death note', 'spy x family', 'blue lock', 'steps'].some((k) => t.includes(k))
-    );
-  };
-
-  const isSwimmingItem = (m: MediaItem) => {
-    const g = (m.genres || []).map((x) => x.toLowerCase());
-    return g.some((x) => ['crawl', 'brasse', 'papillon', 'natation', 'swim', 'technique', 'respiration'].includes(x));
-  };
-
-  // DRAMAS & SHORTS (Mini-séries verticales format DramaWave / DramaBox / NetShort / FlexTV)
-  const isDramaShort = (m: MediaItem): boolean => {
-    const t = (m.title || '').toLowerCase();
-    const g = (m.genres || []).map((x) => x.toLowerCase());
-    return (
-      m.id.startsWith('flextv-') ||
-      m.id.startsWith('dramapops-') ||
-      m.id.startsWith('reelshort-') ||
-      m.id.startsWith('shortmax-') ||
-      m.id.startsWith('drama-short-') ||
-      m.type === ('short-drama' as any) ||
-      m.category === 'drama-short' ||
-      m.category === 'drama' ||
-      g.some((x) => ['short drama', 'drama short', 'shorts', 'short', 'dramabox', 'dramawave', 'netshort', 'mini-série', 'vertical', 'flextv', 'reelshort'].includes(x)) ||
-      Boolean(m.isShortDrama) ||
-      t.includes('drama') ||
-      t.includes('ceo') ||
-      t.includes('heiress') ||
-      t.includes('billionaire') ||
-      t.includes('wedding takeover') ||
-      t.includes('operation love')
-    );
-  };
-
-  // Strict Series vs Movie Classification
-  const isRealSeries = (m: MediaItem): boolean => {
-    if (isAnimeItem(m) || isSwimmingItem(m) || isDramaShort(m)) return false;
-    const t = (m.title || '').toLowerCase();
-    const orig = (m.originalTitle || '').toLowerCase();
-
-    // Explicitly reject if title or original title indicates a film
-    if (/\b(film|movie|le\s*film)\b/i.test(t) || /\b(film|movie)\b/i.test(orig)) {
-      return false;
-    }
-
-    // Genuine series with seasons and episodes
-    if (Array.isArray(m.seasons) && m.seasons.length > 0 && m.seasons.some(s => Array.isArray(s.episodes) && s.episodes.length > 0)) {
-      return true;
-    }
-
-    // Explicit season naming in title (e.g. Saison 1, Season 2)
-    if (/\b(saison\s*\d+|season\s*\d+|s\d+\b)/i.test(t)) {
-      return true;
-    }
-
-    // Explicit type series
-    return m.type === 'series' && !t.includes('film') && !t.includes('movie');
-  };
-
-  const isRealMovie = (m: MediaItem): boolean => {
-    if (isAnimeItem(m) || isSwimmingItem(m) || isDramaShort(m)) return false;
-    return !isRealSeries(m);
-  };
+  // Classification Helpers already hoisted at module scope for useMemo performance
 
   // 1. TENDANCES FILMS (STRICTEMENT Films réels Live-Action, AUCUNE série ni animé)
-  const trendingMovies = catalog.filter(isRealMovie);
+  const { trendingMovies, trendingSeries, dramaShortsList, animes } = useMemo(() => {
+    const tMovies: MediaItem[] = [];
+    const tSeries: MediaItem[] = [];
+    const dShorts: MediaItem[] = [];
+    const animList: MediaItem[] = [];
+    for (const m of catalog) {
+      const anime = isAnimeItem(m);
+      const swim = isSwimmingItem(m);
+      const shortD = isDramaShort(m);
+      if (shortD) dShorts.push(m);
+      if (anime && !swim && !shortD) animList.push(m);
+      if (isRealMovie(m)) tMovies.push(m);
+      else if (isRealSeries(m)) tSeries.push(m);
+    }
+    return { trendingMovies: tMovies, trendingSeries: tSeries, dramaShortsList: dShorts, animes: animList };
+  }, [catalog]);
 
-  // 2. TENDANCES SÉRIES (STRICTEMENT Séries réelles Live-Action, AUCUN film ni animé)
-  const trendingSeries = catalog.filter(isRealSeries);
+  const { horror, scifi } = useMemo(() => {
+    const horList: MediaItem[] = [];
+    const sfList: MediaItem[] = [];
+    for (const m of catalog) {
+      if (isAnimeItem(m) || isSwimmingItem(m) || isDramaShort(m)) continue;
+      const g = (m.genres || []).map((x) => x.toLowerCase());
+      const t = (m.title || '').toLowerCase();
+      const isHorror =
+        g.some((x) => ['horreur', 'épouvante', 'epouvante', 'terror', 'slasher', 'gore', 'démon', 'possession'].includes(x)) ||
+        ['saw', 'conjuring', 'insidious', 'smile', 'nosferatu', 'it', 'scream', 'terrifier', 'halloween'].some((k) => t.includes(k));
+      const isSciFi =
+        g.some((x) => ['science-fiction', 'sci-fi', 'sf', 'spatial', 'cyberpunk'].includes(x)) ||
+        ['blade runner', 'dune', 'matrix', 'star wars', 'interstellar'].some((k) => t.includes(k));
+      if (isHorror && !g.some((x) => ['science-fiction', 'sci-fi', 'sf', 'spatial'].includes(x))) horList.push(m);
+      if (isSciFi && !g.some((x) => ['horreur', 'épouvante'].includes(x))) sfList.push(m);
+    }
+    return { horror: horList, scifi: sfList };
+  }, [catalog]);
 
-  // 3. DRAMAS SHORTS (Dramas courts verticaux DramaBox / DramaWave)
-  const dramaShortsList = catalog.filter(isDramaShort);
-
-  // 4. ANIMÉS & MANGAS (UNIQUEMENT Productions animées et mangas, PAS de films réels)
-  const animes = catalog.filter((m) => isAnimeItem(m) && !isSwimmingItem(m) && !isDramaShort(m));
-
-  // 5. HORREUR & ÉPOUVANTE (FRISSONS & TERREUR - SÉPARATION STRICTE, PAS DE SF NI COMÉDIE)
-  const horror = catalog.filter((m) => {
-    const g = (m.genres || []).map((x) => x.toLowerCase());
-    const t = (m.title || '').toLowerCase();
-    const isHorror =
-      g.some((x) => ['horreur', 'épouvante', 'epouvante', 'terror', 'slasher', 'gore', 'démon', 'possession'].includes(x)) ||
-      ['saw', 'conjuring', 'insidious', 'smile', 'nosferatu', 'it', 'scream', 'terrifier', 'halloween'].some((k) => t.includes(k));
-    const isSciFi = g.some((x) => ['science-fiction', 'sci-fi', 'sf', 'spatial'].includes(x));
-    return isHorror && !isSciFi && !isAnimeItem(m) && !isSwimmingItem(m) && !isDramaShort(m);
-  });
-
-  // 6. SCIENCE-FICTION & MONDES PARALLÈLES (PAS D'HORREUR NI ANIMÉ)
-  const scifi = catalog.filter((m) => {
-    const g = (m.genres || []).map((x) => x.toLowerCase());
-    const t = (m.title || '').toLowerCase();
-    const isSciFi =
-      g.some((x) => ['science-fiction', 'sci-fi', 'sf', 'spatial', 'cyberpunk'].includes(x)) ||
-      ['blade runner', 'dune', 'matrix', 'star wars', 'interstellar'].some((k) => t.includes(k));
-    const isHorror = g.some((x) => ['horreur', 'épouvante'].includes(x));
-    return isSciFi && !isHorror && !isAnimeItem(m) && !isSwimmingItem(m) && !isDramaShort(m);
-  });
-
-  // 7. ACTION & AVENTURE (Films et séries réelles)
-  const action = catalog.filter((m) => {
-    const g = (m.genres || []).map((x) => x.toLowerCase());
-    return g.some((x) => ['action', 'aventure', 'combat', 'guerre'].includes(x)) && !isAnimeItem(m) && !isSwimmingItem(m) && !isDramaShort(m);
-  });
-
-  // 8. THRILLER & ENQUÊTES
-  const thriller = catalog.filter((m) => {
-    const g = (m.genres || []).map((x) => x.toLowerCase());
-    return g.some((x) => ['thriller', 'policier', 'crime', 'enquête'].includes(x)) && !isAnimeItem(m) && !isSwimmingItem(m) && !isDramaShort(m);
-  });
-
-  // 9. MASTERCLASSES NATATION (Section dédiée)
-  const swimming = catalog.filter((m) => isSwimmingItem(m));
-
-  // 10. TITRES 4K ULTRA HD (EXCLUT STRICTEMENT LES SHORTS DRAMAS)
-  const ultraHd = catalog.filter((m) => (m.quality?.includes('4K') || (m.rating || 0) >= 9.4) && !isDramaShort(m) && !isSwimmingItem(m));
-
-  // 11. BOX-OFFICE 2026
-  const boxOffice = catalog.filter((m) => !isSwimmingItem(m) && !isDramaShort(m)).slice(0, 9);
-
-  // 12. HERO BANNER PRINCIPALE (UNIQUEMENT GRANDS FILMS/SÉRIES, AUCUN SHORT)
-  const homeHeroItems = catalog.filter((m) => !isDramaShort(m) && !isSwimmingItem(m)).slice(0, 6);
+  const { action, thriller, swimming, ultraHd, boxOffice, homeHeroItems } = useMemo(() => {
+    const actList: MediaItem[] = [];
+    const thrList: MediaItem[] = [];
+    const swimList: MediaItem[] = [];
+    const uhdList: MediaItem[] = [];
+    const boList: MediaItem[] = [];
+    const heroList: MediaItem[] = [];
+    for (const m of catalog) {
+      const anime = isAnimeItem(m);
+      const swim = isSwimmingItem(m);
+      const shortD = isDramaShort(m);
+      if (swim) swimList.push(m);
+      if (!swim && !shortD) {
+        if (m.quality?.includes('4K') || (m.rating || 0) >= 9.4) uhdList.push(m);
+        if (boList.length < 9) boList.push(m);
+        if (heroList.length < 6) heroList.push(m);
+      }
+      if (!anime && !swim && !shortD) {
+        const g = (m.genres || []).map((x) => x.toLowerCase());
+        if (g.some((x) => ['action', 'aventure', 'combat', 'guerre'].includes(x))) actList.push(m);
+        if (g.some((x) => ['thriller', 'policier', 'crime', 'enquête'].includes(x))) thrList.push(m);
+      }
+    }
+    return { action: actList, thriller: thrList, swimming: swimList, ultraHd: uhdList, boxOffice: boList, homeHeroItems: heroList };
+  }, [catalog]);
 
   const quickFilters = [
     { id: 'all', label: 'Tout' },
@@ -268,8 +266,10 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                 >
                   <div className="relative aspect-[2/3] rounded-xl overflow-hidden bg-[#101622] border border-white/10">
                     <img
-                      src={item.poster}
+                      src={optimizeImageUrl(item.poster, 'poster')}
                       alt={item.title}
+                      loading="lazy"
+                      decoding="async"
                       className="w-full h-full object-cover"
                     />
                     {item.platform && (
@@ -331,8 +331,10 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
               >
                 <div className="relative aspect-[16/10] w-full rounded-lg overflow-hidden bg-[#0d121c] shadow-md border border-white/10">
                   <img
-                    src={h.item.backdrop || h.item.poster}
+                    src={optimizeImageUrl(h.item.backdrop || h.item.poster, 'thumb')}
                     alt={h.item.title}
+                    loading="lazy"
+                    decoding="async"
                     className="w-full h-full object-cover"
                   />
                   <div className="absolute inset-0 bg-black/40 group-hover:bg-black/20 transition-colors flex items-center justify-center">
@@ -399,7 +401,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
           </div>
 
           <div className="flex items-start gap-3 overflow-x-auto no-scrollbar px-3.5 pb-1">
-            {dramaShortsList.map((drama) => {
+            {dramaShortsList.slice(0, 20).map((drama) => {
               const epTotal = drama.seasons?.[0]?.episodes?.length || drama.episodesCount || 80;
               return (
                 <div
@@ -409,8 +411,10 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                 >
                   <div className="relative aspect-[9/16] w-full rounded-xl overflow-hidden bg-[#0d121c] shadow-lg border border-white/10 group-hover:border-rose-500/50 transition-colors">
                     <img
-                      src={drama.poster}
+                      src={optimizeImageUrl(drama.poster, 'poster')}
                       alt={drama.title}
+                      loading="lazy"
+                      decoding="async"
                       className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
                     />
 

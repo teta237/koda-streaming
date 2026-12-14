@@ -184,7 +184,26 @@ export function prefetchAdultStream(embedUrl: string): void {
   extractStreamLocally(embedUrl).catch(() => {});
 }
 
-export async function extractStreamLocally(embedUrl: string): Promise<ExtractedStreamResult | null> {
+export function unwrapFsprotectUrl(rawUrl: string): string {
+  const clean = String(rawUrl || '').trim();
+  if (!clean || !clean.includes('fsprotect.link')) return clean;
+  try {
+    const parsed = new URL(clean);
+    const t = parsed.searchParams.get('t') || '';
+    if (!t) return clean;
+    const d1 = atob(t.replace(/-/g, '+').replace(/_/g, '/'));
+    const urlPart = d1.split('|')[0] || '';
+    if (!urlPart.startsWith('url:')) return clean;
+    const decoded = atob(urlPart.slice(4).replace(/-/g, '+').replace(/_/g, '/')).trim();
+    if (decoded.startsWith('http')) {
+      return decoded.replace(/(https?:\/\/)|(\/)+/g, (m, p1) => p1 || '/');
+    }
+  } catch {}
+  return clean;
+}
+
+export async function extractStreamLocally(rawEmbedUrl: string): Promise<ExtractedStreamResult | null> {
+  const embedUrl = unwrapFsprotectUrl(rawEmbedUrl);
   if (!embedUrl || !embedUrl.startsWith('http')) return null;
 
   const now = Date.now();
@@ -584,7 +603,9 @@ async function extractStreamLocallyUncached(embedUrl: string): Promise<Extracted
       const html = await nativeGetText(embedUrl, { Referer: 'https://french-stream.net/' });
       const vidzyHeaders = { Referer: `${origin}/`, 'User-Agent': DEFAULT_UA };
 
-      const directSrcMatch = html.match(/sources:\s*\[\{\s*src:\s*["'](https?:\/\/[^"']+\.m3u8[^"']*)["']/i);
+      const directSrcMatch =
+        html.match(/sources:\s*\[\{\s*src:\s*["'](https?:\/\/[^"']+\.m3u8[^"']*)["']/i) ||
+        html.match(/\bvar\s+RU\s*=\s*["'](https?:\/\/[^"']+\.m3u8[^"']*)["']/i);
       if (directSrcMatch) {
         const result: ExtractedStreamResult = {
           streamUrl: directSrcMatch[1],
@@ -629,7 +650,9 @@ async function extractStreamLocallyUncached(embedUrl: string): Promise<Extracted
         }
       }
 
-      const fileMatch = html.match(/file:\s*["'](https?:\/\/[^"']+\.m3u8[^"']*)["']/i);
+      const fileMatch =
+        html.match(/file:\s*["'](https?:\/\/[^"']+\.m3u8[^"']*)["']/i) ||
+        html.match(/["'](https?:\/\/[^"'\\\s<>]+\.m3u8[^"'\\\s<>]*)["']/i);
       if (fileMatch) {
         const result: ExtractedStreamResult = {
           streamUrl: fileMatch[1],
@@ -641,6 +664,112 @@ async function extractStreamLocallyUncached(embedUrl: string): Promise<Extracted
         };
         localStreamCache.set(embedUrl, { result, expiresAt: now + 3600000 * 2 });
         return result;
+      }
+    } catch {
+      // fall through
+    }
+  }
+
+  // 3b. UQLOAD (uqload.vc, uqload.net, uqload.to — fetch without bad Referer so domain restriction is avoided & token binds to phone IP)
+  if (host.includes('uqload.')) {
+    try {
+      const html = await nativeGetText(embedUrl, {}, 7000);
+      if (!html || html.length < 800 || /file is no longer available|expired or has been deleted|video embed restricted/i.test(html)) {
+        return null;
+      }
+      const uqHeaders = { Referer: `${origin}/`, 'User-Agent': DEFAULT_UA };
+      const unpackedMedia = extractM3u8OrMp4FromScripts(html);
+      if (unpackedMedia) {
+        const result: ExtractedStreamResult = {
+          streamUrl: unpackedMedia.url,
+          type: unpackedMedia.type,
+          host,
+          headers: uqHeaders,
+          requiresHeaders: true,
+          resolvedLocally: true,
+        };
+        localStreamCache.set(embedUrl, { result, expiresAt: now + 3600000 * 2 });
+        return result;
+      }
+      const directM =
+        html.match(/sources:\s*\[\{[^}]*(?:file|src):\s*["'](https?:\/\/[^"']+\.(?:m3u8|mp4)[^"']*)["']/i) ||
+        html.match(/sources:\s*\[\s*["'](https?:\/\/[^"']+\.(?:m3u8|mp4)[^"']*)["']/i);
+      if (directM?.[1]) {
+        const isHls = directM[1].includes('.m3u8');
+        const result: ExtractedStreamResult = {
+          streamUrl: directM[1],
+          type: isHls ? 'hls' : 'mp4',
+          host,
+          headers: uqHeaders,
+          requiresHeaders: true,
+          resolvedLocally: true,
+        };
+        localStreamCache.set(embedUrl, { result, expiresAt: now + 3600000 * 2 });
+        return result;
+      }
+    } catch {
+      // fall through
+    }
+  }
+
+  // 3c. KOKOFLIX / SUFGBVA / PIOQTHN / VIDARA (Vidara player API POST /api/stream on phone IP!)
+  if (host.includes('kokoflix.') || host.includes('sufgbva.') || host.includes('pioqthn.') || host.includes('vidara') || host.includes('bysewihe.')) {
+    try {
+      const getEmbedPage = async (target: string, ref: string) => {
+        const r = await CapacitorHttp.get({
+          url: target,
+          headers: { 'User-Agent': DEFAULT_UA, Referer: ref },
+          connectTimeout: 8000,
+          readTimeout: 8000,
+          responseType: 'text',
+        });
+        return {
+          status: r.status,
+          finalUrl: r.url || target,
+          html: typeof r.data === 'string' ? r.data : JSON.stringify(r.data ?? ''),
+        };
+      };
+      let page = await getEmbedPage(embedUrl, 'https://french-stream.net/');
+      if (page.status === 404 || /404\s*[—-]\s*Page Not Found|Just a moment/i.test(page.html)) {
+        return null;
+      }
+      if (!page.html.includes('/api/stream')) {
+        const mirrorM = page.html.match(/var\s+MIRROR\s*=\s*['"](https?:\/\/[^'"]+)['"]/i);
+        if (mirrorM?.[1]) {
+          page = await getEmbedPage(mirrorM[1], page.finalUrl);
+        }
+      }
+      const pUrl = new URL(page.finalUrl);
+      const finalOrigin = pUrl.origin;
+      const filecode = pUrl.pathname.split('/').filter(Boolean).pop() || '';
+      if (page.html.includes('/api/stream') && filecode) {
+        const apiResp = await CapacitorHttp.post({
+          url: `${finalOrigin}/api/stream`,
+          headers: {
+            'User-Agent': DEFAULT_UA,
+            'Content-Type': 'application/json',
+            Referer: page.finalUrl,
+            Origin: finalOrigin,
+          },
+          data: { filecode, device: 'android', codecs: [] },
+          connectTimeout: 8000,
+          readTimeout: 8000,
+        });
+        const apiData = typeof apiResp.data === 'string' ? JSON.parse(apiResp.data) : apiResp.data;
+        const sUrl = String(apiData?.streaming_url || '').trim();
+        if (sUrl.startsWith('http')) {
+          const isHls = sUrl.includes('.m3u8');
+          const result: ExtractedStreamResult = {
+            streamUrl: sUrl,
+            type: isHls ? 'hls' : 'mp4',
+            host: pUrl.hostname,
+            headers: { Referer: `${finalOrigin}/`, Origin: finalOrigin, 'User-Agent': DEFAULT_UA },
+            requiresHeaders: true,
+            resolvedLocally: true,
+          };
+          localStreamCache.set(embedUrl, { result, expiresAt: now + 3600000 * 2 });
+          return result;
+        }
       }
     } catch {
       // fall through

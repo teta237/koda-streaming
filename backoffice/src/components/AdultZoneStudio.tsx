@@ -55,6 +55,13 @@ export const AdultZoneStudio: React.FC<AdultZoneStudioProps> = ({ showToast }) =
   const [subTab, setSubTab] = useState<'scraper' | 'catalog'>('scraper');
   const [activeSource, setActiveSource] = useState<'xvideos' | 'pornhub'>('xvideos');
   const [enabled, setEnabled] = useState<boolean>(true);
+  const [proOnly, setProOnly] = useState<boolean>(false);
+  const [freeVideoLimit, setFreeVideoLimit] = useState<number>(3);
+  const [proTitle, setProTitle] = useState<string>('Passez à Koda PRO');
+  const [proMessage, setProMessage] = useState<string>(
+    'Vous avez atteint la limite de vidéos gratuites. Débloquez l’accès illimité avec Koda PRO.'
+  );
+  const [isSavingProConfig, setIsSavingProConfig] = useState<boolean>(false);
   const [blurThumbnails, setBlurThumbnails] = useState<boolean>(true);
   const [categories, setCategories] = useState<AdultCategory[]>([]);
   const [pornhubCategories, setPornhubCategories] = useState<AdultCategory[]>([]);
@@ -79,6 +86,10 @@ export const AdultZoneStudio: React.FC<AdultZoneStudioProps> = ({ showToast }) =
   const [catalogSourceFilter, setCatalogSourceFilter] = useState<'all' | 'xvideos' | 'pornhub'>('all');
   const [catalogSearch, setCatalogSearch] = useState<string>('');
   const [selectedCatalogIds, setSelectedCatalogIds] = useState<Set<string>>(new Set());
+  const [bulkDeleteModalOpen, setBulkDeleteModalOpen] = useState<boolean>(false);
+  const [bulkDeleteAck, setBulkDeleteAck] = useState<boolean>(false);
+  const [isDeletingBulk, setIsDeletingBulk] = useState<boolean>(false);
+  const [singleDeleteVideo, setSingleDeleteVideo] = useState<AdultVideo | null>(null);
 
   // Stream Tester Modal State
   const [testingVideo, setTestingVideo] = useState<{
@@ -110,6 +121,10 @@ export const AdultZoneStudio: React.FC<AdultZoneStudioProps> = ({ showToast }) =
       const data = await res.json();
       if (data.success) {
         setEnabled(data.config?.enabled !== false);
+        setProOnly(Boolean(data.config?.proOnly));
+        setFreeVideoLimit(typeof data.config?.freeVideoLimit === 'number' ? data.config.freeVideoLimit : 3);
+        if (data.config?.proTitle) setProTitle(data.config.proTitle);
+        if (data.config?.proMessage) setProMessage(data.config.proMessage);
         setCategories(data.categories || []);
         setPornhubCategories(data.pornhubCategories || []);
         setCatalogVideos(data.videos || []);
@@ -159,6 +174,43 @@ export const AdultZoneStudio: React.FC<AdultZoneStudioProps> = ({ showToast }) =
       }
     } catch (e: any) {
       showToast(`⚠️ Erreur réseau : ${e.message}`);
+    }
+  };
+
+  const handleSaveProConfig = async () => {
+    if (isSavingProConfig) return;
+    setIsSavingProConfig(true);
+    try {
+      const res = await fetch('/api/adult/admin/config', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify({
+          enabled,
+          proOnly,
+          freeVideoLimit,
+          proTitle: proTitle.trim() || 'Passez à Koda PRO',
+          proMessage:
+            proMessage.trim() ||
+            'Vous avez atteint la limite de vidéos gratuites. Débloquez l’accès illimité avec Koda PRO.',
+        }),
+      });
+      const d = await res.json();
+      if (res.ok && d.success) {
+        setProOnly(Boolean(d.config?.proOnly));
+        setFreeVideoLimit(typeof d.config?.freeVideoLimit === 'number' ? d.config.freeVideoLimit : freeVideoLimit);
+        showToast(
+          d.config?.proOnly
+            ? `👑 Restriction PRO activée (${d.config.freeVideoLimit} vidéo(s) gratuite(s)).`
+            : '✅ AdultZone configurée en accès 100% Gratuit.'
+        );
+      } else {
+        showToast(`⚠️ ${d?.error || 'Impossible d’enregistrer la configuration PRO'}`);
+      }
+    } catch (e: any) {
+      showToast(`⚠️ Erreur réseau : ${e.message}`);
+    } finally {
+      setIsSavingProConfig(false);
     }
   };
 
@@ -367,18 +419,31 @@ export const AdultZoneStudio: React.FC<AdultZoneStudioProps> = ({ showToast }) =
         credentials: 'include',
       });
       const d = await res.json();
-      if (d.success) {
+      if (res.ok && d.success) {
         setCatalogVideos((prev) => prev.filter((v) => v.id !== id));
+        setSelectedCatalogIds((prev) => {
+          const next = new Set(prev);
+          next.delete(id);
+          return next;
+        });
         if (d.categories) setCategories(d.categories);
+        setSingleDeleteVideo(null);
         showToast('🗑️ Vidéo supprimée de AdultZone.');
+      } else {
+        showToast(`⚠️ ${d?.error || 'Erreur suppression'}`);
       }
     } catch (e: any) {
       showToast(`⚠️ Erreur suppression : ${e.message}`);
     }
   };
 
-  const handleBulkDelete = async () => {
-    if (selectedCatalogIds.size === 0) return;
+  const handleBulkDeleteConfirmed = async () => {
+    if (selectedCatalogIds.size === 0 || isDeletingBulk) return;
+    if (selectedCatalogIds.size >= 5 && !bulkDeleteAck) {
+      showToast('⚠️ Veuillez cocher la confirmation avant de supprimer 5+ vidéos.');
+      return;
+    }
+    setIsDeletingBulk(true);
     try {
       const res = await fetch('/api/adult/admin/videos/bulk-delete', {
         method: 'POST',
@@ -387,15 +452,21 @@ export const AdultZoneStudio: React.FC<AdultZoneStudioProps> = ({ showToast }) =
         body: JSON.stringify({ ids: Array.from(selectedCatalogIds) }),
       });
       const d = await res.json();
-      if (d.success) {
-        const delSet = selectedCatalogIds;
+      if (res.ok && d.success) {
+        const delSet = new Set(selectedCatalogIds);
         setCatalogVideos((prev) => prev.filter((v) => !delSet.has(v.id)));
         setSelectedCatalogIds(new Set());
+        setBulkDeleteModalOpen(false);
+        setBulkDeleteAck(false);
         if (d.categories) setCategories(d.categories);
-        showToast(`🗑️ ${d.deletedCount} vidéo(s) supprimée(s).`);
+        showToast(`🗑️ ${d.deletedCount ?? delSet.size} vidéo(s) supprimée(s).`);
+      } else {
+        showToast(`⚠️ ${d?.error || 'Échec de la suppression groupée'}`);
       }
     } catch (e: any) {
       showToast(`⚠️ Erreur suppression : ${e.message}`);
+    } finally {
+      setIsDeletingBulk(false);
     }
   };
 
@@ -503,6 +574,78 @@ export const AdultZoneStudio: React.FC<AdultZoneStudioProps> = ({ showToast }) =
             <Power className="w-4 h-4" />
             <span>{enabled ? 'Module Activé (Mobile)' : 'Module Désactivé'}</span>
           </button>
+        </div>
+      </div>
+
+      {/* Monétisation & Accès PRO (AdultZone - 100% Gratuit par défaut) */}
+      <div className="p-4 rounded-2xl bg-[#12141d] border border-zinc-800 space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h3 className="text-xs font-black uppercase tracking-wider text-amber-300 flex items-center gap-1.5">
+              <Sparkles className="w-3.5 h-3.5" />
+              <span>Monétisation &amp; Accès PRO (AdultZone)</span>
+            </h3>
+            <p className="text-[11px] text-zinc-400 mt-0.5">
+              Laissez désactivé pour garder AdultZone 100% gratuit. Activez ultérieurement pour limiter les utilisateurs gratuits et inviter à passer PRO.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => setProOnly((p) => !p)}
+            className={`px-3.5 py-2 rounded-xl text-xs font-black border cursor-pointer transition-all ${
+              proOnly
+                ? 'bg-amber-500/20 text-amber-300 border-amber-400/50'
+                : 'bg-emerald-500/15 text-emerald-300 border-emerald-500/40'
+            }`}
+          >
+            {proOnly ? 'Restriction PRO : ACTIVÉE (Abonnés PRO)' : 'Restriction PRO : DÉSACTIVÉE (100% Gratuit)'}
+          </button>
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-12 gap-2.5 items-end">
+          <div className="md:col-span-3">
+            <label className="block text-[10px] font-bold text-zinc-400 mb-1">Limite gratuite avant PRO</label>
+            <select
+              value={freeVideoLimit}
+              onChange={(e) => setFreeVideoLimit(Number(e.target.value))}
+              className="w-full bg-zinc-950 border border-zinc-800 rounded-xl px-3 py-2 text-xs text-white focus:outline-none"
+            >
+              <option value={0}>0 (PRO dès la 1ère vidéo)</option>
+              <option value={3}>3 vidéos gratuites</option>
+              <option value={4}>4 vidéos gratuites</option>
+              <option value={5}>5 vidéos gratuites</option>
+            </select>
+          </div>
+          <div className="md:col-span-3">
+            <label className="block text-[10px] font-bold text-zinc-400 mb-1">Titre invitation PRO</label>
+            <input
+              type="text"
+              value={proTitle}
+              onChange={(e) => setProTitle(e.target.value)}
+              placeholder="Passez à Koda PRO"
+              className="w-full bg-zinc-950 border border-zinc-800 rounded-xl px-3 py-2 text-xs text-white focus:outline-none"
+            />
+          </div>
+          <div className="md:col-span-4">
+            <label className="block text-[10px] font-bold text-zinc-400 mb-1">Message invitation PRO</label>
+            <input
+              type="text"
+              value={proMessage}
+              onChange={(e) => setProMessage(e.target.value)}
+              placeholder="Débloquez l’accès illimité..."
+              className="w-full bg-zinc-950 border border-zinc-800 rounded-xl px-3 py-2 text-xs text-white focus:outline-none"
+            />
+          </div>
+          <div className="md:col-span-2">
+            <button
+              type="button"
+              disabled={isSavingProConfig}
+              onClick={handleSaveProConfig}
+              className="w-full py-2 px-3 rounded-xl bg-amber-500 hover:bg-amber-400 disabled:opacity-50 text-black font-black text-xs cursor-pointer"
+            >
+              {isSavingProConfig ? 'Sauvegarde...' : 'Enregistrer'}
+            </button>
+          </div>
         </div>
       </div>
 
@@ -876,15 +1019,48 @@ export const AdultZoneStudio: React.FC<AdultZoneStudioProps> = ({ showToast }) =
               </select>
             </div>
 
-            {selectedCatalogIds.size > 0 && (
+            <div className="flex flex-wrap items-center gap-2">
               <button
-                onClick={handleBulkDelete}
-                className="px-3.5 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-xs font-black flex items-center gap-1.5 cursor-pointer"
+                type="button"
+                onClick={() => {
+                  const visibleIds = filteredCatalog.slice(0, 120).map((v) => v.id);
+                  const allSelected = visibleIds.length > 0 && visibleIds.every((id) => selectedCatalogIds.has(id));
+                  if (allSelected) {
+                    setSelectedCatalogIds(new Set());
+                  } else {
+                    setSelectedCatalogIds(new Set(visibleIds));
+                  }
+                }}
+                className="px-3 py-2 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-zinc-200 text-xs font-bold flex items-center gap-1.5 cursor-pointer"
               >
-                <Trash2 className="w-3.5 h-3.5" />
-                <span>Supprimer sélection ({selectedCatalogIds.size})</span>
+                {filteredCatalog.slice(0, 120).length > 0 &&
+                filteredCatalog.slice(0, 120).every((v) => selectedCatalogIds.has(v.id)) ? (
+                  <>
+                    <CheckSquare className="w-3.5 h-3.5 text-rose-400" />
+                    <span>Tout désélectionner</span>
+                  </>
+                ) : (
+                  <>
+                    <Square className="w-3.5 h-3.5 text-zinc-400" />
+                    <span>Tout sélectionner ({Math.min(filteredCatalog.length, 120)})</span>
+                  </>
+                )}
               </button>
-            )}
+
+              {selectedCatalogIds.size > 0 && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setBulkDeleteAck(false);
+                    setBulkDeleteModalOpen(true);
+                  }}
+                  className="px-3.5 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-xs font-black flex items-center gap-1.5 cursor-pointer"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                  <span>Supprimer la sélection ({selectedCatalogIds.size})</span>
+                </button>
+              )}
+            </div>
           </div>
 
           {loadingOverview ? (
@@ -933,9 +1109,33 @@ export const AdultZoneStudio: React.FC<AdultZoneStudioProps> = ({ showToast }) =
                       <span className="absolute bottom-1.5 left-1.5 px-1.5 py-0.5 rounded bg-black/80 text-rose-300 text-[9px] font-bold">
                         {v.categoryLabel}
                       </span>
+                      <span
+                        className={`absolute bottom-1.5 right-1.5 p-1 rounded-lg ${
+                          isSel ? 'bg-rose-600 text-white' : 'bg-black/75 text-zinc-200'
+                        }`}
+                        title={isSel ? 'Désélectionner' : 'Sélectionner'}
+                      >
+                        {isSel ? <CheckSquare className="w-3.5 h-3.5" /> : <Square className="w-3.5 h-3.5" />}
+                      </span>
                     </div>
                     <div className="p-2 flex-1 flex flex-col justify-between gap-2">
-                      <p className="text-[11px] font-bold text-white line-clamp-2">{v.title}</p>
+                      <div className="flex items-start gap-1.5">
+                        <input
+                          type="checkbox"
+                          checked={isSel}
+                          onChange={() =>
+                            setSelectedCatalogIds((prev) => {
+                              const next = new Set(prev);
+                              if (next.has(v.id)) next.delete(v.id);
+                              else next.add(v.id);
+                              return next;
+                            })
+                          }
+                          className="mt-0.5 accent-rose-500 cursor-pointer shrink-0"
+                          aria-label={`Sélectionner ${v.title}`}
+                        />
+                        <p className="text-[11px] font-bold text-white line-clamp-2">{v.title}</p>
+                      </div>
                       <div className="flex items-center gap-1">
                         <button
                           onClick={() => handleTestStream(v)}
@@ -944,8 +1144,9 @@ export const AdultZoneStudio: React.FC<AdultZoneStudioProps> = ({ showToast }) =
                           Tester
                         </button>
                         <button
-                          onClick={() => handleDeleteVideo(v.id)}
+                          onClick={() => setSingleDeleteVideo(v)}
                           className="p-1.5 rounded-lg bg-zinc-800 hover:bg-rose-600 text-zinc-300 hover:text-white cursor-pointer"
+                          title="Supprimer cette vidéo"
                         >
                           <Trash2 className="w-3.5 h-3.5" />
                         </button>
@@ -1001,6 +1202,91 @@ export const AdultZoneStudio: React.FC<AdultZoneStudioProps> = ({ showToast }) =
                 )}
               </div>
             )}
+          </div>
+        </div>
+      )}
+
+      {/* Single Delete Confirmation Modal */}
+      {singleDeleteVideo && (
+        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="w-full max-w-md bg-[#12141d] border border-rose-500/40 rounded-3xl p-6 space-y-4 shadow-2xl">
+            <h3 className="font-bold text-base text-white">Supprimer cette vidéo AdultZone ?</h3>
+            <p className="text-xs text-zinc-300 leading-relaxed">
+              Voulez-vous supprimer définitivement <strong className="text-white">« {singleDeleteVideo.title} »</strong> ?
+            </p>
+            <div className="flex items-center justify-end gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => setSingleDeleteVideo(null)}
+                className="px-4 py-2 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-zinc-300 text-xs font-bold cursor-pointer"
+              >
+                Annuler
+              </button>
+              <button
+                type="button"
+                onClick={() => handleDeleteVideo(singleDeleteVideo.id)}
+                className="px-5 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-xs font-bold cursor-pointer"
+              >
+                Supprimer Définitivement
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Bulk Delete Confirmation Modal */}
+      {bulkDeleteModalOpen && (
+        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="w-full max-w-md bg-[#12141d] border border-rose-500/40 rounded-3xl p-6 space-y-4 shadow-2xl">
+            <h3 className="font-bold text-base text-white">
+              Supprimer la sélection ({selectedCatalogIds.size}) ?
+            </h3>
+            <p className="text-xs text-zinc-300 leading-relaxed">
+              Vous allez supprimer définitivement <strong className="text-rose-400">{selectedCatalogIds.size} vidéo(s)</strong> d’AdultZone. Cette opération est irréversible.
+            </p>
+            <div className="max-h-28 overflow-y-auto rounded-xl bg-black/40 border border-zinc-800 p-2.5 space-y-1 text-[11px] text-zinc-300">
+              {catalogVideos
+                .filter((v) => selectedCatalogIds.has(v.id))
+                .slice(0, 5)
+                .map((v) => (
+                  <div key={v.id} className="truncate">• {v.title}</div>
+                ))}
+              {selectedCatalogIds.size > 5 && (
+                <div className="text-zinc-500 italic">… et {selectedCatalogIds.size - 5} autre(s) vidéo(s)</div>
+              )}
+            </div>
+            {selectedCatalogIds.size >= 5 && (
+              <label className="flex items-start gap-2.5 p-2.5 rounded-xl bg-rose-950/30 border border-rose-500/30 text-[11px] text-rose-200 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={bulkDeleteAck}
+                  onChange={(e) => setBulkDeleteAck(e.target.checked)}
+                  className="mt-0.5 accent-rose-500"
+                />
+                <span>Je confirme la suppression définitive de ces {selectedCatalogIds.size} vidéos.</span>
+              </label>
+            )}
+            <div className="flex items-center justify-end gap-2 pt-2">
+              <button
+                type="button"
+                disabled={isDeletingBulk}
+                onClick={() => {
+                  setBulkDeleteModalOpen(false);
+                  setBulkDeleteAck(false);
+                }}
+                className="px-4 py-2 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-zinc-300 text-xs font-bold cursor-pointer"
+              >
+                Annuler
+              </button>
+              <button
+                type="button"
+                disabled={isDeletingBulk || (selectedCatalogIds.size >= 5 && !bulkDeleteAck)}
+                onClick={handleBulkDeleteConfirmed}
+                className="px-5 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 disabled:opacity-40 text-white text-xs font-bold cursor-pointer"
+              >
+                {isDeletingBulk ? 'Suppression...' : `Supprimer (${selectedCatalogIds.size})`}
+              </button>
+            </div>
           </div>
         </div>
       )}

@@ -1,0 +1,1076 @@
+import React, { useEffect, useRef, useState, useCallback, useMemo } from 'react';
+import {
+  ArrowLeft,
+  Play,
+  Pause,
+  RotateCcw,
+  RotateCw,
+  Volume2,
+  VolumeX,
+  Maximize,
+  Minimize,
+  Heart,
+  Share2,
+  Download,
+  MessageSquare,
+  Send,
+  Star,
+  ThumbsUp,
+  Loader2,
+  Check,
+  AlertCircle,
+  Sparkles,
+  X,
+} from 'lucide-react';
+import Hls from 'hls.js';
+import { Capacitor } from '@capacitor/core';
+import {
+  AdultVideoItem,
+  RealComment,
+  fetchAdultSimilarVideos,
+  fetchAdultVideos,
+  fetchRealComments,
+  postRealComment,
+  likeRealComment,
+  getAdultEmbedUrl,
+  resolveAdultThumbUrl,
+  getBaseApiUrl,
+  recordAdultWatchedId,
+  hasExceededAdultFreeQuota,
+} from '../services/api';
+import { extractStreamLocally } from '../services/nativeStreamExtractor';
+import {
+  registerNativeStreamHeaders,
+  clearNativeStreamHeaders,
+} from '../services/nativeVideoPlayer';
+import { setNativeOrientation } from '../services/otaUpdate';
+import { enqueueVideoDownload, subscribeActiveDownloads } from '../services/videoDownloader';
+import { getOfflineDownloadById } from '../services/downloadsDb';
+import { ProgressiveImage } from '../components/ProgressiveImage';
+import { AdConfig } from '../types';
+
+const ADULT_FAV_KEY = 'koda_adult_favorites_v1';
+const ADULT_HIST_KEY = 'koda_adult_history_v1';
+
+interface AdultVideoDetailScreenProps {
+  video: AdultVideoItem;
+  fallbackVideos?: AdultVideoItem[];
+  isVip?: boolean;
+  adConfig?: AdConfig;
+  adultProConfig?: {
+    proOnly: boolean;
+    freeVideoLimit: number;
+    proTitle?: string;
+    proMessage?: string;
+  };
+  onBack: () => void;
+  onSelectVideo: (nextVideo: AdultVideoItem) => void;
+  onOpenVip?: () => void;
+}
+
+function readStoredAdultList(key: string): AdultVideoItem[] {
+  try {
+    const raw = localStorage.getItem(key);
+    const parsed = raw ? JSON.parse(raw) : [];
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+export const AdultVideoDetailScreen: React.FC<AdultVideoDetailScreenProps> = ({
+  video,
+  fallbackVideos = [],
+  isVip = false,
+  adConfig,
+  adultProConfig,
+  onBack,
+  onSelectVideo,
+  onOpenVip,
+}) => {
+  const topAnchorRef = useRef<HTMLDivElement>(null);
+  const playerContainerRef = useRef<HTMLDivElement>(null);
+  const videoRef = useRef<HTMLVideoElement>(null);
+  const hlsRef = useRef<Hls | null>(null);
+  const controlsTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const commentSectionRef = useRef<HTMLDivElement>(null);
+  const commentInputRef = useRef<HTMLInputElement>(null);
+  const usedProxyRef = useRef<boolean>(false);
+
+  const [resolvedStreamUrl, setResolvedStreamUrl] = useState<string>('');
+  const [proxyFallbackUrl, setProxyFallbackUrl] = useState<string>('');
+  const [mp4FallbackUrl, setMp4FallbackUrl] = useState<string>('');
+  const [streamHeaders, setStreamHeaders] = useState<Record<string, string> | undefined>(undefined);
+  const [isResolving, setIsResolving] = useState<boolean>(true);
+  const [streamError, setStreamError] = useState<string | null>(null);
+
+  const [hasStarted, setHasStarted] = useState<boolean>(true);
+  const [isPlaying, setIsPlaying] = useState<boolean>(false);
+  const [isBuffering, setIsBuffering] = useState<boolean>(true);
+  const [isMuted, setIsMuted] = useState<boolean>(false);
+  const [isFullscreen, setIsFullscreen] = useState<boolean>(false);
+  const [showControls, setShowControls] = useState<boolean>(true);
+  const [currentTime, setCurrentTime] = useState<number>(0);
+  const [duration, setDuration] = useState<number>(0);
+
+  const [toastMsg, setToastMsg] = useState<string>('');
+  const [showProUpgradeModal, setShowProUpgradeModal] = useState<boolean>(false);
+
+  // Favorites synced with AdultZoneScreen localStorage
+  const [isFavorite, setIsFavorite] = useState<boolean>(() =>
+    readStoredAdultList(ADULT_FAV_KEY).some((x) => x.id === video.id)
+  );
+
+  // Downloads state
+  const downloadKey = `adult_${video.id}`;
+  const [downloadProgress, setDownloadProgress] = useState<number | null>(null);
+  const [isDownloaded, setIsDownloaded] = useState<boolean>(() => Boolean(getOfflineDownloadById(downloadKey)));
+
+  // Comments synced with backend /api/comments/:mediaId
+  const [comments, setComments] = useState<RealComment[]>([]);
+  const [newCommentText, setNewCommentText] = useState<string>('');
+  const [newCommentRating, setNewCommentRating] = useState<number>(5);
+  const [replyingTo, setReplyingTo] = useState<{ id: string; author: string } | null>(null);
+  const [isSubmittingComment, setIsSubmittingComment] = useState<boolean>(false);
+
+  // Similar Videos (>= 9, diversified across categories)
+  const [similarVideos, setSimilarVideos] = useState<AdultVideoItem[]>([]);
+  const [loadingSimilar, setLoadingSimilar] = useState<boolean>(true);
+
+  const embedUrl = useMemo(() => getAdultEmbedUrl(video), [video]);
+  const thumbUrl = useMemo(() => resolveAdultThumbUrl(video.thumbnail), [video.thumbnail]);
+
+  const showToast = useCallback((msg: string) => {
+    setToastMsg(msg);
+    setTimeout(() => setToastMsg((cur) => (cur === msg ? '' : cur)), 2800);
+  }, []);
+
+  // Scroll to top & record history whenever video switches
+  useEffect(() => {
+    topAnchorRef.current?.scrollIntoView({ behavior: 'auto', block: 'start' });
+    setIsFavorite(readStoredAdultList(ADULT_FAV_KEY).some((x) => x.id === video.id));
+    setIsDownloaded(Boolean(getOfflineDownloadById(`adult_${video.id}`)));
+    setCurrentTime(0);
+    setDuration(0);
+    setStreamError(null);
+    setHasStarted(true);
+    setIsPlaying(false);
+    setShowControls(true);
+
+    // Save to AdultZone history
+    const hist = readStoredAdultList(ADULT_HIST_KEY);
+    const nextHist = [video, ...hist.filter((h) => h.id !== video.id)].slice(0, 60);
+    try {
+      localStorage.setItem(ADULT_HIST_KEY, JSON.stringify(nextHist));
+    } catch {}
+  }, [video]);
+
+  // Subscribe to background download progress
+  useEffect(() => {
+    const unsub = subscribeActiveDownloads((list) => {
+      const found = list.find((d) => d.id === downloadKey);
+      setDownloadProgress(found ? found.progress : null);
+      setIsDownloaded(Boolean(getOfflineDownloadById(downloadKey)));
+    });
+    return unsub;
+  }, [downloadKey]);
+
+  // Load real comments for this adult video
+  useEffect(() => {
+    let cancelled = false;
+    fetchRealComments(video.id)
+      .then((list) => {
+        if (!cancelled) setComments(list);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [video.id]);
+
+  // Load >= 9 diversified similar videos (same category + at least 3-4 from other categories)
+  useEffect(() => {
+    let cancelled = false;
+    setLoadingSimilar(true);
+
+    const buildFallbackDiversified = (pool: AdultVideoItem[]): AdultVideoItem[] => {
+      const cleanPool = pool.filter((x) => x.id !== video.id);
+      const sameCat = cleanPool.filter((x) => x.categorySlug === video.categorySlug);
+      const otherCat = cleanPool.filter((x) => x.categorySlug !== video.categorySlug);
+      const out: AdultVideoItem[] = [];
+      const pushUnique = (item: AdultVideoItem) => {
+        if (!out.some((o) => o.id === item.id)) out.push(item);
+      };
+      sameCat.slice(0, 5).forEach(pushUnique);
+      otherCat.slice(0, 4).forEach(pushUnique);
+      [...sameCat, ...otherCat].forEach((x) => {
+        if (out.length < 12) pushUnique(x);
+      });
+      return out.slice(0, 12);
+    };
+
+    fetchAdultSimilarVideos(video.id, 12)
+      .then(async (apiList) => {
+        if (cancelled) return;
+        if (apiList.length >= 9) {
+          setSimilarVideos(apiList);
+          setLoadingSimilar(false);
+          return;
+        }
+        // Fallback merge with category/all catalog if API returned fewer than 9
+        const broad = await fetchAdultVideos({ category: 'all', page: 1, limit: 30 }).catch(() => ({ videos: [] as AdultVideoItem[] }));
+        if (cancelled) return;
+        const mergedPool = [...apiList, ...fallbackVideos, ...(broad.videos || [])];
+        setSimilarVideos(buildFallbackDiversified(mergedPool));
+        setLoadingSimilar(false);
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setSimilarVideos(buildFallbackDiversified(fallbackVideos));
+          setLoadingSimilar(false);
+        }
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [video.id, video.categorySlug, fallbackVideos]);
+
+  // Resolve playable stream (phone local extractor first for zero VPS lag, proxy/backend fallback)
+  const resolveStream = useCallback(async () => {
+    let cancelled = false;
+    setIsResolving(true);
+    setIsBuffering(true);
+    setStreamError(null);
+    setResolvedStreamUrl('');
+    setProxyFallbackUrl('');
+    setMp4FallbackUrl('');
+    setStreamHeaders(undefined);
+    usedProxyRef.current = false;
+
+    const targetUrl = embedUrl || video.sourceUrl;
+    if (!targetUrl || !targetUrl.startsWith('http')) {
+      setStreamError('Source vidéo introuvable');
+      setIsResolving(false);
+      setIsBuffering(false);
+      return () => {
+        cancelled = true;
+      };
+    }
+
+    const base = getBaseApiUrl();
+    const isPh =
+      video.source === 'pornhub' ||
+      video.id.startsWith('ph-') ||
+      /pornhub\.com/i.test(targetUrl);
+
+    try {
+      // 1. Local phone IP extraction via CapacitorHttp (fastest, avoids VPS bottleneck)
+      const localRes = await extractStreamLocally(targetUrl).catch(() => null);
+      if (cancelled) return () => {};
+
+      if (localRes?.streamUrl) {
+        if (localRes.requiresHeaders !== false && localRes.headers) {
+          await registerNativeStreamHeaders(localRes.streamUrl, localRes.headers);
+          if (cancelled) return () => {};
+          setStreamHeaders(localRes.headers);
+        } else {
+          await clearNativeStreamHeaders();
+        }
+        setMp4FallbackUrl(localRes.fallbackUrl || '');
+        setProxyFallbackUrl(
+          isPh
+            ? `${base}/api/proxy-stream?url=${encodeURIComponent(localRes.streamUrl)}&referer=${encodeURIComponent('https://www.pornhub.com/')}&type=hls`
+            : `${base}/api/proxy-stream?url=${encodeURIComponent(localRes.streamUrl)}`
+        );
+        setResolvedStreamUrl(localRes.streamUrl);
+        setIsResolving(false);
+        return () => {
+          cancelled = true;
+        };
+      }
+
+      await clearNativeStreamHeaders();
+
+      // 2. Backend / Edge resolver fallback
+      const res = await fetch(`${base}/api/stream-url?url=${encodeURIComponent(targetUrl)}`);
+      const data = await res.json();
+      if (cancelled) return () => {};
+
+      if (data?.success && data.streamUrl) {
+        if (data.headers) {
+          await registerNativeStreamHeaders(data.streamUrl, data.headers);
+          setStreamHeaders(data.headers);
+        }
+        const resolvedProxy = data.proxyUrl
+          ? `${base}${data.proxyUrl}`
+          : `${base}/api/proxy-stream?url=${encodeURIComponent(data.streamUrl)}${isPh ? `&referer=${encodeURIComponent('https://www.pornhub.com/')}&type=hls` : ''}`;
+        setMp4FallbackUrl(typeof data.mp4Url === 'string' ? data.mp4Url : '');
+        setProxyFallbackUrl(resolvedProxy);
+        setResolvedStreamUrl(!Capacitor.isNativePlatform() && isPh && resolvedProxy ? resolvedProxy : data.streamUrl);
+        setIsResolving(false);
+        return () => {
+          cancelled = true;
+        };
+      }
+
+      setStreamError('Flux vidéo momentanément indisponible');
+      setIsResolving(false);
+      setIsBuffering(false);
+    } catch {
+      if (!cancelled) {
+        setStreamError('Impossible de charger ce flux vidéo');
+        setIsResolving(false);
+        setIsBuffering(false);
+      }
+    }
+
+    return () => {
+      cancelled = true;
+    };
+  }, [embedUrl, video.id, video.source, video.sourceUrl]);
+
+  useEffect(() => {
+    resolveStream();
+  }, [resolveStream]);
+
+  // Uniform 3-second auto-hide controls on Play; reappear ONLY on tap, hide 3s later
+  const scheduleControlsHide = useCallback(() => {
+    if (controlsTimerRef.current) clearTimeout(controlsTimerRef.current);
+    controlsTimerRef.current = setTimeout(() => {
+      setShowControls(false);
+    }, 3000);
+  }, []);
+
+  useEffect(() => {
+    if (controlsTimerRef.current) clearTimeout(controlsTimerRef.current);
+    if (isPlaying && showControls) {
+      controlsTimerRef.current = setTimeout(() => {
+        setShowControls(false);
+      }, 3000);
+    }
+    return () => {
+      if (controlsTimerRef.current) clearTimeout(controlsTimerRef.current);
+    };
+  }, [isPlaying, showControls]);
+
+  const handlePlayerSurfaceTap = () => {
+    setShowControls((prev) => {
+      const next = !prev;
+      if (next && isPlaying) {
+        scheduleControlsHide();
+      } else if (controlsTimerRef.current) {
+        clearTimeout(controlsTimerRef.current);
+      }
+      return next;
+    });
+  };
+
+  // Attach HLS / MP4 source to <video> element
+  useEffect(() => {
+    const vid = videoRef.current;
+    if (!vid || !resolvedStreamUrl || !hasStarted) return;
+
+    if (hlsRef.current) {
+      hlsRef.current.destroy();
+      hlsRef.current = null;
+    }
+
+    const isHls = resolvedStreamUrl.includes('.m3u8') || resolvedStreamUrl.includes('type=hls');
+    if (isHls && Hls.isSupported()) {
+      const hls = new Hls({
+        enableWorker: true,
+        lowLatencyMode: false,
+        startFragPrefetch: true,
+        maxBufferLength: 30,
+        maxMaxBufferLength: 60,
+        manifestLoadingTimeOut: 9000,
+        fragLoadingTimeOut: 12000,
+      });
+      hlsRef.current = hls;
+      hls.loadSource(resolvedStreamUrl);
+      hls.attachMedia(vid);
+      hls.on(Hls.Events.MANIFEST_PARSED, () => {
+        setIsBuffering(false);
+        vid.play().then(() => setIsPlaying(true)).catch(() => {});
+      });
+      hls.on(Hls.Events.ERROR, (_evt, data) => {
+        if (!data?.fatal) return;
+        if (!usedProxyRef.current && proxyFallbackUrl && proxyFallbackUrl !== resolvedStreamUrl) {
+          usedProxyRef.current = true;
+          hls.destroy();
+          setResolvedStreamUrl(proxyFallbackUrl);
+        } else if (mp4FallbackUrl && mp4FallbackUrl !== resolvedStreamUrl) {
+          hls.destroy();
+          setResolvedStreamUrl(mp4FallbackUrl);
+        } else {
+          setStreamError('Erreur de lecture vidéo');
+          setIsBuffering(false);
+        }
+      });
+    } else {
+      vid.src = resolvedStreamUrl;
+      vid.play().then(() => setIsPlaying(true)).catch(() => {});
+    }
+
+    return () => {
+      if (hlsRef.current) {
+        hlsRef.current.destroy();
+        hlsRef.current = null;
+      }
+    };
+  }, [resolvedStreamUrl, hasStarted, proxyFallbackUrl, mp4FallbackUrl]);
+
+  const togglePlayPause = (e?: React.MouseEvent) => {
+    e?.stopPropagation();
+    const vid = videoRef.current;
+    if (!vid) return;
+    if (vid.paused) {
+      vid.play().then(() => {
+        setIsPlaying(true);
+        setShowControls(true);
+        scheduleControlsHide();
+      }).catch(() => {});
+    } else {
+      vid.pause();
+      setIsPlaying(false);
+      setShowControls(true);
+      if (controlsTimerRef.current) clearTimeout(controlsTimerRef.current);
+    }
+  };
+
+  const skipBy = (delta: number, e?: React.MouseEvent) => {
+    e?.stopPropagation();
+    const vid = videoRef.current;
+    if (!vid) return;
+    vid.currentTime = Math.max(0, Math.min(vid.duration || 0, vid.currentTime + delta));
+    setShowControls(true);
+    if (isPlaying) scheduleControlsHide();
+  };
+
+  const toggleFullscreen = async (e?: React.MouseEvent) => {
+    e?.stopPropagation();
+    const nextFs = !isFullscreen;
+    setIsFullscreen(nextFs);
+    const el = playerContainerRef.current;
+    try {
+      if (nextFs && el?.requestFullscreen) {
+        await el.requestFullscreen();
+      } else if (!nextFs && document.fullscreenElement) {
+        await document.exitFullscreen();
+      }
+    } catch {}
+    await setNativeOrientation(nextFs ? 'landscape' : 'portrait').catch(() => {});
+  };
+
+  useEffect(() => {
+    const onFsChange = () => {
+      const fs = Boolean(document.fullscreenElement);
+      setIsFullscreen(fs);
+      if (!fs) {
+        setNativeOrientation('portrait').catch(() => {});
+      }
+    };
+    document.addEventListener('fullscreenchange', onFsChange);
+    return () => {
+      document.removeEventListener('fullscreenchange', onFsChange);
+      setNativeOrientation('portrait').catch(() => {});
+    };
+  }, []);
+
+  const handleToggleFav = () => {
+    const cur = readStoredAdultList(ADULT_FAV_KEY);
+    const exists = cur.some((x) => x.id === video.id);
+    const next = exists ? cur.filter((x) => x.id !== video.id) : [video, ...cur];
+    try {
+      localStorage.setItem(ADULT_FAV_KEY, JSON.stringify(next));
+    } catch {}
+    setIsFavorite(!exists);
+    showToast(!exists ? 'Ajouté aux favoris AdultZone' : 'Retiré des favoris');
+  };
+
+  const handleShare = async () => {
+    const payload = {
+      title: video.title,
+      text: `Regarde ${video.title} sur Koda AdultZone`,
+      url: window.location.href,
+    };
+    if (navigator.share) {
+      try {
+        await navigator.share(payload);
+        return;
+      } catch {}
+    }
+    try {
+      await navigator.clipboard.writeText(video.sourceUrl || window.location.href);
+      showToast('Lien copié dans le presse-papier');
+    } catch {
+      showToast('Partage indisponible');
+    }
+  };
+
+  const handleDownload = () => {
+    if (downloadProgress !== null) {
+      showToast(`Téléchargement en cours (${downloadProgress}%)...`);
+      return;
+    }
+    if (isDownloaded) {
+      showToast('Vidéo déjà téléchargée dans Téléchargements');
+      return;
+    }
+    const dlUrl = mp4FallbackUrl || resolvedStreamUrl || embedUrl;
+    if (!dlUrl) {
+      showToast('Flux téléchargeable en cours de préparation...');
+      return;
+    }
+    showToast(`⏳ Téléchargement démarré : ${video.title}`);
+    enqueueVideoDownload({
+      id: downloadKey,
+      mediaId: video.id,
+      title: video.title,
+      type: 'movie',
+      poster: thumbUrl,
+      backdrop: thumbUrl,
+      fileName: video.title,
+      resolvedStreamUrl: dlUrl,
+      streamHeaders,
+      candidateUrls: [mp4FallbackUrl, resolvedStreamUrl, embedUrl].filter(Boolean),
+      apiBaseUrl: getBaseApiUrl(),
+      onSuccess: () => showToast('✅ Vidéo prête dans Téléchargements !'),
+      onError: (msg) => showToast(`Échec : ${msg}`),
+    });
+  };
+
+  const handleFocusComments = () => {
+    commentSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    setTimeout(() => commentInputRef.current?.focus(), 320);
+  };
+
+  const handleSubmitComment = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const text = newCommentText.trim();
+    if (!text || isSubmittingComment) return;
+    setIsSubmittingComment(true);
+    try {
+      const updated = await postRealComment(video.id, {
+        author: 'Membre Koda',
+        text,
+        rating: newCommentRating,
+        parentId: replyingTo?.id,
+      });
+      if (updated && updated.length > 0) {
+        setComments(updated);
+      }
+      setNewCommentText('');
+      setReplyingTo(null);
+      showToast('Commentaire publié');
+    } catch {
+      showToast('Impossible de publier le commentaire');
+    } finally {
+      setIsSubmittingComment(false);
+    }
+  };
+
+  const handleLikeComment = async (commentId: string) => {
+    const updated = await likeRealComment(video.id, commentId).catch(() => null);
+    if (updated && updated.length > 0) setComments(updated);
+  };
+
+  const handleOpenSimilar = (nextVid: AdultVideoItem) => {
+    const proOnly = Boolean(adultProConfig?.proOnly);
+    const limit = adultProConfig?.freeVideoLimit ?? 3;
+    if (hasExceededAdultFreeQuota(proOnly, isVip, limit, nextVid.id)) {
+      setShowProUpgradeModal(true);
+      return;
+    }
+    recordAdultWatchedId(nextVid.id);
+    onSelectVideo(nextVid);
+  };
+
+  const formatTime = (sec: number) => {
+    if (!Number.isFinite(sec) || sec < 0) return '00:00';
+    const m = Math.floor(sec / 60);
+    const s = Math.floor(sec % 60);
+    return `${m < 10 ? '0' : ''}${m}:${s < 10 ? '0' : ''}${s}`;
+  };
+
+  return (
+    <div ref={topAnchorRef} className="min-h-screen bg-[#0B0D12] text-white pb-24 max-w-md mx-auto select-none">
+      {/* 1. INLINE RECTANGULAR PLAYER (DEFAULT 16:9 HEIGHT, NO CROP/ZOOM) */}
+      <div
+        ref={playerContainerRef}
+        onClick={handlePlayerSurfaceTap}
+        className={`relative w-full bg-black overflow-hidden select-none ${
+          isFullscreen
+            ? 'fixed inset-0 z-[9999] w-screen h-screen flex items-center justify-center'
+            : 'aspect-[16/9] max-h-[360px]'
+        }`}
+      >
+        <video
+          ref={videoRef}
+          poster={thumbUrl}
+          playsInline
+          muted={isMuted}
+          onTimeUpdate={() => setCurrentTime(videoRef.current?.currentTime || 0)}
+          onDurationChange={() => setDuration(videoRef.current?.duration || 0)}
+          onWaiting={() => setIsBuffering(true)}
+          onPlaying={() => {
+            setIsBuffering(false);
+            setIsPlaying(true);
+          }}
+          onPause={() => setIsPlaying(false)}
+          onError={() => {
+            if (!usedProxyRef.current && proxyFallbackUrl && proxyFallbackUrl !== resolvedStreamUrl) {
+              usedProxyRef.current = true;
+              setResolvedStreamUrl(proxyFallbackUrl);
+            } else if (mp4FallbackUrl && mp4FallbackUrl !== resolvedStreamUrl) {
+              setResolvedStreamUrl(mp4FallbackUrl);
+            }
+          }}
+          className="w-full h-full object-contain bg-black"
+        />
+
+        {(isResolving || isBuffering) && !streamError && (
+          <div className="absolute inset-0 flex flex-col items-center justify-center bg-black/45 pointer-events-none gap-2">
+            <Loader2 className="w-8 h-8 animate-spin text-emerald-400" />
+            <span className="text-[11px] font-bold text-white/85">
+              {isResolving ? 'Chargement vidéo...' : 'Mise en mémoire...'}
+            </span>
+          </div>
+        )}
+
+        {streamError && (
+          <div className="absolute inset-0 flex flex-col items-center justify-center bg-black/85 p-4 text-center gap-2.5 z-20">
+            <AlertCircle className="w-7 h-7 text-rose-400" />
+            <p className="text-xs font-bold text-slate-200">{streamError}</p>
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                resolveStream();
+              }}
+              className="px-4 py-1.5 rounded-full bg-emerald-500 text-black text-xs font-black cursor-pointer"
+            >
+              Réessayer
+            </button>
+          </div>
+        )}
+
+        {/* Optional Pause Ad Banner (only when admin ads enabled and non-VIP) */}
+        {!isPlaying && hasStarted && !isResolving && !streamError && !isVip && adConfig?.enabled && adConfig?.pauseBanner?.enabled && (
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="absolute bottom-14 left-3 right-3 z-30 rounded-xl bg-black/90 border border-white/15 p-2.5 flex items-center justify-between gap-2 shadow-xl"
+          >
+            <div className="min-w-0">
+              <p className="text-[11px] font-black text-white truncate">
+                {adConfig.pauseBanner.title || 'Koda Pass VIP'}
+              </p>
+              {adConfig.pauseBanner.subtitle && (
+                <p className="text-[10px] text-slate-300 truncate">{adConfig.pauseBanner.subtitle}</p>
+              )}
+            </div>
+            {adConfig.pauseBanner.targetUrl && (
+              <a
+                href={adConfig.pauseBanner.targetUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="px-2.5 py-1 rounded-lg bg-amber-400 text-black text-[10px] font-black shrink-0"
+              >
+                {adConfig.pauseBanner.ctaText || 'Voir'}
+              </a>
+            )}
+          </div>
+        )}
+
+        {/* Controls Overlay: visible 3s on Play, fades out, reappears ONLY on tap */}
+        <div
+          className={`absolute inset-0 flex flex-col justify-between bg-gradient-to-t from-black/85 via-black/20 to-black/65 transition-opacity duration-200 ${
+            showControls ? 'opacity-100 pointer-events-auto' : 'opacity-0 pointer-events-none'
+          }`}
+        >
+          {/* Top Bar */}
+          <div className="flex items-center justify-between px-3 pt-3">
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                if (isFullscreen) {
+                  toggleFullscreen();
+                } else {
+                  onBack();
+                }
+              }}
+              className="p-2 rounded-full bg-black/60 text-white active:scale-95 cursor-pointer"
+              aria-label="Retour"
+            >
+              <ArrowLeft className="w-4 h-4" />
+            </button>
+            <span className="px-2 py-0.5 rounded bg-rose-600/85 text-[10px] font-black uppercase tracking-wider">
+              {video.source === 'pornhub' ? 'Pornhub' : '18+ HD'}
+            </span>
+          </div>
+
+          {/* Center Transport Controls */}
+          <div className="flex items-center justify-center gap-7">
+            <button
+              type="button"
+              onClick={(e) => skipBy(-10, e)}
+              className="p-2.5 rounded-full bg-black/50 text-white active:scale-90 cursor-pointer"
+              aria-label="Reculer 10s"
+            >
+              <RotateCcw className="w-5 h-5" />
+            </button>
+            <button
+              type="button"
+              onClick={togglePlayPause}
+              className="w-12 h-12 rounded-full bg-emerald-500 text-black flex items-center justify-center shadow-lg active:scale-95 cursor-pointer"
+              aria-label={isPlaying ? 'Pause' : 'Lecture'}
+            >
+              {isPlaying ? <Pause className="w-6 h-6 fill-current" /> : <Play className="w-6 h-6 fill-current ml-0.5" />}
+            </button>
+            <button
+              type="button"
+              onClick={(e) => skipBy(10, e)}
+              className="p-2.5 rounded-full bg-black/50 text-white active:scale-90 cursor-pointer"
+              aria-label="Avancer 10s"
+            >
+              <RotateCw className="w-5 h-5" />
+            </button>
+          </div>
+
+          {/* Bottom Scrubber & Fullscreen */}
+          <div className="px-3 pb-2.5 space-y-1.5" onClick={(e) => e.stopPropagation()}>
+            <input
+              type="range"
+              min={0}
+              max={duration || 100}
+              value={currentTime}
+              onChange={(e) => {
+                const v = Number(e.target.value);
+                setCurrentTime(v);
+                if (videoRef.current) videoRef.current.currentTime = v;
+                if (isPlaying) scheduleControlsHide();
+              }}
+              className="w-full h-1 accent-emerald-400 cursor-pointer"
+            />
+            <div className="flex items-center justify-between text-[10px] font-bold text-slate-300">
+              <span>
+                {formatTime(currentTime)} / {duration ? formatTime(duration) : video.duration || 'HD'}
+              </span>
+              <div className="flex items-center gap-3">
+                <button
+                  type="button"
+                  onClick={() => setIsMuted((m) => !m)}
+                  className="p-1 text-white hover:text-emerald-400 cursor-pointer"
+                  aria-label="Son"
+                >
+                  {isMuted ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
+                </button>
+                <button
+                  type="button"
+                  onClick={toggleFullscreen}
+                  className="p-1 text-white hover:text-emerald-400 cursor-pointer"
+                  aria-label="Plein écran"
+                >
+                  {isFullscreen ? <Minimize className="w-4 h-4" /> : <Maximize className="w-4 h-4" />}
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {/* 2. TITLE, METADATA & ACTION BUTTONS (MIRRORS MediaDetailScreen) */}
+      <div className="px-3.5 pt-3.5 space-y-3">
+        <div>
+          <h1 className="text-[15px] font-extrabold text-white leading-snug">{video.title}</h1>
+          <div className="flex items-center flex-wrap gap-2 mt-1.5 text-[11px] font-bold text-slate-400">
+            <span className="px-2 py-0.5 rounded bg-rose-500/20 text-rose-300 border border-rose-500/30">
+              {video.categoryLabel || 'AdultZone'}
+            </span>
+            <span className="px-2 py-0.5 rounded bg-white/10 text-amber-300">{video.quality || 'HD'}</span>
+            {video.duration && <span>{video.duration}</span>}
+          </div>
+        </div>
+
+        {/* Action Bar: Favoris / Partager / Télécharger / Commentaire */}
+        <div className="flex items-center justify-between gap-1.5 pt-1">
+          <button
+            type="button"
+            onClick={handleToggleFav}
+            className={`flex-1 flex items-center justify-center gap-1 py-2 px-1.5 rounded-xl text-[11px] font-bold border active:scale-95 transition-all cursor-pointer ${
+              isFavorite
+                ? 'bg-rose-500/20 text-rose-300 border-rose-400/40'
+                : 'bg-[#141a26] text-slate-200 border-white/10 hover:border-white/20'
+            }`}
+          >
+            <Heart className={`w-3.5 h-3.5 ${isFavorite ? 'fill-rose-400 text-rose-400' : ''}`} />
+            <span className="truncate">{isFavorite ? 'Favori' : 'Favoris'}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={handleShare}
+            className="flex-1 flex items-center justify-center gap-1 py-2 px-1.5 rounded-xl bg-[#141a26] text-slate-200 text-[11px] font-bold border border-white/10 hover:border-white/20 active:scale-95 transition-all cursor-pointer"
+          >
+            <Share2 className="w-3.5 h-3.5" />
+            <span className="truncate">Partager</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={handleDownload}
+            className={`flex-1 flex items-center justify-center gap-1 py-2 px-1.5 rounded-xl text-[11px] font-bold border active:scale-95 transition-all cursor-pointer ${
+              isDownloaded
+                ? 'bg-emerald-500/20 text-emerald-300 border-emerald-400/40'
+                : downloadProgress !== null
+                  ? 'bg-amber-500/20 text-amber-300 border-amber-400/40'
+                  : 'bg-[#141a26] text-slate-200 border-white/10 hover:border-white/20'
+            }`}
+          >
+            {downloadProgress !== null ? (
+              <Loader2 className="w-3.5 h-3.5 animate-spin text-amber-400" />
+            ) : isDownloaded ? (
+              <Check className="w-3.5 h-3.5" />
+            ) : (
+              <Download className="w-3.5 h-3.5" />
+            )}
+            <span className="truncate">
+              {downloadProgress !== null
+                ? `${downloadProgress}%`
+                : isDownloaded
+                  ? 'Téléchargé'
+                  : 'Télécharger'}
+            </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={handleFocusComments}
+            className="flex items-center justify-center gap-1 py-2 px-2.5 rounded-xl bg-[#141a26] text-slate-200 border border-white/10 hover:border-emerald-400/40 active:scale-95 transition-all text-[11px] font-bold cursor-pointer"
+            title="Commentaires"
+          >
+            <MessageSquare className="w-3.5 h-3.5 text-emerald-400" />
+            <span>{comments.length}</span>
+          </button>
+        </div>
+
+        {/* 3. SIMILAR VIDEOS SECTION (2D 2-COLUMN GRID, >= 9 DIVERSIFIED RECOMMENDATIONS) */}
+        <div className="pt-3 border-t border-white/10 space-y-2.5">
+          <div className="flex items-center justify-between">
+            <h2 className="text-xs font-black uppercase tracking-wider text-white">
+              Vidéos similaires ({similarVideos.length})
+            </h2>
+            <span className="text-[10px] font-semibold text-slate-400">
+              Multi-catégories
+            </span>
+          </div>
+
+          {loadingSimilar ? (
+            <div className="grid grid-cols-2 gap-3">
+              {Array.from({ length: 6 }).map((_, i) => (
+                <div key={i} className="aspect-[16/10] rounded-xl bg-[#141720] animate-pulse" />
+              ))}
+            </div>
+          ) : (
+            <div className="grid grid-cols-2 gap-3">
+              {similarVideos.map((sim, idx) => {
+                const simThumb = resolveAdultThumbUrl(sim.thumbnail);
+                return (
+                  <div
+                    key={sim.id}
+                    onClick={() => handleOpenSimilar(sim)}
+                    className="flex flex-col rounded-xl overflow-hidden bg-[#141418] border border-white/5 cursor-pointer active:scale-[0.98] transition-transform"
+                  >
+                    <div className="relative aspect-[16/10] w-full overflow-hidden bg-black">
+                      <ProgressiveImage
+                        src={simThumb}
+                        alt={sim.title}
+                        priority={idx < 4}
+                        containerClassName="relative w-full h-full overflow-hidden bg-[#18181f]"
+                        className="w-full h-full object-cover"
+                        fallback={
+                          <span className="w-8 h-8 rounded-[6px] border-2 border-white/30 flex items-center justify-center text-xs font-black text-white/40">
+                            18+
+                          </span>
+                        }
+                      />
+                      <span className="absolute top-1.5 right-1.5 z-10 px-1.5 py-0.5 rounded bg-black/80 text-white text-[9px] font-black">
+                        {sim.duration || 'HD'}
+                      </span>
+                      <span className="absolute bottom-1.5 left-1.5 z-10 px-1.5 py-0.5 rounded bg-black/75 text-emerald-300 text-[8.5px] font-bold">
+                        {sim.categoryLabel}
+                      </span>
+                    </div>
+                    <div className="p-2">
+                      <p className="text-[11px] font-bold text-white line-clamp-2 leading-snug">
+                        {sim.title}
+                      </p>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+
+        {/* 4. DEDICATED COMMENTS SECTION (PERSISTED IN BACKEND) */}
+        <div ref={commentSectionRef} className="pt-4 border-t border-white/10 space-y-3">
+          <div className="flex items-center justify-between">
+            <h2 className="text-xs font-black uppercase tracking-wider text-white">
+              Commentaires ({comments.length})
+            </h2>
+          </div>
+
+          <form onSubmit={handleSubmitComment} className="p-3 rounded-2xl bg-[#121824] border border-white/10 space-y-2.5">
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-bold text-slate-200">Votre avis</span>
+              <div className="flex items-center gap-1">
+                {[1, 2, 3, 4, 5].map((star) => (
+                  <button
+                    type="button"
+                    key={star}
+                    onClick={() => setNewCommentRating(star)}
+                    className="p-0.5 cursor-pointer"
+                  >
+                    <Star
+                      className={`w-4 h-4 ${
+                        star <= newCommentRating ? 'text-amber-400 fill-current' : 'text-slate-600'
+                      }`}
+                    />
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {replyingTo && (
+              <div className="flex items-center justify-between px-2.5 py-1 rounded-lg bg-emerald-500/15 border border-emerald-500/30 text-[11px] text-emerald-300">
+                <span>
+                  Réponse à <strong>@{replyingTo.author}</strong>
+                </span>
+                <button type="button" onClick={() => setReplyingTo(null)} className="text-slate-300 hover:text-white">
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            )}
+
+            <div className="flex gap-2">
+              <input
+                ref={commentInputRef}
+                type="text"
+                value={newCommentText}
+                onChange={(e) => setNewCommentText(e.target.value)}
+                placeholder={replyingTo ? `Répondre à @${replyingTo.author}...` : 'Ajouter un commentaire...'}
+                className="flex-1 bg-black/50 border border-white/15 rounded-xl px-3 py-2 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-emerald-400"
+              />
+              <button
+                type="submit"
+                disabled={isSubmittingComment}
+                className="px-3.5 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-black font-black text-xs flex items-center justify-center shrink-0 active:scale-95 transition-all cursor-pointer disabled:opacity-50"
+              >
+                <Send className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          </form>
+
+          <div className="space-y-2.5">
+            {comments.length === 0 ? (
+              <p className="text-center py-5 text-xs text-slate-400">
+                Aucun commentaire pour le moment. Soyez le premier à donner votre avis !
+              </p>
+            ) : (
+              comments.map((c) => (
+                <div key={c.id} className="p-3 rounded-2xl bg-[#0f141f] border border-white/5 space-y-2">
+                  <div className="flex items-center justify-between">
+                    <div className="flex items-center gap-2">
+                      <div className="w-6 h-6 rounded-full bg-emerald-500/20 text-emerald-300 flex items-center justify-center text-[10px] font-black">
+                        {c.author.charAt(0).toUpperCase()}
+                      </div>
+                      <div>
+                        <h5 className="text-xs font-bold text-white">{c.author}</h5>
+                        <span className="text-[9.5px] text-slate-500">
+                          {new Date(c.createdAt).toLocaleDateString('fr-FR')}
+                        </span>
+                      </div>
+                    </div>
+                    <div className="flex items-center text-amber-400">
+                      {Array.from({ length: c.rating || 5 }).map((_, i) => (
+                        <Star key={i} className="w-2.5 h-2.5 fill-current" />
+                      ))}
+                    </div>
+                  </div>
+                  <p className="text-xs text-slate-300 leading-relaxed">{c.text}</p>
+                  <div className="flex items-center justify-between pt-0.5">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setReplyingTo({ id: c.id, author: c.author });
+                        commentInputRef.current?.focus();
+                      }}
+                      className="text-[11px] font-bold text-slate-400 hover:text-emerald-400 cursor-pointer"
+                    >
+                      Répondre
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleLikeComment(c.id)}
+                      className="flex items-center gap-1 text-[11px] font-semibold text-slate-400 hover:text-emerald-400 cursor-pointer"
+                    >
+                      <ThumbsUp className="w-3 h-3" />
+                      <span>{c.likes || 0}</span>
+                    </button>
+                  </div>
+                </div>
+              ))
+            )}
+          </div>
+        </div>
+      </div>
+
+      {/* Toast */}
+      {toastMsg && (
+        <div className="fixed bottom-6 left-1/2 -translate-x-1/2 z-[120] px-4 py-2 rounded-full bg-emerald-500 text-black text-xs font-black shadow-xl">
+          {toastMsg}
+        </div>
+      )}
+
+      {/* PRO Upgrade Modal (only shown when adultProConfig.proOnly is enabled) */}
+      {showProUpgradeModal && (
+        <div className="fixed inset-0 z-[130] bg-black/85 backdrop-blur-sm flex items-center justify-center p-5">
+          <div className="w-full max-w-[330px] rounded-2xl bg-[#141722] border border-amber-400/30 p-5 space-y-4 text-center">
+            <div className="w-12 h-12 rounded-2xl bg-amber-500/20 border border-amber-400/40 text-amber-300 flex items-center justify-center mx-auto">
+              <Sparkles className="w-6 h-6" />
+            </div>
+            <h3 className="text-base font-black text-white">
+              {adultProConfig?.proTitle || 'Passez à Koda PRO'}
+            </h3>
+            <p className="text-xs text-slate-300 leading-relaxed">
+              {adultProConfig?.proMessage ||
+                'Vous avez atteint la limite de vidéos gratuites. Passez à Koda PRO pour profiter d’un accès illimité.'}
+            </p>
+            <div className="flex gap-2.5 pt-1">
+              <button
+                type="button"
+                onClick={() => setShowProUpgradeModal(false)}
+                className="flex-1 py-2.5 rounded-xl bg-white/10 text-slate-200 text-xs font-bold cursor-pointer"
+              >
+                Fermer
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setShowProUpgradeModal(false);
+                  onOpenVip?.();
+                }}
+                className="flex-1 py-2.5 rounded-xl bg-gradient-to-r from-amber-400 to-amber-500 text-black text-xs font-black cursor-pointer"
+              >
+                Passer PRO
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};

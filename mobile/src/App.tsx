@@ -13,7 +13,9 @@ import {
   fetchActiveInAppAnnouncements,
   DEFAULT_VIP_PLANS,
   getAdultPinKey,
-  fetchAdultPinStatus
+  fetchAdultPinStatus,
+  AdultVideoItem,
+  AdultPinStatusResponse
 } from './services/api';
 import { initNativePushNotifications } from './services/pushNotifications';
 import {
@@ -59,6 +61,7 @@ const ShortsHomeScreen = lazy(() => import('./screens/ShortsHomeScreen').then((m
 const NativeMovieBoxPlayer = lazy(() => import('./components/NativeMovieBoxPlayer').then((m) => ({ default: m.NativeMovieBoxPlayer })));
 const TvShowsScreen = lazy(() => import('./screens/TvShowsScreen').then((m) => ({ default: m.TvShowsScreen })));
 const AdultZoneScreen = lazy(() => import('./screens/AdultZoneScreen').then((m) => ({ default: m.AdultZoneScreen })));
+const AdultVideoDetailScreen = lazy(() => import('./screens/AdultVideoDetailScreen').then((m) => ({ default: m.AdultVideoDetailScreen })));
 
 const LazyRouteFallback: React.FC = () => (
   <div className="w-full h-full min-h-[50vh] flex items-center justify-center bg-black">
@@ -98,12 +101,16 @@ export const App: React.FC = () => {
   }, []);
   const [isAccountDrawerOpen, setIsAccountDrawerOpen] = useState<boolean>(false);
   const [isSideMenuOpen, setIsSideMenuOpen] = useState<boolean>(false);
-  const [adultPinStatus, setAdultPinStatus] = useState<{ hasPin: boolean; adultZoneEnabled: boolean }>({
+  const [adultPinStatus, setAdultPinStatus] = useState<AdultPinStatusResponse>({
     hasPin: false,
     adultZoneEnabled: true,
+    proOnly: false,
+    freeVideoLimit: 3,
   });
   const [adultGateStep, setAdultGateStep] = useState<'pin' | 'age' | null>(null);
   const [isAdultUnlocked, setIsAdultUnlocked] = useState<boolean>(false);
+  const [selectedAdultVideo, setSelectedAdultVideo] = useState<AdultVideoItem | null>(null);
+  const [adultSimilarFallback, setAdultSimilarFallback] = useState<AdultVideoItem[]>([]);
   const mainRef = useRef<HTMLElement | null>(null);
   const [selectedMediaDetail, setSelectedMediaDetail] = useState<MediaItem | null>(null);
   const [overviewMedia, setOverviewMedia] = useState<MediaItem | null>(null);
@@ -129,17 +136,7 @@ export const App: React.FC = () => {
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [selectedCategoryFilter, setSelectedCategoryFilter] = useState<string>('all');
 
-  const openMediaOverview = (item: MediaItem) => {
-    if (isDramaShort(item)) {
-      setSelectedShortDetail(item);
-    } else {
-      setSelectedMediaDetail(null);
-      setResumeAutoPlay(false);
-      setOverviewMedia(item);
-    }
-  };
-
-  const isDramaShort = (m: MediaItem) => {
+  const isDramaShort = useCallback((m: MediaItem) => {
     const t = (m.title || '').toLowerCase();
     const g = (m.genres || []).map((x) => x.toLowerCase());
     return (
@@ -160,7 +157,17 @@ export const App: React.FC = () => {
       t.includes('wedding takeover') ||
       t.includes('operation love')
     );
-  };
+  }, []);
+
+  const openMediaOverview = useCallback((item: MediaItem) => {
+    if (isDramaShort(item)) {
+      setSelectedShortDetail(item);
+    } else {
+      setSelectedMediaDetail(null);
+      setResumeAutoPlay(false);
+      setOverviewMedia(item);
+    }
+  }, [isDramaShort]);
 
   // Player State
   const [playingMedia, setPlayingMedia] = useState<MediaItem | null>(null);
@@ -796,6 +803,10 @@ export const App: React.FC = () => {
         setPlayingMedia(null);
         return true;
       }
+      if (selectedAdultVideo) {
+        setSelectedAdultVideo(null);
+        return true;
+      }
       if (selectedShortDrama) {
         setSelectedShortDrama(null);
         return true;
@@ -826,7 +837,7 @@ export const App: React.FC = () => {
     return () => {
       delete (window as any).__kodaHandleBack;
     };
-  }, [adultGateStep, isSideMenuOpen, isAccountDrawerOpen, playingMedia, selectedShortDrama, selectedShortDetail, selectedMediaDetail, overviewMedia, selectedPlatformId, activeTab]);
+  }, [adultGateStep, isSideMenuOpen, isAccountDrawerOpen, playingMedia, selectedAdultVideo, selectedShortDrama, selectedShortDetail, selectedMediaDetail, overviewMedia, selectedPlatformId, activeTab]);
 
   // Always scroll to top when opening any movie, series, short, or switching tabs
   useEffect(() => {
@@ -834,11 +845,11 @@ export const App: React.FC = () => {
     window.scrollTo(0, 0);
     document.documentElement.scrollTop = 0;
     document.body.scrollTop = 0;
-  }, [selectedMediaDetail?.id, overviewMedia?.id, selectedShortDetail?.id, selectedShortDrama?.id, selectedPlatformId, activeTab]);
+  }, [selectedMediaDetail?.id, selectedAdultVideo?.id, overviewMedia?.id, selectedShortDetail?.id, selectedShortDrama?.id, selectedPlatformId, activeTab]);
 
   // Favorite toggle
   const isFavorite = (item: MediaItem) => favorites.some((f) => f.id === item.id);
-  const handleToggleFavorite = (item: MediaItem) => {
+  const handleToggleFavorite = useCallback((item: MediaItem) => {
     setFavorites((prev) => {
       const exists = prev.some((f) => f.id === item.id);
       let updated;
@@ -850,10 +861,10 @@ export const App: React.FC = () => {
       localStorage.setItem('swimbox_favorites', JSON.stringify(updated));
       return updated;
     });
-  };
+  }, []);
 
   // Launch / Resume Media directly in real player on its dedicated page
-  const handlePlayMedia = (media: MediaItem, episode?: Episode) => {
+  const handlePlayMedia = useCallback((media: MediaItem, episode?: Episode) => {
     // Record in history
     setHistory((prev) => {
       const filtered = prev.filter((h) => h.item.id !== media.id);
@@ -876,7 +887,7 @@ export const App: React.FC = () => {
     setActiveTab(media.type === 'series' ? 'tv' : 'movies');
     setResumeAutoPlay(true);
     setSelectedMediaDetail(media);
-  };
+  }, [isDramaShort]);
 
   // Ad Config (Disabled if VIP, strictly gated by global Backoffice switch)
   const masterAdsEnabled = !isVip && serverAdConfig?.enabled === true;
@@ -1194,18 +1205,46 @@ export const App: React.FC = () => {
 
       case 'adult':
         if (!isAdultUnlocked) return null;
+        if (selectedAdultVideo) {
+          return (
+            <AdultVideoDetailScreen
+              video={selectedAdultVideo}
+              fallbackVideos={adultSimilarFallback}
+              isVip={isVip}
+              adConfig={effectiveAdConfig}
+              adultProConfig={adultPinStatus}
+              onBack={() => setSelectedAdultVideo(null)}
+              onSelectVideo={(nextVid) => setSelectedAdultVideo(nextVid)}
+              onOpenVip={() => {
+                setPreviousTab('adult');
+                setSelectedAdultVideo(null);
+                setActiveTab('vip');
+              }}
+            />
+          );
+        }
         return (
           <AdultZoneScreen
             pinKey={adultPinKey}
-            onExit={() => setActiveTab('home')}
+            isVip={isVip}
+            adultProConfig={adultPinStatus}
+            onExit={() => {
+              setSelectedAdultVideo(null);
+              setActiveTab('home');
+            }}
             onLockImmediately={() => {
+              setSelectedAdultVideo(null);
               setIsAdultUnlocked(false);
               setActiveTab('home');
             }}
-            onPlayVideo={(mediaItem, relatedItems) => {
-              setPlayingEpisode(undefined);
-              setPlayingRelatedItems(relatedItems || []);
-              setPlayingMedia(mediaItem);
+            onPlayVideo={(adultVideo, relatedVideos) => {
+              setAdultSimilarFallback(relatedVideos || []);
+              setSelectedAdultVideo(adultVideo);
+            }}
+            onOpenVip={() => {
+              setPreviousTab('adult');
+              setSelectedAdultVideo(null);
+              setActiveTab('vip');
             }}
           />
         );
@@ -1313,6 +1352,7 @@ export const App: React.FC = () => {
             activeTab={activeTab}
             onTabChange={(tab) => {
               setSelectedMediaDetail(null);
+              setSelectedAdultVideo(null);
               setOverviewMedia(null);
               setSelectedPlatformId(null);
               if ((tab === 'vip' || tab === 'downloads') && activeTab !== tab) {

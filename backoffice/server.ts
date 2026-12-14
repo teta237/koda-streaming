@@ -1168,7 +1168,7 @@ async function resolveActorPhotoUrl(actorName: string): Promise<string> {
     const person = list.find((x) => String(x?.id || '').startsWith('nm') && x?.i?.imageUrl);
     let photo = person?.i?.imageUrl ? String(person.i.imageUrl) : '';
     if (photo) {
-      photo = photo.replace(/\._V1_.*\.(jpg|jpeg|png|webp)$/i, '._V1_UX300_.$1');
+      photo = photo.replace(/\._V1_.*\.(jpg|jpeg|png|webp)$/i, '._V1_QL75_UX160_.$1');
     }
     cache[key] = photo;
     scheduleWriteActorPhotosCache();
@@ -2000,37 +2000,160 @@ function normalizeMediaGenres(rawGenres: any, title: string = '', synopsis: stri
 }
 
 // Helper to safely sanitize media items so mobile clients never crash on nulls
-// ─── Automatic Stream Host Health Monitor (auto-hide down hosts like vidzy.org 521/522, auto-restore when back UP) ───
-const MONITORED_STREAM_HOSTS = ['vidzy.org', 'vidhsareup.io'] as const;
-const STREAM_HOST_HEALTH: Record<string, { healthy: boolean; status: number; lastChecked: number }> = {
-  'vidzy.org': { healthy: false, status: 522, lastChecked: 0 },
-  'vidhsareup.io': { healthy: false, status: 0, lastChecked: 0 },
-};
+// ─── Automatic Intelligent Stream Host & Playability Monitor ───
+const HOST_HEALTH_CACHE_PATH = path.resolve('data/host_health_cache.json');
+const MONITORED_STREAM_HOSTS = [
+  'vidzy.org',
+  'vidzy.live',
+  'vidzy.cc',
+  'fsvid.lol',
+  'uqload.vc',
+  'kokoflix.lol',
+  'trakx.lol',
+  'voe.sx',
+  'vidara.to',
+  'vidhsareup.io',
+  'lplaygo.com',
+  'anime-sama.tv',
+  'ansembed.net',
+  'vidmoly.to',
+] as const;
+
+interface HostHealthEntry {
+  healthy: boolean;
+  playableVerified: boolean;
+  clientOnly?: boolean;
+  status: number;
+  latencyMs?: number;
+  lastChecked: number;
+  reason?: string;
+}
+
+const STREAM_HOST_HEALTH: Record<string, HostHealthEntry> = (() => {
+  const defaults: Record<string, HostHealthEntry> = {
+    'vidzy.org': { healthy: false, playableVerified: false, status: 522, lastChecked: 0, reason: 'init' },
+    'vidzy.live': { healthy: false, playableVerified: false, status: 522, lastChecked: 0, reason: 'init' },
+    'vidzy.cc': { healthy: false, playableVerified: false, status: 0, lastChecked: 0, reason: 'init' },
+    'fsvid.lol': { healthy: false, playableVerified: false, status: 0, lastChecked: 0, reason: 'init' },
+    'uqload.vc': { healthy: true, playableVerified: true, status: 200, lastChecked: 0, reason: 'init' },
+    'kokoflix.lol': { healthy: true, playableVerified: true, status: 200, lastChecked: 0, reason: 'init' },
+    'trakx.lol': { healthy: false, playableVerified: false, status: 403, lastChecked: 0, reason: 'init' },
+    'voe.sx': { healthy: false, playableVerified: false, status: 404, lastChecked: 0, reason: 'init' },
+    'vidara.to': { healthy: false, playableVerified: false, status: 404, lastChecked: 0, reason: 'init' },
+    'vidhsareup.io': { healthy: false, playableVerified: false, status: 0, lastChecked: 0, reason: 'init' },
+    'lplaygo.com': { healthy: true, playableVerified: false, clientOnly: true, status: 200, lastChecked: 0, reason: 'init' },
+    'anime-sama.tv': { healthy: true, playableVerified: false, clientOnly: true, status: 200, lastChecked: 0, reason: 'init' },
+    'ansembed.net': { healthy: true, playableVerified: false, clientOnly: true, status: 200, lastChecked: 0, reason: 'init' },
+    'vidmoly.to': { healthy: true, playableVerified: false, clientOnly: true, status: 200, lastChecked: 0, reason: 'init' },
+  };
+  try {
+    if (fs.existsSync(HOST_HEALTH_CACHE_PATH)) {
+      const saved = JSON.parse(fs.readFileSync(HOST_HEALTH_CACHE_PATH, 'utf8'));
+      if (saved && typeof saved === 'object') {
+        for (const [k, v] of Object.entries(saved)) {
+          if (v && typeof v === 'object' && 'healthy' in (v as any)) {
+            defaults[k] = v as HostHealthEntry;
+          }
+        }
+      }
+    }
+  } catch {}
+  return defaults;
+})();
+
+const urlPlayabilityCache = new Map<string, { playable: boolean; checkedAt: number; reason?: string }>();
+const URL_PLAYABLE_OK_TTL_MS = 30 * 60 * 1000;
+const URL_PLAYABLE_KO_TTL_MS = 10 * 60 * 1000;
+
+function cacheUrlPlayability(url: string, playable: boolean, reason?: string) {
+  if (!url) return;
+  if (urlPlayabilityCache.size >= 2000) {
+    const firstKey = urlPlayabilityCache.keys().next().value;
+    if (firstKey) urlPlayabilityCache.delete(firstKey);
+  }
+  urlPlayabilityCache.set(url, { playable, checkedAt: Date.now(), reason });
+}
+
+function getCachedUrlPlayability(url: string): boolean | null {
+  const entry = urlPlayabilityCache.get(url);
+  if (!entry) return null;
+  const ttl = entry.playable ? URL_PLAYABLE_OK_TTL_MS : URL_PLAYABLE_KO_TTL_MS;
+  if (Date.now() - entry.checkedAt > ttl) {
+    urlPlayabilityCache.delete(url);
+    return null;
+  }
+  return entry.playable;
+}
+
+function unwrapFsprotectUrl(rawUrl: string): string {
+  const clean = String(rawUrl || '').trim();
+  if (!clean) return '';
+  if (!clean.includes('fsprotect.link')) {
+    return clean;
+  }
+  try {
+    const parsed = new URL(clean);
+    const t = parsed.searchParams.get('t') || '';
+    if (!t) return clean;
+    const d1 = Buffer.from(t.replace(/-/g, '+').replace(/_/g, '/'), 'base64').toString('utf8');
+    const urlPart = d1.split('|')[0] || '';
+    if (!urlPart.startsWith('url:')) return clean;
+    const innerB64 = urlPart.slice(4);
+    const decoded = Buffer.from(innerB64.replace(/-/g, '+').replace(/_/g, '/'), 'base64')
+      .toString('utf8')
+      .trim();
+    if (decoded.startsWith('http')) {
+      return decoded.replace(/(https?:\/\/)|(\/)+/g, (m, p1) => p1 || '/');
+    }
+  } catch {}
+  return clean;
+}
 
 function isFakePlaceholderUrl(url: string): boolean {
   const low = String(url || '').toLowerCase().trim();
   if (!low) return false;
   return (
+    low.includes('/sample.mp4') ||
+    low.includes('bigbuckbunny') ||
     /sendvid\.com\/embed\/[a-z0-9-]+-s\d+e\d+(?:-[a-z]+)?$/i.test(low) ||
     /vidzy\.cc\/embed-[a-z0-9-]+-s\d+e\d+(?:-[a-z]+)?$/i.test(low)
   );
 }
 
+function getHostHealthForUrl(lowUrl: string): HostHealthEntry | undefined {
+  for (const [host, info] of Object.entries(STREAM_HOST_HEALTH)) {
+    if (lowUrl.includes(host)) return info;
+  }
+  if (lowUrl.includes('vidzy.')) return STREAM_HOST_HEALTH['vidzy.org'];
+  if (lowUrl.includes('fsvid.')) return STREAM_HOST_HEALTH['fsvid.lol'];
+  if (lowUrl.includes('uqload.')) return STREAM_HOST_HEALTH['uqload.vc'];
+  if (lowUrl.includes('kokoflix.') || lowUrl.includes('sufgbva.') || lowUrl.includes('pioqthn.')) return STREAM_HOST_HEALTH['kokoflix.lol'];
+  if (lowUrl.includes('trakx.') || lowUrl.includes('playmogo.')) return STREAM_HOST_HEALTH['trakx.lol'];
+  if (lowUrl.includes('voe.')) return STREAM_HOST_HEALTH['voe.sx'];
+  if (lowUrl.includes('vidara.') || lowUrl.includes('vidaraa.')) return STREAM_HOST_HEALTH['vidara.to'];
+  if (lowUrl.includes('lplaygo.') || lowUrl.includes('luplaylu.') || lowUrl.includes('lulustream.') || lowUrl.includes('luluvid.')) return STREAM_HOST_HEALTH['lplaygo.com'];
+  if (lowUrl.includes('ansembed.')) return STREAM_HOST_HEALTH['ansembed.net'];
+  if (lowUrl.includes('vidmoly.')) return STREAM_HOST_HEALTH['vidmoly.to'];
+  return undefined;
+}
+
 function isServerUrlDown(url: string): boolean {
-  const low = String(url || '').toLowerCase();
+  const unwrapped = unwrapFsprotectUrl(url);
+  const low = unwrapped.toLowerCase();
   if (!low || !low.startsWith('http')) return false;
   if (isFakePlaceholderUrl(low)) return true;
-  if (low.includes('fsprotect.link')) return true;
-  for (const [host, info] of Object.entries(STREAM_HOST_HEALTH)) {
-    if (!info.healthy && low.includes(host)) return true;
-  }
+  if (low.includes('fsprotect.link')) return true; // couldn't unwrap
+  if (getCachedUrlPlayability(unwrapped) === false || getCachedUrlPlayability(url) === false) return true;
+  const hInfo = getHostHealthForUrl(low);
+  if (hInfo && !hInfo.healthy) return true;
   return false;
 }
 
 function isExtractablePlayableUrl(url: string): boolean {
-  const low = String(url || '').toLowerCase();
+  const unwrapped = unwrapFsprotectUrl(url);
+  const low = unwrapped.toLowerCase();
   if (!low || !low.startsWith('http')) return false;
-  if (isServerUrlDown(low)) return false;
+  if (isServerUrlDown(unwrapped)) return false;
   if (low.includes('.m3u8') || low.includes('.mp4') || low.includes('.webm')) return true;
   if (
     /anime-sama\.[a-z]+\/catalogue\/.*#lien=/i.test(low) ||
@@ -2043,6 +2166,12 @@ function isExtractablePlayableUrl(url: string): boolean {
     low.includes('luluvid.') ||
     low.includes('sendvid.') ||
     low.includes('uqload.') ||
+    low.includes('kokoflix.') ||
+    low.includes('sufgbva.') ||
+    low.includes('pioqthn.') ||
+    low.includes('bysewihe.') ||
+    low.includes('vidara.') ||
+    low.includes('vidaraa.') ||
     low.includes('voe.') ||
     low.includes('sibnet.') ||
     low.includes('filelions.') ||
@@ -2053,20 +2182,59 @@ function isExtractablePlayableUrl(url: string): boolean {
     low.includes('dailymotion.com') ||
     low.includes('dai.ly') ||
     low.includes('youtube.com') ||
-    low.includes('youtu.be')
+    low.includes('youtu.be') ||
+    low.includes('vidzy.')
   ) {
-    return true;
-  }
-  if (low.includes('vidzy.')) {
-    return Boolean(STREAM_HOST_HEALTH['vidzy.org']?.healthy);
+    const hInfo = getHostHealthForUrl(low);
+    return hInfo ? hInfo.healthy : true;
   }
   return false;
 }
 
+function normalizeServerRecord(s: any): any {
+  if (!s) return s;
+  const rawDirect = String(s.directUrl || '').trim();
+  const rawEmbed = String(s.embedUrl || s.url || '').trim();
+  const directUrl = rawDirect ? unwrapFsprotectUrl(rawDirect) : undefined;
+  const embedUrl = rawEmbed ? unwrapFsprotectUrl(rawEmbed) : undefined;
+  let host = String(s.host || '').trim();
+  try {
+    const target = directUrl || embedUrl || '';
+    if (target.startsWith('http')) {
+      host = new URL(target).hostname.replace(/^www\./, '');
+    }
+  } catch {}
+  return {
+    ...s,
+    ...(directUrl ? { directUrl } : {}),
+    ...(embedUrl ? { embedUrl } : {}),
+    ...(host ? { host } : {}),
+  };
+}
+
 function prioritizeWorkingServers(servers: any[] = [], filterDown: boolean = false): any[] {
   if (!Array.isArray(servers) || servers.length === 0) return [];
-  const withoutPlaceholders = servers.filter((s) => !isFakePlaceholderUrl(s?.directUrl || s?.embedUrl || ''));
-  const basePool = withoutPlaceholders;
+  const normalized = servers.map(normalizeServerRecord).filter((s) => {
+    const u = s?.directUrl || s?.embedUrl || '';
+    return u && !isFakePlaceholderUrl(u);
+  });
+
+  // Deduplicate identical unwrapped URLs while preserving best metadata (VF label preference)
+  const byUrl = new Map<string, any>();
+  for (const s of normalized) {
+    const u = String(s?.directUrl || s?.embedUrl || '').trim();
+    if (!u) continue;
+    const prev = byUrl.get(u);
+    if (!prev) {
+      byUrl.set(u, s);
+    } else {
+      const sIsVf = /\bvf\b/i.test(`${s.language || ''} ${s.name || ''}`) && !/vost/i.test(`${s.language || ''} ${s.name || ''}`);
+      const prevIsVf = /\bvf\b/i.test(`${prev.language || ''} ${prev.name || ''}`) && !/vost/i.test(`${prev.language || ''} ${prev.name || ''}`);
+      if (sIsVf && !prevIsVf) byUrl.set(u, s);
+    }
+  }
+  const basePool = Array.from(byUrl.values());
+
   const list = filterDown
     ? basePool.filter((s) => isExtractablePlayableUrl(s?.directUrl || s?.embedUrl || ''))
     : basePool;
@@ -2077,32 +2245,53 @@ function prioritizeWorkingServers(servers: any[] = [], filterDown: boolean = fal
     const h = String(s?.host || '').toLowerCase();
     const langStr = String(s?.language || '').toLowerCase();
     const nameStr = String(s?.name || '').toLowerCase();
-    const isVf =
-      /\bvf\b|french|truefrench/i.test(langStr) ||
-      (/\/vf\b/i.test(u) && !/vostfr/i.test(u)) ||
-      /\(vf\)/i.test(nameStr);
+    const isVost = /vost|sub|\bvo\b/i.test(`${langStr} ${nameStr}`) || /\/vostfr\b/i.test(u);
+    const isVf = !isVost && (
+      /\bvf\b|french|français|truefrench|vff|vfq/i.test(`${langStr} ${nameStr}`) ||
+      /\/vf\b/i.test(u) ||
+      !/vost/i.test(langStr)
+    );
 
     let baseScore = 0;
     if (u.includes('.m3u8') || u.includes('.mp4')) baseScore = 1000;
-    else if (h.includes('dramawave') || h.includes('dramapops') || h.includes('flextv') || h.includes('dailymotion') || h.includes('youtube')) baseScore = 990;
-    else if (h.includes('ansembed') || u.includes('ansembed.') || h.includes('vidmoly') || u.includes('vidmoly.') || /anime-sama\.[a-z]+\/catalogue\/.*#lien=/i.test(u)) baseScore = 900;
-    else if (h.includes('fsvid') || u.includes('fsvid.')) baseScore = 890;
-    else if (h.includes('uqload') || u.includes('uqload.') || h.includes('voe') || u.includes('voe.') || h.includes('sibnet') || u.includes('sibnet.')) baseScore = 860;
-    else if (h.includes('sendvid') || u.includes('sendvid.')) baseScore = 780;
-    else if (h.includes('lplaygo') || u.includes('lplaygo.') || h.includes('luplaylu') || u.includes('luplaylu.') || h.includes('lulustream') || u.includes('lulustream.') || h.includes('luluvid') || u.includes('luluvid.')) baseScore = 650;
-    else if (h.includes('vidara') || u.includes('vidara.')) baseScore = 620;
-    // Vidzy et fsprotect restent toujours en retrait (dernier recours)
-    else if (h.includes('vidzy') || u.includes('vidzy.')) baseScore = STREAM_HOST_HEALTH['vidzy.org']?.healthy ? 50 : 5;
+    else if (h.includes('dramawave') || h.includes('dramapops') || h.includes('flextv') || h.includes('dailymotion') || h.includes('youtube')) baseScore = 980;
+    else if (h.includes('kokoflix') || u.includes('kokoflix.') || h.includes('sufgbva') || h.includes('pioqthn')) baseScore = 940;
+    else if (h.includes('uqload') || u.includes('uqload.')) baseScore = 930;
+    else if (h.includes('ansembed') || u.includes('ansembed.') || h.includes('vidmoly') || u.includes('vidmoly.') || /anime-sama\.[a-z]+\/catalogue\/.*#lien=/i.test(u)) baseScore = 910;
+    else if (h.includes('lplaygo') || u.includes('lplaygo.') || h.includes('luplaylu') || u.includes('luplaylu.') || h.includes('lulustream') || u.includes('lulustream.') || h.includes('luluvid') || u.includes('luluvid.')) baseScore = 880;
+    else if (h.includes('fsvid') || u.includes('fsvid.')) baseScore = 860;
+    else if (h.includes('sibnet') || u.includes('sibnet.') || h.includes('sendvid') || u.includes('sendvid.')) baseScore = 830;
+    else if (h.includes('voe') || u.includes('voe.') || h.includes('vidara') || u.includes('vidara.')) baseScore = 790;
+    else if (h.includes('vidzy') || u.includes('vidzy.')) baseScore = STREAM_HOST_HEALTH['vidzy.org']?.healthy ? 720 : 5;
     else if (u.includes('fsprotect.link')) baseScore = 5;
     else if (u.startsWith('http')) baseScore = 500;
 
-    // Bonus prioritaire absolu pour la VF sur tout serveur sain (>= 500)
-    if (baseScore >= 500 && isVf) {
-      baseScore += 60;
+    // Priorité stricte à la version française (VF), tout en conservant la VO/VOSTFR juste après
+    if (baseScore >= 500) {
+      if (isVf) baseScore += 300;
+      else if (isVost) baseScore += 50;
     }
     return baseScore;
   };
   return [...effectiveList].sort((a, b) => score(b) - score(a));
+}
+
+function getRawConfiguredServerCount(item: any): number {
+  if (!item) return 0;
+  const directCount = Array.isArray(item.servers) ? item.servers.length : 0;
+  if (directCount > 0) return directCount;
+  if (Array.isArray(item.seasons)) {
+    for (const s of item.seasons) {
+      if (Array.isArray(s?.episodes)) {
+        for (const ep of s.episodes) {
+          if (Array.isArray(ep?.servers) && ep.servers.length > 0) {
+            return ep.servers.length;
+          }
+        }
+      }
+    }
+  }
+  return typeof item.directVideoUrl === 'string' && item.directVideoUrl.startsWith('http') ? 1 : 0;
 }
 
 function sanitizeMediaForMobile(item: any, index: number = 0, filterDownServers: boolean = false) {
@@ -2145,10 +2334,11 @@ function sanitizeMediaForMobile(item: any, index: number = 0, filterDownServers:
         episodes: Array.isArray(s?.episodes)
           ? s.episodes.map((ep: any) => {
               const epSrvs = prioritizeWorkingServers(ep?.servers || [], filterDownServers);
+              const rawEpDirect = unwrapFsprotectUrl(ep?.directVideoUrl || '');
               const epDirect =
                 epSrvs[0]?.directUrl ||
                 epSrvs[0]?.embedUrl ||
-                (filterDownServers && isServerUrlDown(ep?.directVideoUrl || '') ? undefined : ep?.directVideoUrl);
+                (filterDownServers ? (isExtractablePlayableUrl(rawEpDirect) ? rawEpDirect : undefined) : rawEpDirect || undefined);
               return {
                 ...ep,
                 directVideoUrl: epDirect,
@@ -2158,11 +2348,12 @@ function sanitizeMediaForMobile(item: any, index: number = 0, filterDownServers:
           : s?.episodes,
       }));
 
+  const rawItemDirect = unwrapFsprotectUrl(item.directVideoUrl || '');
   const firstHealthyDirect =
     effectiveServers[0]?.directUrl ||
     effectiveServers[0]?.embedUrl ||
     effectiveSeasons[0]?.episodes?.[0]?.directVideoUrl ||
-    (filterDownServers && isServerUrlDown(item.directVideoUrl || '') ? undefined : item.directVideoUrl);
+    (filterDownServers ? (isExtractablePlayableUrl(rawItemDirect) ? rawItemDirect : undefined) : rawItemDirect || undefined);
 
   const resolvedPlatforms = isShortDrama
     ? []
@@ -2179,9 +2370,10 @@ function sanitizeMediaForMobile(item: any, index: number = 0, filterDownServers:
     type: type,
     category: category,
     isShortDrama: isShortDrama,
+    rawConfiguredServersCount: getRawConfiguredServerCount(item),
     platform: resolvedPlatforms[0] || item.platform || undefined,
     platforms: resolvedPlatforms.length > 0 ? resolvedPlatforms : undefined,
-    directVideoUrl: isShortDrama ? item.directVideoUrl : (firstHealthyDirect || item.directVideoUrl),
+    directVideoUrl: isShortDrama ? item.directVideoUrl : (firstHealthyDirect || ''),
     audioTier: item.audioTier,
     badge: item.badge,
     language: item.language,
@@ -2257,7 +2449,7 @@ app.post('/api/catalog/sync-platforms', async (req, res) => {
 // 1b. Rich media overview endpoint (dominant metadata, credits, real actor portraits, YouTube trailer & streaming platforms)
 app.get('/api/media-overview/:id', async (req, res) => {
   try {
-    res.set('Cache-Control', 'public, max-age=300');
+    res.set('Cache-Control', 'public, max-age=3600, stale-while-revalidate=86400');
     const cleanId = String(req.params.id || '').trim();
     const catalog = readCatalogDb();
     const item = catalog.find(
@@ -2303,7 +2495,7 @@ app.get('/api/media-overview/:id', async (req, res) => {
               'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36',
               'Referer': 'https://french-stream.net/',
             },
-            signal: AbortSignal.timeout(4500),
+            signal: AbortSignal.timeout(3000),
           })
             .then((r) => (r.ok ? r.text() : ''))
             .then((html) => {
@@ -2354,21 +2546,21 @@ app.get('/api/media-overview/:id', async (req, res) => {
     let rawActors: Array<{ name: string; character: string; photoUrl?: string }> = [];
 
     if (aniMeta?.actors && aniMeta.actors.length > 0 && (isAnime || !jwMeta?.actors?.length)) {
-      rawActors = aniMeta.actors.slice(0, 15);
+      rawActors = aniMeta.actors.slice(0, 12);
     } else if (jwMeta?.actors && jwMeta.actors.length > 0) {
-      rawActors = jwMeta.actors.slice(0, 15).map((a) => ({
+      rawActors = jwMeta.actors.slice(0, 12).map((a) => ({
         name: a.name,
         character: a.character || '',
       }));
     } else if (tvMazeMeta?.actors && tvMazeMeta.actors.length > 0) {
-      rawActors = tvMazeMeta.actors.slice(0, 15);
+      rawActors = tvMazeMeta.actors.slice(0, 12);
     } else if (Array.isArray(item.castDetailed) && item.castDetailed.length > 0) {
-      rawActors = item.castDetailed.slice(0, 15);
+      rawActors = item.castDetailed.slice(0, 12);
     } else if (Array.isArray(item.cast)) {
       rawActors = item.cast
         .map((c: any) => String(c || '').trim())
         .filter((c: string) => c && !placeholderActor.test(c))
-        .slice(0, 15)
+        .slice(0, 12)
         .map((c: string) => {
           const paren = c.match(/^([^(]+)\(([^)]+)\)$/);
           return paren
@@ -2777,48 +2969,211 @@ app.get(['/api/mobile/stream', '/api/realtime/sync', '/api/mobile/events'], (req
   });
 });
 
-async function refreshStreamHostHealth() {
-  let changed = false;
-  await Promise.all(
-    MONITORED_STREAM_HOSTS.map(async (host) => {
-      const prev = STREAM_HOST_HEALTH[host]?.healthy;
-      let healthy = false;
-      let status = 0;
-      try {
-        const resp = await fetch(`https://${host}/`, {
-          method: 'GET',
-          signal: AbortSignal.timeout(4500),
-          headers: { 'User-Agent': 'Mozilla/5.0' },
-        });
-        status = resp.status;
-        healthy = resp.status < 500;
-      } catch {
-        healthy = false;
-        status = 0;
-      }
-      STREAM_HOST_HEALTH[host] = { healthy, status, lastChecked: Date.now() };
-      if (prev !== healthy) changed = true;
-    })
-  );
-  if (changed) {
-    _mobileCatalogLiteResponseCache = null;
-    _mobileCatalogResponseCache = null;
+async function verifyStreamMediaResponse(
+  streamUrl: string,
+  headers: Record<string, string> = {},
+  timeoutMs: number = 5500
+): Promise<{ ok: boolean; status: number; reason?: string }> {
+  try {
+    if (!streamUrl || isFakePlaceholderUrl(streamUrl)) {
+      return { ok: false, status: 404, reason: 'placeholder' };
+    }
+    const resp = await fetch(streamUrl, {
+      method: 'GET',
+      redirect: 'follow',
+      signal: AbortSignal.timeout(timeoutMs),
+      headers: {
+        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
+        Accept: '*/*',
+        Range: 'bytes=0-2047',
+        ...headers,
+      },
+    });
+    const ct = String(resp.headers.get('content-type') || '').toLowerCase();
+    if (!resp.ok) {
+      return { ok: false, status: resp.status, reason: `http_${resp.status}` };
+    }
+    const ab = await resp.arrayBuffer();
+    const slice = Buffer.from(ab.slice(0, 1024));
+    const head = slice.toString('utf8');
+    const isHls = streamUrl.includes('.m3u8') || ct.includes('mpegurl');
+    if (isHls) {
+      const validM3u8 = head.includes('#EXTM3U') && !/<html|<!doctype/i.test(head);
+      return { ok: validM3u8, status: validM3u8 ? 200 : 422, reason: validM3u8 ? 'm3u8_ok' : 'invalid_m3u8' };
+    }
+    if (ct.includes('text/html') || /<html|<!doctype/i.test(head)) {
+      return { ok: false, status: 422, reason: 'html_not_media' };
+    }
+    if (slice.length < 32 && !ct.startsWith('video/') && !ct.includes('octet-stream')) {
+      return { ok: false, status: 422, reason: 'empty_or_non_media' };
+    }
+    return { ok: true, status: resp.status, reason: 'media_ok' };
+  } catch (err: any) {
+    return { ok: false, status: 0, reason: err?.name === 'TimeoutError' ? 'timeout' : 'fetch_error' };
   }
-  console.log(
-    '[Host Health]',
-    Object.entries(STREAM_HOST_HEALTH)
-      .map(([h, v]) => `${h}=${v.healthy ? 'UP' : 'DOWN'}(${v.status})`)
-      .join(', ')
-  );
 }
 
-// Run initial check shortly after boot and every 5 minutes
+let _isRefreshingHostHealth = false;
+
+async function refreshStreamHostHealth() {
+  if (_isRefreshingHostHealth) return;
+  _isRefreshingHostHealth = true;
+  try {
+    const samplesByHost = new Map<string, string[]>();
+    const catalog = readCatalogDb();
+    for (const it of catalog) {
+      if (it?.isPublished === false) continue;
+      const srvs = [...(Array.isArray(it.servers) ? it.servers : []), ...(Array.isArray(it.seasons?.[0]?.episodes?.[0]?.servers) ? it.seasons[0].episodes[0].servers : [])];
+      for (const s of srvs) {
+        const u = unwrapFsprotectUrl(s?.directUrl || s?.embedUrl || s?.url || '');
+        if (!u || !u.startsWith('http') || isFakePlaceholderUrl(u)) continue;
+        const low = u.toLowerCase();
+        for (const host of MONITORED_STREAM_HOSTS) {
+          const familyMatch =
+            low.includes(host) ||
+            (host === 'kokoflix.lol' && (low.includes('sufgbva.') || low.includes('pioqthn.'))) ||
+            (host === 'uqload.vc' && low.includes('uqload.'));
+          if (familyMatch) {
+            const arr = samplesByHost.get(host) || [];
+            if (arr.length < 3 && !arr.includes(u)) {
+              arr.push(u);
+              samplesByHost.set(host, arr);
+            }
+          }
+        }
+      }
+    }
+
+    const CLIENT_ASN_LOCKED_HOSTS = new Set(['lplaygo.com', 'anime-sama.tv', 'ansembed.net', 'vidmoly.to']);
+    let changed = false;
+
+    const hosts = [...MONITORED_STREAM_HOSTS];
+    for (let i = 0; i < hosts.length; i += 3) {
+      const batch = hosts.slice(i, i + 3);
+      await Promise.all(
+        batch.map(async (host) => {
+          const prev = STREAM_HOST_HEALTH[host]?.healthy;
+          const t0 = Date.now();
+          const samples = samplesByHost.get(host) || [];
+          let healthy = false;
+          let playableVerified = false;
+          let status = 0;
+          let reason = 'no_samples';
+          const isClientOnly = CLIENT_ASN_LOCKED_HOSTS.has(host);
+
+          if (samples.length === 0) {
+            try {
+              const resp = await fetch(`https://${host}/`, {
+                method: 'GET',
+                signal: AbortSignal.timeout(4500),
+                headers: { 'User-Agent': 'Mozilla/5.0' },
+              });
+              status = resp.status;
+              healthy = resp.status < 500;
+              reason = healthy ? 'root_up' : `root_${resp.status}`;
+            } catch {
+              healthy = false;
+              status = 0;
+              reason = 'root_timeout';
+            }
+          } else {
+            for (const sampleUrl of samples) {
+              try {
+                const resolved = await Promise.race([
+                  resolveStreamFromEmbed(sampleUrl),
+                  new Promise<null>((r) => setTimeout(() => r(null), 6500)),
+                ]);
+                if (!resolved || !resolved.streamUrl || isFakePlaceholderUrl(resolved.streamUrl)) {
+                  cacheUrlPlayability(sampleUrl, false, 'resolve_failed');
+                  reason = 'resolve_failed';
+                  continue;
+                }
+                if (isClientOnly) {
+                  // Client-ASN locked hosts (Anime-Sama / Ansembed / Vidmoly / LuluVid) extract valid tokenized HLS
+                  // that return 403 from datacenter IPs but play 200 #EXTM3U on user devices.
+                  healthy = true;
+                  status = 200;
+                  reason = 'client_extract_ok';
+                  cacheUrlPlayability(sampleUrl, true, 'client_extract_ok');
+                  break;
+                }
+                const mediaCheck = await verifyStreamMediaResponse(resolved.streamUrl, resolved.headers || {}, 5500);
+                status = mediaCheck.status;
+                if (mediaCheck.ok) {
+                  healthy = true;
+                  playableVerified = true;
+                  reason = mediaCheck.reason || 'verified';
+                  cacheUrlPlayability(sampleUrl, true, reason);
+                  break;
+                } else {
+                  reason = mediaCheck.reason || `media_${mediaCheck.status}`;
+                  cacheUrlPlayability(sampleUrl, false, reason);
+                }
+              } catch (e: any) {
+                reason = e?.message || 'probe_error';
+              }
+            }
+          }
+
+          STREAM_HOST_HEALTH[host] = {
+            healthy,
+            playableVerified,
+            clientOnly: isClientOnly,
+            status,
+            latencyMs: Date.now() - t0,
+            lastChecked: Date.now(),
+            reason,
+          };
+          if (prev !== healthy) changed = true;
+        })
+      );
+    }
+
+    try {
+      fs.mkdirSync(path.dirname(HOST_HEALTH_CACHE_PATH), { recursive: true });
+      fs.writeFileSync(HOST_HEALTH_CACHE_PATH, JSON.stringify(STREAM_HOST_HEALTH, null, 2), 'utf8');
+    } catch {}
+
+    if (changed || !_mobileCatalogLiteResponseCache) {
+      _mobileCatalogLiteResponseCache = null;
+      _mobileCatalogResponseCache = null;
+      buildMobileCatalogLiteCache();
+    }
+    console.log(
+      '[Host Health v2]',
+      Object.entries(STREAM_HOST_HEALTH)
+        .map(([h, v]) => `${h}=${v.healthy ? 'UP' : 'DOWN'}(${v.status}/${v.reason || ''})`)
+        .join(', ')
+    );
+  } finally {
+    _isRefreshingHostHealth = false;
+  }
+}
+
+app.get('/api/stream-health', (_req, res) => {
+  res.json({ success: true, hosts: STREAM_HOST_HEALTH, cachedUrls: urlPlayabilityCache.size });
+});
+
+app.post('/api/stream-health/refresh', async (_req, res) => {
+  await refreshStreamHostHealth();
+  res.json({ success: true, hosts: STREAM_HOST_HEALTH });
+});
+
+// Run initial check shortly after boot and every 10 minutes
 setTimeout(() => { refreshStreamHostHealth().catch(() => {}); }, 2000);
-setInterval(() => { refreshStreamHostHealth().catch(() => {}); }, 5 * 60 * 1000);
+setInterval(() => { refreshStreamHostHealth().catch(() => {}); }, 10 * 60 * 1000);
 
 function hasHealthyPlayableServer(item: any): boolean {
   if (!item) return false;
   if (item.category === 'drama-short' || item.isShortDrama || item.type === 'short-drama') return true;
+
+  // Règle qualité : chaque film / série / animé doit disposer d'au moins 3 serveurs configurés
+  const configuredCount =
+    typeof item.rawConfiguredServersCount === 'number'
+      ? item.rawConfiguredServersCount
+      : getRawConfiguredServerCount(item);
+  if (configuredCount < 3) return false;
+
   const urls: string[] = [];
   if (typeof item.directVideoUrl === 'string' && item.directVideoUrl.startsWith('http')) urls.push(item.directVideoUrl);
   if (Array.isArray(item.servers)) {
@@ -2840,10 +3195,74 @@ function hasHealthyPlayableServer(item: any): boolean {
   return urls.some((u) => isExtractablePlayableUrl(u));
 }
 
+function buildMobileCatalogLiteCache(): { raw: Buffer; gzip: Buffer } {
+  if (_mobileCatalogLiteResponseCache) return _mobileCatalogLiteResponseCache;
+  const catalog = readCatalogDb().map((item, index) => sanitizeMediaForMobile(item, index, true));
+  const published = catalog
+    .filter((m) => m.isPublished !== false && hasHealthyPlayableServer(m))
+    .map(({
+      seasons,
+      servers,
+      overview,
+      description,
+      poster_path,
+      posterUrl,
+      backdrop_path,
+      backdropUrl,
+      original_title,
+      actors,
+      categories,
+      genre_ids,
+      playerUrl,
+      mobilePlayerUrl,
+      vastTagUrl,
+      adTagUrl,
+      exoplayerAds,
+      sourceMetadata,
+      castDetailed,
+      cast,
+      name,
+      vote_average,
+      release_date,
+      releaseDate,
+      updatedAt,
+      director,
+      writers,
+      languages,
+      rawConfiguredServersCount,
+      synopsis,
+      ...rest
+    }: any) => ({
+      ...rest,
+      synopsis: typeof synopsis === 'string' && synopsis.length > 160 ? `${synopsis.slice(0, 157)}...` : synopsis,
+      seasonsCount: Array.isArray(seasons) ? seasons.length : 0,
+      episodesCount: Array.isArray(seasons)
+        ? seasons.reduce((acc: number, s: any) => acc + (Array.isArray(s?.episodes) ? s.episodes.length : 0), 0)
+        : 0,
+    }));
+  const payload = JSON.stringify({
+    success: true,
+    lite: true,
+    autoSync: true,
+    persistedOnDisk: true,
+    firestoreConnected: !!firestoreDb,
+    totalCount: catalog.length,
+    publishedCount: published.length,
+    filteredCount: published.length,
+    hostHealth: STREAM_HOST_HEALTH,
+    lastUpdated: new Date().toISOString(),
+    timestamp: Date.now(),
+    items: published,
+  });
+  const rawBuf = Buffer.from(payload, 'utf8');
+  const gzipBuf = zlib.gzipSync(rawBuf);
+  _mobileCatalogLiteResponseCache = { raw: rawBuf, gzip: gzipBuf };
+  return _mobileCatalogLiteResponseCache;
+}
+
 // Dedicated Mobile Catalog & Sync API
 app.get(['/api/mobile/catalog', '/api/mobile/sync'], (req, res) => {
   try {
-    res.set('Cache-Control', 'no-store, no-cache, must-revalidate');
     const hasQueryFilters = Boolean(
       req.query.category || req.query.type || req.query.genre || req.query.q || req.query.search
     );
@@ -2851,62 +3270,18 @@ app.get(['/api/mobile/catalog', '/api/mobile/sync'], (req, res) => {
     const wantsGzip = String(req.headers['accept-encoding'] || '').includes('gzip');
 
     if (!hasQueryFilters && isLite) {
-      if (!_mobileCatalogLiteResponseCache) {
-        const catalog = readCatalogDb().map((item, index) => sanitizeMediaForMobile(item, index, true));
-        const published = catalog
-          .filter(m => m.isPublished !== false && hasHealthyPlayableServer(m))
-          .map(({
-            seasons,
-            servers,
-            overview,
-            description,
-            poster_path,
-            posterUrl,
-            backdrop_path,
-            backdropUrl,
-            original_title,
-            actors,
-            categories,
-            genre_ids,
-            playerUrl,
-            mobilePlayerUrl,
-            vastTagUrl,
-            adTagUrl,
-            exoplayerAds,
-            ...rest
-          }: any) => ({
-            ...rest,
-            seasonsCount: Array.isArray(seasons) ? seasons.length : 0,
-            episodesCount: Array.isArray(seasons)
-              ? seasons.reduce((acc: number, s: any) => acc + (Array.isArray(s?.episodes) ? s.episodes.length : 0), 0)
-              : 0,
-          }));
-        const payload = JSON.stringify({
-          success: true,
-          lite: true,
-          autoSync: true,
-          persistedOnDisk: true,
-          firestoreConnected: !!firestoreDb,
-          totalCount: catalog.length,
-          publishedCount: published.length,
-          filteredCount: published.length,
-          hostHealth: STREAM_HOST_HEALTH,
-          lastUpdated: new Date().toISOString(),
-          timestamp: Date.now(),
-          items: published
-        });
-        const rawBuf = Buffer.from(payload, 'utf8');
-        const gzipBuf = zlib.gzipSync(rawBuf);
-        _mobileCatalogLiteResponseCache = { raw: rawBuf, gzip: gzipBuf };
-      }
+      res.set('Cache-Control', 'public, max-age=120, stale-while-revalidate=600');
+      const cacheObj = buildMobileCatalogLiteCache();
       res.setHeader('Content-Type', 'application/json; charset=utf-8');
       res.setHeader('Vary', 'Accept-Encoding');
       if (wantsGzip) {
         res.setHeader('Content-Encoding', 'gzip');
-        return res.send(_mobileCatalogLiteResponseCache.gzip);
+        return res.send(cacheObj.gzip);
       }
-      return res.send(_mobileCatalogLiteResponseCache.raw);
+      return res.send(cacheObj.raw);
     }
+
+    res.set('Cache-Control', 'no-store, no-cache, must-revalidate');
 
     if (!hasQueryFilters) {
       if (!_mobileCatalogResponseCache) {
@@ -12868,15 +13243,18 @@ function getResilientFallbackStream(url: string): string {
   return '/sample.mp4';
 }
 
-async function resolveStreamFromEmbed(embedUrl: string): Promise<{ streamUrl: string; proxyUrl?: string; type: 'hls' | 'mp4'; host: string; headers?: Record<string, string>; isEmbedOnly?: boolean; embedUrl?: string }> {
+async function resolveStreamFromEmbed(rawEmbedUrl: string): Promise<{ streamUrl: string; proxyUrl?: string; type: 'hls' | 'mp4'; host: string; headers?: Record<string, string>; isEmbedOnly?: boolean; embedUrl?: string }> {
+  const embedUrl = unwrapFsprotectUrl(rawEmbedUrl);
   // Check fast in-memory cache first (0ms instant response)
   const now = Date.now();
-  if (streamResolutionCache.has(embedUrl)) {
-    const cached = streamResolutionCache.get(embedUrl)!;
-    if (cached.expiresAt > now) {
-      return cached;
+  for (const ck of [embedUrl, rawEmbedUrl]) {
+    if (ck && streamResolutionCache.has(ck)) {
+      const cached = streamResolutionCache.get(ck)!;
+      if (cached.expiresAt > now) {
+        return cached;
+      }
+      streamResolutionCache.delete(ck);
     }
-    streamResolutionCache.delete(embedUrl);
   }
 
   // Anime-Sama on-demand token (#lien=<id>) with cached epsJeton + cookies (20m TTL + 1 retry)
@@ -13125,38 +13503,38 @@ async function resolveStreamFromEmbed(embedUrl: string): Promise<{ streamUrl: st
   // VIDZY live stream parser (vidzy.cc, vidzy.live, vidzy.org, etc.)
   if (host.includes('vidzy')) {
     try {
-      const html = await new Promise<string>((resolve, reject) => {
-        https.get(embedUrl, {
-          agent: keepAliveHttpsAgent,
-          headers: {
-            'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
-            'Referer': 'https://french-stream.net/',
-            'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8'
-          },
-          timeout: 4500
-        }, (res) => {
-          let d = '';
-          res.on('data', c => d += c);
-          res.on('end', () => resolve(d));
-        }).on('error', reject);
+      const chromeUa = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36';
+      const resp = await fetch(embedUrl, {
+        redirect: 'follow',
+        signal: AbortSignal.timeout(5500),
+        headers: {
+          'User-Agent': chromeUa,
+          Referer: 'https://french-stream.net/',
+          Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+        },
       });
+      const html = await resp.text();
+      if (/no longer available|not found|404/i.test(html)) throw new Error('Vidzy dead');
+      const vidzyRef = `https://${host}/`;
 
-      // 1. Direct plain HLS master playlist in sources
-      const directSrcMatch = html.match(/sources:\s*\[\{\s*src:\s*["'](https?:\/\/[^"']+\.m3u8[^"']*)["']/i);
-      if (directSrcMatch) {
-        const stream = directSrcMatch[1];
+      const saveVidzy = (stream: string) => {
         const result = {
           streamUrl: stream,
-          proxyUrl: `/api/proxy-stream?url=${encodeURIComponent(stream)}`,
+          proxyUrl: `/api/proxy-stream?url=${encodeURIComponent(stream)}&referer=${encodeURIComponent(vidzyRef)}&type=hls`,
           type: 'hls' as const,
           host: 'vidzy',
-          expiresAt: now + 3600000 * 2
+          headers: { Referer: vidzyRef, 'User-Agent': chromeUa },
+          expiresAt: now + 3600000 * 2,
         };
         streamResolutionCache.set(embedUrl, result);
         return result;
-      }
+      };
 
-      // 2. Unpack packed eval scripts
+      const directSrcMatch =
+        html.match(/sources:\s*\[\{\s*src:\s*["'](https?:\/\/[^"']+\.m3u8[^"']*)["']/i) ||
+        html.match(/\bvar\s+RU\s*=\s*["'](https?:\/\/[^"']+\.m3u8[^"']*)["']/i);
+      if (directSrcMatch) return saveVidzy(directSrcMatch[1]);
+
       const scriptRegex = /<script[^>]*>([\s\S]*?)<\/script>/gi;
       let sMatch;
       while ((sMatch = scriptRegex.exec(html)) !== null) {
@@ -13165,49 +13543,158 @@ async function resolveStreamFromEmbed(embedUrl: string): Promise<{ streamUrl: st
         const evalCode = evalIdx >= 0 ? sBody.slice(evalIdx) : (sBody.startsWith('eval(') ? sBody : '');
         if (evalCode) {
           const unpacked = unpackPackedJs(evalCode);
-          const m3uMatch = unpacked.match(/sources:\s*\[\{\s*src:\s*["'](https?:\/\/[^"']+\.m3u8[^"']*)["']/i) ||
-                          unpacked.match(/["'](https?:\/\/[^"']+\.m3u8[^"']*)["']/i);
-          if (m3uMatch) {
-            const stream = m3uMatch[1];
+          const m3uMatch =
+            unpacked.match(/sources:\s*\[\{\s*src:\s*["'](https?:\/\/[^"']+\.m3u8[^"']*)["']/i) ||
+            unpacked.match(/["'](https?:\/\/[^"']+\.m3u8[^"']*)["']/i);
+          if (m3uMatch) return saveVidzy(m3uMatch[1]);
+        }
+      }
+
+      const match = html.match(/sources:\s*\[\{src:\s*\(function[\s\S]*?\)\("([A-Za-z0-9+/=]+)"\)/);
+      if (match) {
+        const decoded = decodeVidzy(match[1], host);
+        if (decoded && decoded.startsWith('http')) return saveVidzy(decoded);
+      }
+
+      const directMatch =
+        html.match(/file:\s*["'](https?:\/\/[^"']+\.m3u8[^"']*)["']/i) ||
+        html.match(/["'](https?:\/\/[^"'\\\s<>]+\.m3u8[^"'\\\s<>]*)["']/i);
+      if (directMatch) return saveVidzy(directMatch[1]);
+    } catch {}
+  }
+
+  // UQLOAD live stream parser (uqload.vc, uqload.net, uqload.to — fetch without foreign Referer to avoid domain restriction)
+  if (host.includes('uqload.')) {
+    try {
+      const chromeUa = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36';
+      const resp = await fetch(embedUrl, {
+        redirect: 'follow',
+        signal: AbortSignal.timeout(7000),
+        headers: {
+          'User-Agent': chromeUa,
+          Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+        },
+      });
+      const html = await resp.text();
+      if (!html || html.length < 800 || /file is no longer available|expired or has been deleted|video embed restricted/i.test(html)) {
+        cacheUrlPlayability(embedUrl, false, 'uqload_deleted_or_restricted');
+        throw new Error('Uqload deleted');
+      }
+      const uqRef = `https://${host}/`;
+      const extractMediaFromText = (txt: string): { url: string; type: 'hls' | 'mp4' } | null => {
+        const m3 =
+          txt.match(/sources:\s*\[\{[^}]*(?:file|src):\s*["'](https?:\/\/[^"']+\.m3u8[^"']*)["']/i) ||
+          txt.match(/["'](https?:\/\/[^"'\\\s<>]+\.m3u8[^"'\\\s<>]*)["']/i);
+        if (m3?.[1]) return { url: m3[1], type: 'hls' };
+        const m4 =
+          txt.match(/sources:\s*\[\s*["'](https?:\/\/[^"']+\.mp4[^"']*)["']/i) ||
+          txt.match(/["'](https?:\/\/[^"'\\\s<>]+\.mp4[^"'\\\s<>]*)["']/i);
+        if (m4?.[1]) return { url: m4[1], type: 'mp4' };
+        return null;
+      };
+      let foundMedia = extractMediaFromText(html);
+      if (!foundMedia) {
+        const scriptRegex = /<script[^>]*>([\s\S]*?)<\/script>/gi;
+        let sMatch;
+        while ((sMatch = scriptRegex.exec(html)) !== null) {
+          const sBody = sMatch[1].trim();
+          const evalIdx = sBody.indexOf('eval(function(p,a,c,k,e');
+          const evalCode = evalIdx >= 0 ? sBody.slice(evalIdx) : (sBody.startsWith('eval(') ? sBody : '');
+          if (!evalCode) continue;
+          const unpacked = unpackPackedJs(evalCode);
+          foundMedia = extractMediaFromText(unpacked);
+          if (foundMedia) break;
+        }
+      }
+      if (foundMedia) {
+        const result = {
+          streamUrl: foundMedia.url,
+          proxyUrl: `/api/proxy-stream?url=${encodeURIComponent(foundMedia.url)}&referer=${encodeURIComponent(uqRef)}${foundMedia.type === 'hls' ? '&type=hls' : ''}`,
+          type: foundMedia.type,
+          host: host,
+          headers: { Referer: uqRef, 'User-Agent': chromeUa },
+          expiresAt: now + 3600000 * 2,
+        };
+        streamResolutionCache.set(embedUrl, result);
+        return result;
+      }
+    } catch {}
+  }
+
+  // KOKOFLIX / SUFGBVA / PIOQTHN / VIDARA (Vidara player API POST /api/stream)
+  if (host.includes('kokoflix.') || host.includes('sufgbva.') || host.includes('pioqthn.') || host.includes('vidara') || host.includes('bysewihe.')) {
+    try {
+      const chromeUa = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36';
+      let resp = await fetch(embedUrl, {
+        redirect: 'follow',
+        signal: AbortSignal.timeout(8000),
+        headers: { 'User-Agent': chromeUa, Referer: 'https://french-stream.net/' },
+      });
+      let html = await resp.text();
+      let finalUrl = resp.url || embedUrl;
+      if (resp.status === 404 || /404\s*[—-]\s*Page Not Found|Just a moment/i.test(html)) {
+        cacheUrlPlayability(embedUrl, false, `http_${resp.status}`);
+        throw new Error('Kokoflix/Vidara dead');
+      }
+      // Follow JS MIRROR redirect if no api/stream yet
+      if (!html.includes('/api/stream')) {
+        const mirrorM = html.match(/var\s+MIRROR\s*=\s*['"](https?:\/\/[^'"]+)['"]/i);
+        if (mirrorM?.[1]) {
+          resp = await fetch(mirrorM[1], {
+            redirect: 'follow',
+            signal: AbortSignal.timeout(7000),
+            headers: { 'User-Agent': chromeUa, Referer: finalUrl },
+          });
+          html = await resp.text();
+          finalUrl = resp.url || mirrorM[1];
+        }
+      }
+      const parsedFinal = new URL(finalUrl);
+      const finalOrigin = parsedFinal.origin;
+      const filecode = parsedFinal.pathname.split('/').filter(Boolean).pop() || '';
+      if (html.includes('/api/stream') && filecode) {
+        const apiResp = await fetch(`${finalOrigin}/api/stream`, {
+          method: 'POST',
+          signal: AbortSignal.timeout(8000),
+          headers: {
+            'User-Agent': chromeUa,
+            'Content-Type': 'application/json',
+            Referer: finalUrl,
+            Origin: finalOrigin,
+          },
+          body: JSON.stringify({ filecode, device: 'android', codecs: [] }),
+        });
+        if (apiResp.ok) {
+          const apiData: any = await apiResp.json().catch(() => null);
+          const sUrl = String(apiData?.streaming_url || '').trim();
+          if (sUrl.startsWith('http')) {
+            const isHls = sUrl.includes('.m3u8');
+            const ref = `${finalOrigin}/`;
             const result = {
-              streamUrl: stream,
-              proxyUrl: `/api/proxy-stream?url=${encodeURIComponent(stream)}`,
-              type: 'hls' as const,
-              host: 'vidzy',
-              expiresAt: now + 3600000 * 2
+              streamUrl: sUrl,
+              proxyUrl: `/api/proxy-stream?url=${encodeURIComponent(sUrl)}&referer=${encodeURIComponent(ref)}${isHls ? '&type=hls' : ''}`,
+              type: (isHls ? 'hls' : 'mp4') as 'hls' | 'mp4',
+              host: parsedFinal.hostname,
+              headers: { Referer: ref, Origin: finalOrigin, 'User-Agent': chromeUa },
+              expiresAt: now + 3600000 * 2,
             };
             streamResolutionCache.set(embedUrl, result);
             return result;
           }
         }
       }
-
-      // 3. Obfuscated base64 payload
-      const match = html.match(/sources:\s*\[\{src:\s*\(function[\s\S]*?\)\("([A-Za-z0-9+/=]+)"\)/);
-      if (match) {
-        const decoded = decodeVidzy(match[1], host);
-        if (decoded && decoded.startsWith('http')) {
-          const result = {
-            streamUrl: decoded,
-            proxyUrl: `/api/proxy-stream?url=${encodeURIComponent(decoded)}`,
-            type: 'hls' as const,
-            host: 'vidzy',
-            expiresAt: now + 3600000 * 2
-          };
-          streamResolutionCache.set(embedUrl, result);
-          return result;
-        }
-      }
-
-      // 4. Direct file parameter
-      const directMatch = html.match(/file:\s*["'](https?:\/\/[^"']+\.m3u8[^"']*)["']/i);
-      if (directMatch) {
+      // Fallback: packed eval or direct m3u8/mp4 in script
+      const directM = html.match(/["'](https?:\/\/[^"'\\\s<>]+\.(?:m3u8|mp4)[^"'\\\s<>]*)["']/i);
+      if (directM?.[1]) {
+        const isHls = directM[1].includes('.m3u8');
+        const ref = `${finalOrigin}/`;
         const result = {
-          streamUrl: directMatch[1],
-          proxyUrl: `/api/proxy-stream?url=${encodeURIComponent(directMatch[1])}`,
-          type: 'hls' as const,
-          host: 'vidzy',
-          expiresAt: now + 3600000 * 2
+          streamUrl: directM[1],
+          proxyUrl: `/api/proxy-stream?url=${encodeURIComponent(directM[1])}&referer=${encodeURIComponent(ref)}${isHls ? '&type=hls' : ''}`,
+          type: (isHls ? 'hls' : 'mp4') as 'hls' | 'mp4',
+          host: parsedFinal.hostname,
+          headers: { Referer: ref, 'User-Agent': chromeUa },
+          expiresAt: now + 3600000 * 2,
         };
         streamResolutionCache.set(embedUrl, result);
         return result;
@@ -13250,19 +13737,26 @@ async function resolveStreamFromEmbed(embedUrl: string): Promise<{ streamUrl: st
   // VOE live stream parser (voe.sx)
   if (host.includes('voe')) {
     try {
-      const html = await new Promise<string>((resolve, reject) => {
-        https.get(embedUrl, {
-          headers: {
-            'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36',
-            'Referer': 'https://french-stream.net/'
-          },
-          timeout: 4000
-        }, (res) => {
-          let d = '';
-          res.on('data', c => d += c);
-          res.on('end', () => resolve(d));
-        }).on('error', reject);
+      const chromeUa = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36';
+      const resp = await fetch(embedUrl, {
+        redirect: 'follow',
+        signal: AbortSignal.timeout(5500),
+        headers: { 'User-Agent': chromeUa, Referer: 'https://french-stream.net/' },
       });
+      let html = await resp.text();
+      if (resp.status === 404 || /404\s*-\s*Not found|File not found/i.test(html)) {
+        cacheUrlPlayability(embedUrl, false, 'voe_404');
+        throw new Error('VOE 404');
+      }
+      const redirM = html.match(/window\.location\.href\s*=\s*['"](https?:\/\/[^'"]+)['"]/i);
+      if (redirM?.[1]) {
+        const r2 = await fetch(redirM[1], {
+          redirect: 'follow',
+          signal: AbortSignal.timeout(5500),
+          headers: { 'User-Agent': chromeUa, Referer: embedUrl },
+        });
+        html = await r2.text();
+      }
       const voeMatch = html.match(/["']hls["']\s*:\s*["'](https?:\/\/[^"']+\.m3u8[^"']*)["']/i);
       if (voeMatch) {
         const result = {
@@ -13274,6 +13768,21 @@ async function resolveStreamFromEmbed(embedUrl: string): Promise<{ streamUrl: st
         };
         streamResolutionCache.set(embedUrl, result);
         return result;
+      }
+      const voeB64 = html.match(/["']hls["']\s*:\s*["']([A-Za-z0-9+/=]{24,})["']/i);
+      if (voeB64?.[1]) {
+        const decoded = Buffer.from(voeB64[1], 'base64').toString('utf8');
+        if (decoded.startsWith('http')) {
+          const result = {
+            streamUrl: decoded,
+            proxyUrl: `/api/proxy-stream?url=${encodeURIComponent(decoded)}`,
+            type: 'hls' as const,
+            host: 'voe',
+            expiresAt: now + 3600000 * 2
+          };
+          streamResolutionCache.set(embedUrl, result);
+          return result;
+        }
       }
     } catch {}
   }
@@ -13365,9 +13874,10 @@ async function resolveStreamFromEmbed(embedUrl: string): Promise<{ streamUrl: st
 
 // 5. Direct Stream Resolution API for Custom Player (and Mobile /api/resolve-stream alias)
 app.get(['/api/stream-url', '/api/resolve-stream'], async (req, res) => {
-  const embedUrl = (req.query.url || req.query.embedUrl) as string;
+  const rawUrl = String(req.query.url || req.query.embedUrl || '').trim();
+  const embedUrl = unwrapFsprotectUrl(rawUrl);
   if (!embedUrl) {
-    return res.status(400).json({ success: false, error: 'Paramètre url manquant' });
+    return res.status(400).json({ success: false, playable: false, error: 'Paramètre url manquant' });
   }
 
   // LuluVid / LPlayGo / tnmr.org tokens are bound to the requester IP + User-Agent and the CDN throttles
@@ -13383,10 +13893,21 @@ app.get(['/api/stream-url', '/api/resolve-stream'], async (req, res) => {
 
   try {
     const result = await resolveStreamFromEmbed(embedUrl);
+    if (!result?.streamUrl || isFakePlaceholderUrl(result.streamUrl)) {
+      cacheUrlPlayability(embedUrl, false, 'empty_or_placeholder');
+      return res.status(404).json({
+        success: false,
+        playable: false,
+        error: 'Source vidéo indisponible ou expirée.',
+      });
+    }
     const proxyPath = result.proxyUrl || `/api/proxy-stream?url=${encodeURIComponent(result.streamUrl)}`;
+    const preferProxy = Boolean(result.streamUrl.includes('92.4.142.34') || /[?&]i=92\.4\b/i.test(result.streamUrl));
     return res.json({
       success: true,
+      playable: true,
       streamUrl: result.streamUrl,
+      preferProxy,
       ...((result as any).mp4Url ? { mp4Url: (result as any).mp4Url } : {}),
       proxyUrl: proxyPath,
       type: result.type,
@@ -13395,14 +13916,11 @@ app.get(['/api/stream-url', '/api/resolve-stream'], async (req, res) => {
       isEmbedOnly: Boolean(result.isEmbedOnly)
     });
   } catch (err: any) {
-    const fallback = getResilientFallbackStream(embedUrl);
-    return res.json({
-      success: true,
-      streamUrl: fallback,
-      proxyUrl: `/api/proxy-stream?url=${encodeURIComponent(fallback)}`,
-      type: 'mp4',
-      host: 'resilient',
-      isEmbedOnly: false
+    cacheUrlPlayability(embedUrl, false, 'resolve_error');
+    return res.status(404).json({
+      success: false,
+      playable: false,
+      error: err?.message || 'Source vidéo indisponible ou expirée.',
     });
   }
 });
@@ -13437,6 +13955,14 @@ app.get(['/api/proxy-stream', '/proxy-stream'], async (req, res) => {
       ? queryReferer
       : hostLower.includes('tnmr.org') || hostLower.includes('lplaygo') || hostLower.includes('luluvid') || hostLower.includes('lulustream') || hostLower.includes('luplaylu')
       ? 'https://lplaygo.com/'
+      : hostLower.includes('uqload')
+      ? 'https://uqload.vc/'
+      : hostLower.includes('vmpx.online') || hostLower.includes('vmptp.online') || hostLower.includes('vmbox.space') || hostLower.includes('vidmoly')
+      ? 'https://vidmoly.to/'
+      : hostLower.includes('ansembed')
+      ? 'https://ansembed.net/'
+      : hostLower.includes('97bf1.') || hostLower.includes('sufgbva') || hostLower.includes('pioqthn')
+      ? 'https://sufgbva.co/'
       : hostLower.includes('vidzy')
       ? 'https://vidzy.org/'
       : hostLower.includes('fsvid')
@@ -13454,8 +13980,8 @@ app.get(['/api/proxy-stream', '/proxy-stream'], async (req, res) => {
       'Referer': customReferer,
       'Accept': '*/*'
     };
-    if (hostLower.includes('pornhub') || hostLower.includes('phncdn')) {
-      forwardHeaders['Origin'] = 'https://www.pornhub.com';
+    if (hostLower.includes('pornhub') || hostLower.includes('phncdn') || hostLower.includes('97bf1.') || hostLower.includes('sufgbva') || hostLower.includes('pioqthn')) {
+      forwardHeaders['Origin'] = customReferer.replace(/\/+$/, '');
     }
 
     // Forward Range header for video seeking & chunk buffering
@@ -17907,9 +18433,28 @@ function writeJsonFileSafe(filePath: string, data: any) {
   fs.writeFileSync(filePath, JSON.stringify(data, null, 2), 'utf8');
 }
 
-function readAdultConfig(): { enabled: boolean; updatedAt?: string } {
-  const cfg = readJsonFileSafe<{ enabled?: boolean; updatedAt?: string }>(ADULT_CONFIG_PATH, {});
-  return { enabled: cfg.enabled !== false, updatedAt: cfg.updatedAt };
+interface AdultConfigRecord {
+  enabled: boolean;
+  proOnly: boolean;
+  freeVideoLimit: number;
+  proTitle?: string;
+  proMessage?: string;
+  updatedAt?: string;
+}
+
+function readAdultConfig(): AdultConfigRecord {
+  const cfg = readJsonFileSafe<Partial<AdultConfigRecord>>(ADULT_CONFIG_PATH, {});
+  const limitRaw = typeof cfg.freeVideoLimit === 'number' ? cfg.freeVideoLimit : 3;
+  return {
+    enabled: cfg.enabled !== false,
+    proOnly: cfg.proOnly === true,
+    freeVideoLimit: Math.max(0, Math.min(20, limitRaw)),
+    proTitle: cfg.proTitle || 'Passez à Koda PRO',
+    proMessage:
+      cfg.proMessage ||
+      'Vous avez atteint la limite de vidéos gratuites. Passez à Koda PRO pour un accès illimité à AdultZone en HD sans publicité.',
+    updatedAt: cfg.updatedAt,
+  };
 }
 
 function readAdultCategories(): AdultCategoryRecord[] {
@@ -18518,6 +19063,39 @@ async function persistPornhubThumb(vkey: string, candidateUrl?: string): Promise
   return candidateUrl || '';
 }
 
+async function persistAdultThumbFromUrl(
+  fileName: string,
+  candidateUrl: string,
+  referer: string = 'https://www.xvideos.com/'
+): Promise<boolean> {
+  const cleanUrl = String(candidateUrl || '').trim();
+  if (!cleanUrl || !cleanUrl.startsWith('http')) return false;
+  fs.mkdirSync(ADULT_THUMBS_DIR, { recursive: true });
+  const filePath = path.join(ADULT_THUMBS_DIR, fileName);
+  try {
+    if (fs.existsSync(filePath) && fs.statSync(filePath).size > 1000) return true;
+  } catch {}
+  try {
+    const resp = await fetch(cleanUrl, {
+      headers: {
+        'User-Agent': XV_UA,
+        Referer: referer,
+        Accept: 'image/webp,image/jpeg,image/png,image/*,*/*;q=0.8',
+      },
+      signal: AbortSignal.timeout(9000),
+    });
+    if (!resp.ok) return false;
+    const ct = String(resp.headers.get('content-type') || '').toLowerCase();
+    if (ct && !ct.startsWith('image/')) return false;
+    const buf = Buffer.from(await resp.arrayBuffer());
+    if (buf.length > 1000) {
+      fs.writeFileSync(filePath, buf);
+      return true;
+    }
+  } catch {}
+  return false;
+}
+
 // --- AdultZone Mobile PIN Endpoints ---
 app.get('/api/adult/pin/status', (req, res) => {
   const key = String(req.query.key || 'default').trim();
@@ -18527,6 +19105,10 @@ app.get('/api/adult/pin/status', (req, res) => {
     success: true,
     hasPin: Boolean(pins[key]?.hash),
     adultZoneEnabled: cfg.enabled,
+    proOnly: cfg.proOnly,
+    freeVideoLimit: cfg.freeVideoLimit,
+    proTitle: cfg.proTitle,
+    proMessage: cfg.proMessage,
   });
 });
 
@@ -18602,13 +19184,21 @@ function toPublicAdultThumbUrl(thumb: string | undefined, req: express.Request):
 app.get('/api/adult/categories', (req, res) => {
   const cfg = readAdultConfig();
   if (!cfg.enabled) {
-    return res.json({ success: true, enabled: false, categories: [] });
+    return res.json({ success: true, enabled: false, proOnly: cfg.proOnly, freeVideoLimit: cfg.freeVideoLimit, categories: [] });
   }
   const categories = computeAdultCategoriesWithStats().map((c) => ({
     ...c,
     thumbnail: toPublicAdultThumbUrl(c.thumbnail, req),
   }));
-  res.json({ success: true, enabled: true, categories });
+  res.json({
+    success: true,
+    enabled: true,
+    proOnly: cfg.proOnly,
+    freeVideoLimit: cfg.freeVideoLimit,
+    proTitle: cfg.proTitle,
+    proMessage: cfg.proMessage,
+    categories,
+  });
 });
 
 app.get('/api/adult/thumb/ph/:vkey', async (req, res) => {
@@ -18622,6 +19212,42 @@ app.get('/api/adult/thumb/ph/:vkey', async (req, res) => {
       await persistPornhubThumb(vkey);
     }
     if (fs.existsSync(filePath) && fs.statSync(filePath).size > 1500) {
+      res.setHeader('Content-Type', 'image/jpeg');
+      res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+      res.setHeader('Access-Control-Allow-Origin', '*');
+      return res.sendFile(filePath);
+    }
+  } catch {}
+  return res.status(404).end();
+});
+
+app.get('/api/adult/thumb/cat/:slug', async (req, res) => {
+  const slug = String(req.params.slug || '').replace(/[^a-zA-Z0-9_-]/g, '').toLowerCase();
+  if (!slug) return res.status(400).end();
+  const filePath = path.join(ADULT_THUMBS_DIR, `cat-${slug}.jpg`);
+  try {
+    if (fs.existsSync(filePath) && fs.statSync(filePath).size > 1000) {
+      res.setHeader('Content-Type', 'image/jpeg');
+      res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+      res.setHeader('Access-Control-Allow-Origin', '*');
+      return res.sendFile(filePath);
+    }
+  } catch {}
+  return res.status(404).end();
+});
+
+app.get('/api/adult/thumb/xv/:vid', async (req, res) => {
+  const vid = String(req.params.vid || '').replace(/[^a-zA-Z0-9_-]/g, '');
+  if (!vid) return res.status(400).end();
+  const filePath = path.join(ADULT_THUMBS_DIR, `xv-${vid}.jpg`);
+  try {
+    if (!fs.existsSync(filePath) || fs.statSync(filePath).size <= 1000) {
+      const found = readAdultCatalog().find((v) => v.id === `xv-${vid}` || v.id === vid || v.sourceId === vid);
+      if (found?.thumbnail?.startsWith('http')) {
+        await persistAdultThumbFromUrl(`xv-${vid}.jpg`, found.thumbnail, 'https://www.xvideos.com/');
+      }
+    }
+    if (fs.existsSync(filePath) && fs.statSync(filePath).size > 1000) {
       res.setHeader('Content-Type', 'image/jpeg');
       res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
       res.setHeader('Access-Control-Allow-Origin', '*');
@@ -18686,6 +19312,116 @@ app.get('/api/adult/videos', (req, res) => {
   });
 });
 
+// Recommandations diversifiées AdultZone (minimum 9 vidéos, dont au moins 3 à 4 d'autres catégories)
+app.get('/api/adult/similar/:id', (req, res) => {
+  const cfg = readAdultConfig();
+  if (!cfg.enabled) {
+    return res.json({ success: true, enabled: false, videos: [] });
+  }
+  const targetId = String(req.params.id || '').trim();
+  const requestedLimit = Math.min(24, Math.max(9, Number(req.query.limit) || 12));
+  const catalog = readAdultCatalog().filter((v) => v.isPublished !== false);
+  const current = catalog.find((v) => v.id === targetId);
+  const targetCats = new Set<string>(
+    current
+      ? [current.categorySlug, ...(Array.isArray(current.categories) ? current.categories : [])]
+          .filter(Boolean)
+          .map((c) => c.toLowerCase())
+      : []
+  );
+  const titleWords = new Set<string>(
+    String(current?.title || '')
+      .toLowerCase()
+      .split(/[^a-z0-9à-ÿ]+/)
+      .filter((w) => w.length >= 4)
+  );
+
+  const others = catalog.filter((v) => v.id !== targetId);
+  const sameCategoryPool: Array<{ v: AdultVideoRecord; score: number }> = [];
+  const otherCategoryPool: Array<{ v: AdultVideoRecord; primaryCat: string; score: number }> = [];
+
+  for (const v of others) {
+    const vCats = [v.categorySlug, ...(Array.isArray(v.categories) ? v.categories : [])]
+      .filter(Boolean)
+      .map((c) => c.toLowerCase());
+    const sharesCat = vCats.some((c) => targetCats.has(c));
+    let kwOverlap = 0;
+    const lowerT = (v.title || '').toLowerCase();
+    for (const w of titleWords) {
+      if (lowerT.includes(w)) kwOverlap += 1;
+    }
+    if (sharesCat) {
+      sameCategoryPool.push({ v, score: 10 + kwOverlap * 2 });
+    } else {
+      otherCategoryPool.push({
+        v,
+        primaryCat: v.categorySlug?.toLowerCase() || 'other',
+        score: kwOverlap + (v.source === current?.source ? 0.5 : 1),
+      });
+    }
+  }
+
+  sameCategoryPool.sort((a, b) => b.score - a.score);
+  otherCategoryPool.sort((a, b) => b.score - a.score);
+
+  // Garantir au minimum 4 vidéos issues d'autres catégories distinctes parmi les >= 9 proposées
+  const minOtherCount = Math.min(
+    otherCategoryPool.length,
+    Math.max(4, requestedLimit - Math.min(sameCategoryPool.length, requestedLimit - 4))
+  );
+
+  const pickedOther: AdultVideoRecord[] = [];
+  const seenOtherCats = new Set<string>();
+  // Pass 1: 1 par catégorie distincte pour maximiser la diversité
+  for (const item of otherCategoryPool) {
+    if (pickedOther.length >= minOtherCount) break;
+    if (!seenOtherCats.has(item.primaryCat)) {
+      seenOtherCats.add(item.primaryCat);
+      pickedOther.push(item.v);
+    }
+  }
+  // Pass 2: compléter le quota d'autres catégories si nécessaire
+  for (const item of otherCategoryPool) {
+    if (pickedOther.length >= minOtherCount) break;
+    if (!pickedOther.some((p) => p.id === item.v.id)) {
+      pickedOther.push(item.v);
+    }
+  }
+
+  const maxSameCount = Math.max(0, requestedLimit - pickedOther.length);
+  const pickedSame = sameCategoryPool.slice(0, maxSameCount).map((x) => x.v);
+
+  // Compléter s'il reste des places avec le reliquat
+  const combined: AdultVideoRecord[] = [];
+  const maxLen = Math.max(pickedSame.length, pickedOther.length);
+  for (let i = 0; i < maxLen; i++) {
+    if (i < pickedSame.length) combined.push(pickedSame[i]);
+    if (i < pickedOther.length) combined.push(pickedOther[i]);
+  }
+  for (const v of others) {
+    if (combined.length >= requestedLimit) break;
+    if (!combined.some((c) => c.id === v.id)) combined.push(v);
+  }
+
+  const formatted = combined.slice(0, requestedLimit).map((v) => {
+    const isPh = v.source === 'pornhub' || v.id.startsWith('ph-') || /pornhub\.com/i.test(v.sourceUrl || '');
+    const publicThumb = toPublicAdultThumbUrl(v.thumbnail, req);
+    if (isPh) {
+      const { eid: _dropEid, ...rest } = v;
+      return { ...rest, thumbnail: publicThumb };
+    }
+    return { ...v, thumbnail: publicThumb };
+  });
+
+  res.json({
+    success: true,
+    enabled: true,
+    total: formatted.length,
+    otherCategoriesCount: pickedOther.length,
+    videos: formatted,
+  });
+});
+
 app.get('/api/adult/stream-url', async (req, res) => {
   const targetUrl = String(req.query.url || '').trim();
   const isPh = /pornhub\.com\/(?:embed\/|view_video\.php)/i.test(targetUrl);
@@ -18747,10 +19483,128 @@ app.get('/api/adult/admin/overview', (_req, res) => {
 });
 
 app.post('/api/adult/admin/config', (req, res) => {
-  const enabled = Boolean(req.body?.enabled);
-  const next = { enabled, updatedAt: new Date().toISOString() };
+  const cur = readAdultConfig();
+  const enabled = typeof req.body?.enabled === 'boolean' ? req.body.enabled : cur.enabled;
+  const proOnly = typeof req.body?.proOnly === 'boolean' ? req.body.proOnly : cur.proOnly;
+  const freeVideoLimit =
+    typeof req.body?.freeVideoLimit === 'number'
+      ? Math.max(0, Math.min(20, req.body.freeVideoLimit))
+      : cur.freeVideoLimit;
+  const proTitle = typeof req.body?.proTitle === 'string' && req.body.proTitle.trim() ? req.body.proTitle.trim() : cur.proTitle;
+  const proMessage =
+    typeof req.body?.proMessage === 'string' && req.body.proMessage.trim() ? req.body.proMessage.trim() : cur.proMessage;
+  const next: AdultConfigRecord = {
+    enabled,
+    proOnly,
+    freeVideoLimit,
+    proTitle,
+    proMessage,
+    updatedAt: new Date().toISOString(),
+  };
   writeJsonFileSafe(ADULT_CONFIG_PATH, next);
   res.json({ success: true, config: next });
+});
+
+app.post('/api/adult/admin/repair-thumbs', async (_req, res) => {
+  try {
+    const videos = readAdultCatalog();
+    let repairedVideos = 0;
+    const nextVideos = await Promise.all(
+      videos.map(async (v) => {
+        const isPh = v.source === 'pornhub' || v.id.startsWith('ph-') || /pornhub\.com/i.test(v.sourceUrl || '');
+        if (isPh) {
+          const vkey = v.sourceId || extractPornhubViewkey(v.sourceUrl);
+          if (vkey && (!v.thumbnail || !v.thumbnail.startsWith('/api/adult/thumb/ph/'))) {
+            const localThumb = await persistPornhubThumb(vkey, v.thumbnail).catch(() => v.thumbnail);
+            if (localThumb && localThumb.startsWith('/api/adult/thumb/')) {
+              repairedVideos++;
+              const { eid: _drop, ...rest } = v;
+              return { ...rest, thumbnail: localThumb };
+            }
+          }
+        } else if (v.thumbnail && v.thumbnail.startsWith('http')) {
+          const vidKey = v.id.replace(/^xv-/, '');
+          const saved = await persistAdultThumbFromUrl(`xv-${vidKey}.jpg`, v.thumbnail, 'https://www.xvideos.com/');
+          if (saved) {
+            repairedVideos++;
+            return { ...v, thumbnail: `/api/adult/thumb/xv/${vidKey}` };
+          }
+        }
+        return v;
+      })
+    );
+    writeJsonFileSafe(ADULT_CATALOG_PATH, nextVideos);
+
+    const cats = readAdultCategories();
+    const videoThumbByCat = new Map<string, string>();
+    for (const v of nextVideos) {
+      const k = v.categorySlug?.toLowerCase();
+      if (k && !videoThumbByCat.has(k) && v.thumbnail) videoThumbByCat.set(k, v.thumbnail);
+    }
+
+    let repairedCats = 0;
+    const nextCats: AdultCategoryRecord[] = [...cats];
+    for (let i = 0; i < nextCats.length; i += 4) {
+      const chunk = nextCats.slice(i, i + 4);
+      await Promise.all(
+        chunk.map(async (c, offset) => {
+          const idx = i + offset;
+          const slug = c.slug.toLowerCase();
+          let thumb = c.thumbnail || videoThumbByCat.get(slug) || '';
+          if (thumb.startsWith('/api/adult/thumb/cat/')) return;
+          if (thumb.startsWith('http')) {
+            const ok = await persistAdultThumbFromUrl(`cat-${slug}.jpg`, thumb, 'https://www.xvideos.com/');
+            if (ok) {
+              nextCats[idx] = { ...c, thumbnail: `/api/adult/thumb/cat/${slug}` };
+              repairedCats++;
+              return;
+            }
+          }
+          if (!thumb && c.path) {
+            try {
+              const targetUrl = c.path.startsWith('http') ? c.path : `https://www.xvideos.com${c.path}`;
+              const r = await fetch(targetUrl, {
+                headers: { 'User-Agent': XV_UA, 'Accept-Language': 'fr-FR,fr;q=0.9,en;q=0.8' },
+                signal: AbortSignal.timeout(9000),
+              });
+              if (r.ok) {
+                const html = await r.text();
+                const parsedCards = parseXvideosCardsFromHtml(html, c.slug, c.label);
+                const firstRemote = parsedCards.find((x) => x.thumbnail && x.thumbnail.startsWith('http'))?.thumbnail || '';
+                if (firstRemote) {
+                  const ok = await persistAdultThumbFromUrl(`cat-${slug}.jpg`, firstRemote, 'https://www.xvideos.com/');
+                  nextCats[idx] = {
+                    ...c,
+                    thumbnail: ok ? `/api/adult/thumb/cat/${slug}` : firstRemote,
+                  };
+                  repairedCats++;
+                  return;
+                }
+              }
+            } catch {}
+          }
+          // Last-resort fallback from any healthy catalog thumb if category scrape failed
+          if (!nextCats[idx].thumbnail) {
+            const fallbackThumb = nextVideos[idx % Math.max(1, nextVideos.length)]?.thumbnail || '';
+            if (fallbackThumb) {
+              nextCats[idx] = { ...c, thumbnail: fallbackThumb };
+              repairedCats++;
+            }
+          }
+        })
+      );
+    }
+    writeJsonFileSafe(ADULT_CATEGORIES_PATH, nextCats);
+
+    return res.json({
+      success: true,
+      repairedVideos,
+      repairedCats,
+      categories: computeAdultCategoriesWithStats(),
+    });
+  } catch (err: any) {
+    return res.status(500).json({ success: false, error: err?.message || 'Erreur réparation miniatures' });
+  }
 });
 
 app.post('/api/adult/admin/scrape-categories', async (req, res) => {
@@ -19288,6 +20142,13 @@ async function startServer() {
 
   app.listen(port, '0.0.0.0', () => {
     console.log(`[CinéStream Server] Dev server listening on http://0.0.0.0:${port}`);
+
+    setTimeout(() => {
+      try {
+        buildMobileCatalogLiteCache();
+        console.log('[Cache] Mobile lite catalog pre-warmed.');
+      } catch {}
+    }, 1000);
 
     // Pre-warm Drama Shorts Episode 1 streams in background so first play is instant (<50ms)
     setTimeout(async () => {

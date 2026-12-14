@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useMemo } from 'react';
 import { MediaItem } from '../types';
 import { MediaPosterCard } from './MediaPosterCard';
 import { ChevronRight } from 'lucide-react';
@@ -10,16 +10,20 @@ interface MediaRowProps {
   onSeeAll?: () => void;
 }
 
-export const MediaRow: React.FC<MediaRowProps> = ({
+export const MediaRow: React.FC<MediaRowProps> = React.memo(({
   title,
   items,
   onSelect,
   onSeeAll,
 }) => {
-  if (!items || items.length === 0) return null;
+  const visibleItems = useMemo(() => (items || []).slice(0, 20), [items]);
+  if (visibleItems.length === 0) return null;
 
   return (
-    <div className="w-full py-1.5 select-none bg-black border-none">
+    <div
+      className="w-full py-1.5 select-none bg-black border-none"
+      style={{ contentVisibility: 'auto', containIntrinsicSize: 'auto 220px' }}
+    >
       {/* Header with Title and "All >" (Exact MovieBox Screenshot) */}
       <div className="flex items-center justify-between px-3.5 mb-1.5">
         <h3 className="text-sm sm:text-base font-extrabold text-white tracking-tight">
@@ -37,7 +41,7 @@ export const MediaRow: React.FC<MediaRowProps> = ({
 
       {/* Horizontal List of Posters */}
       <div className="flex items-start gap-2.5 overflow-x-auto no-scrollbar px-3.5 pb-1 border-none">
-        {items.map((item) => (
+        {visibleItems.map((item) => (
           <MediaPosterCard
             key={item.id}
             item={item}
@@ -47,4 +51,6 @@ export const MediaRow: React.FC<MediaRowProps> = ({
       </div>
     </div>
   );
-};
+});
+
+MediaRow.displayName = 'MediaRow';

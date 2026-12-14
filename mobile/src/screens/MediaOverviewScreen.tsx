@@ -1,8 +1,10 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { ArrowLeft, Search, Heart, Share2, Play, Film, X, Star } from 'lucide-react';
 import { MediaItem } from '../types';
-import { fetchMediaOverview, fetchMediaTrailer, getBaseApiUrl, MediaOverviewPayload } from '../services/api';
+import { fetchMediaOverview, fetchMediaTrailer, MediaOverviewPayload } from '../services/api';
 import { PlatformMiniBadge } from '../components/PlatformLogoStrip';
+import { ProgressiveImage } from '../components/ProgressiveImage';
+import { optimizeImageUrl } from '../utils/imageOptim';
 
 interface MediaOverviewScreenProps {
   media: MediaItem;
@@ -13,149 +15,6 @@ interface MediaOverviewScreenProps {
   onPlay: (enrichedMedia: MediaItem) => void;
   onSelectSimilar: (item: MediaItem) => void;
   onOpenSearch: () => void;
-}
-
-interface AmbientRgb {
-  r: number;
-  g: number;
-  b: number;
-}
-
-function rgbToHsl(r: number, g: number, b: number): [number, number, number] {
-  const rn = r / 255;
-  const gn = g / 255;
-  const bn = b / 255;
-  const max = Math.max(rn, gn, bn);
-  const min = Math.min(rn, gn, bn);
-  let h = 0;
-  let s = 0;
-  const l = (max + min) / 2;
-  if (max !== min) {
-    const d = max - min;
-    s = l > 0.5 ? d / (2 - max - min) : d / (max + min);
-    switch (max) {
-      case rn:
-        h = (gn - bn) / d + (gn < bn ? 6 : 0);
-        break;
-      case gn:
-        h = (bn - rn) / d + 2;
-        break;
-      case bn:
-        h = (rn - gn) / d + 4;
-        break;
-    }
-    h /= 6;
-  }
-  return [h, s, l];
-}
-
-function hslToRgb(h: number, s: number, l: number): AmbientRgb {
-  if (s === 0) {
-    const v = Math.round(l * 255);
-    return { r: v, g: v, b: v };
-  }
-  const hue2rgb = (p: number, q: number, t: number) => {
-    let tt = t;
-    if (tt < 0) tt += 1;
-    if (tt > 1) tt -= 1;
-    if (tt < 1 / 6) return p + (q - p) * 6 * tt;
-    if (tt < 1 / 2) return q;
-    if (tt < 2 / 3) return p + (q - p) * (2 / 3 - tt) * 6;
-    return p;
-  };
-  const q = l < 0.5 ? l * (1 + s) : l + s - l * s;
-  const p = 2 * l - q;
-  return {
-    r: Math.round(hue2rgb(p, q, h + 1 / 3) * 255),
-    g: Math.round(hue2rgb(p, q, h) * 255),
-    b: Math.round(hue2rgb(p, q, h - 1 / 3) * 255),
-  };
-}
-
-function getFallbackAmbient(id: string, genres: string[] = []): AmbientRgb {
-  const gText = genres.join(' ').toLowerCase();
-  if (/horreur|épouvante|crime|thriller/.test(gText)) return { r: 108, g: 16, b: 28 };
-  if (/science-fiction|sci-fi|fantastique/.test(gText)) return { r: 22, g: 52, b: 92 };
-  if (/romance|drame/.test(gText)) return { r: 96, g: 24, b: 56 };
-  if (/com[ée]die|famille|animation/.test(gText)) return { r: 102, g: 38, b: 24 };
-  const presets: AmbientRgb[] = [
-    { r: 98, g: 20, b: 36 },
-    { r: 26, g: 48, b: 88 },
-    { r: 88, g: 24, b: 64 },
-    { r: 92, g: 42, b: 18 },
-    { r: 18, g: 64, b: 68 },
-  ];
-  let sum = 0;
-  for (let i = 0; i < id.length; i++) sum += id.charCodeAt(i);
-  return presets[sum % presets.length];
-}
-
-function useAmbientPalette(imageUrl: string, id: string, genres: string[] = []): AmbientRgb {
-  const fallback = useMemo(() => getFallbackAmbient(id, genres), [id, genres.join('|')]);
-  const [palette, setPalette] = useState<AmbientRgb>(fallback);
-
-  useEffect(() => {
-    setPalette(fallback);
-    if (!imageUrl) return;
-    let cancelled = false;
-
-    const img = new Image();
-    img.crossOrigin = 'anonymous';
-    const proxied = `${getBaseApiUrl()}/api/proxy-image?url=${encodeURIComponent(imageUrl)}`;
-    img.src = proxied;
-
-    img.onload = () => {
-      if (cancelled) return;
-      try {
-        const canvas = document.createElement('canvas');
-        canvas.width = 32;
-        canvas.height = 32;
-        const ctx = canvas.getContext('2d');
-        if (!ctx) return;
-        ctx.drawImage(img, 0, 0, 32, 32);
-        const { data } = ctx.getImageData(0, 0, 32, 32);
-
-        let rSum = 0;
-        let gSum = 0;
-        let bSum = 0;
-        let weightSum = 0;
-
-        for (let i = 0; i < data.length; i += 4) {
-          const r = data[i];
-          const g = data[i + 1];
-          const b = data[i + 2];
-          const a = data[i + 3];
-          if (a < 128) continue;
-          const max = Math.max(r, g, b);
-          const min = Math.min(r, g, b);
-          if (max < 28 || min > 228 || max - min < 22) continue;
-
-          const satWeight = (max - min) / 255;
-          rSum += r * satWeight;
-          gSum += g * satWeight;
-          bSum += b * satWeight;
-          weightSum += satWeight;
-        }
-
-        if (weightSum > 0) {
-          const avgR = rSum / weightSum;
-          const avgG = gSum / weightSum;
-          const avgB = bSum / weightSum;
-          const [h, s] = rgbToHsl(avgR, avgG, avgB);
-          const clampedS = Math.min(0.80, Math.max(0.55, s));
-          const clampedL = 0.20;
-          const next = hslToRgb(h, clampedS, clampedL);
-          if (!cancelled) setPalette(next);
-        }
-      } catch {}
-    };
-
-    return () => {
-      cancelled = true;
-    };
-  }, [imageUrl, fallback]);
-
-  return palette;
 }
 
 export const MediaOverviewScreen: React.FC<MediaOverviewScreenProps> = ({
@@ -175,10 +34,8 @@ export const MediaOverviewScreen: React.FC<MediaOverviewScreenProps> = ({
   const [fallbackTrailerKey, setFallbackTrailerKey] = useState<string>('');
   const [isLoadingTrailer, setIsLoadingTrailer] = useState<boolean>(false);
   const [shareToast, setShareToast] = useState<string>('');
-  const [failedPortraits, setFailedPortraits] = useState<Set<string>>(new Set());
 
-  const heroImage = media.backdrop || media.poster;
-  const ambient = useAmbientPalette(heroImage, media.id, media.genres);
+  const heroImage = optimizeImageUrl(media.backdrop || media.poster, 'hero');
 
   useEffect(() => {
     let cancelled = false;
@@ -187,7 +44,6 @@ export const MediaOverviewScreen: React.FC<MediaOverviewScreenProps> = ({
     setIsTrailerOpen(false);
     setFallbackTrailerKey('');
     setIsLoadingTrailer(false);
-    setFailedPortraits(new Set());
     setIsLoadingMeta(true);
 
     fetchMediaOverview(media.id)
@@ -335,11 +191,6 @@ export const MediaOverviewScreen: React.FC<MediaOverviewScreenProps> = ({
     onPlay(enriched);
   };
 
-  const ambientBgStyle: React.CSSProperties = {
-    backgroundColor: '#000000',
-    backgroundImage: `radial-gradient(ellipse 125% 60% at 12% 38%, rgba(${ambient.r}, ${ambient.g}, ${ambient.b}, 0.96) 0%, rgba(${ambient.r}, ${ambient.g}, ${ambient.b}, 0.62) 48%, rgba(0, 0, 0, 0.98) 92%)`,
-  };
-
   const seasonsCount = Array.isArray(media.seasons) ? media.seasons.length : 0;
   const totalEpisodesCount = Array.isArray(media.seasons)
     ? media.seasons.reduce((acc, s) => acc + (s?.episodes?.length || 0), 0)
@@ -347,32 +198,33 @@ export const MediaOverviewScreen: React.FC<MediaOverviewScreenProps> = ({
 
   return (
     <div
-      className="w-full min-h-screen max-w-md mx-auto text-white select-none pb-24 transition-colors duration-500"
-      style={ambientBgStyle}
+      className="w-full min-h-screen max-w-md mx-auto text-white select-none pb-24 bg-[#0B0D12]"
     >
-      {/* HERO COVER BACKDROP WITH AMBIENT VIGNETTE */}
-      <div className="relative w-full h-[320px] overflow-hidden">
+      {/* HERO COVER BACKDROP WITH KODA THEME GRADIENT */}
+      <div className="relative w-full h-[320px] overflow-hidden bg-[#121622]">
         <img
           src={heroImage}
           alt={media.title}
+          decoding="async"
           onError={(e) => {
             const img = e.currentTarget;
-            if (media.poster && img.src !== media.poster) img.src = media.poster;
+            const fallbackPoster = optimizeImageUrl(media.poster, 'poster');
+            if (fallbackPoster && img.src !== fallbackPoster) img.src = fallbackPoster;
           }}
           className="w-full h-full object-cover object-top"
         />
 
-        {/* Smooth ambient fade into extracted palette */}
+        {/* Consistent Koda dark fade into #0B0D12 without color flashing */}
         <div
           className="absolute inset-0 pointer-events-none"
           style={{
-            background: `linear-gradient(180deg, rgba(0,0,0,0.42) 0%, rgba(0,0,0,0.08) 38%, rgba(${ambient.r},${ambient.g},${ambient.b},0.68) 76%, rgb(${ambient.r},${ambient.g},${ambient.b}) 100%)`,
+            background: 'linear-gradient(180deg, rgba(11,13,18,0.45) 0%, rgba(11,13,18,0.10) 38%, rgba(11,13,18,0.78) 76%, #0B0D12 100%)',
           }}
         />
         <div
           className="absolute inset-0 pointer-events-none"
           style={{
-            background: 'linear-gradient(90deg, rgba(0,0,0,0.1) 0%, rgba(0,0,0,0) 45%, rgba(0,0,0,0.55) 100%)',
+            background: 'linear-gradient(90deg, rgba(11,13,18,0.12) 0%, rgba(11,13,18,0) 45%, rgba(11,13,18,0.55) 100%)',
           }}
         />
 
@@ -562,26 +414,21 @@ export const MediaOverviewScreen: React.FC<MediaOverviewScreenProps> = ({
                     .slice(0, 2)
                     .map((w) => w[0]?.toUpperCase() || '')
                     .join('');
-                  const showImg = actor.photoUrl && !failedPortraits.has(`${actor.name}-${idx}`);
+                  const optimizedPortrait = optimizeImageUrl(actor.photoUrl, 'avatar');
                   return (
                     <div key={`${actor.name}-${idx}`} className="w-[90px] shrink-0 text-center">
-                      <div className="w-[84px] h-[84px] mx-auto rounded-full overflow-hidden bg-white/10 ring-1 ring-white/15 shadow-lg flex items-center justify-center">
-                        {showImg ? (
-                          <img
-                            src={actor.photoUrl}
-                            alt={actor.name}
-                            loading="lazy"
-                            onError={() =>
-                              setFailedPortraits((prev) => new Set(prev).add(`${actor.name}-${idx}`))
-                            }
-                            className="w-full h-full object-cover object-top"
-                          />
-                        ) : (
+                      <ProgressiveImage
+                        src={optimizedPortrait}
+                        alt={actor.name}
+                        priority={idx < 4}
+                        containerClassName="relative w-[84px] h-[84px] mx-auto rounded-full overflow-hidden bg-white/10 ring-1 ring-white/15 shadow-lg flex items-center justify-center"
+                        className="w-full h-full object-cover object-top"
+                        fallback={
                           <span className="text-lg font-black text-white/75 tracking-wider">
                             {initials || '?'}
                           </span>
-                        )}
-                      </div>
+                        }
+                      />
                       <p className="mt-2 text-[12px] font-semibold text-white line-clamp-2 leading-tight">
                         {actor.name}
                       </p>
@@ -605,17 +452,18 @@ export const MediaOverviewScreen: React.FC<MediaOverviewScreenProps> = ({
               {isAnime ? 'ANIMÉS SIMILAIRES' : media.type === 'series' ? 'SÉRIES SIMILAIRES' : 'FILMS SIMILAIRES'}
             </h2>
             <div className="grid grid-cols-3 gap-2.5">
-              {similarItems.map((sim) => (
+              {similarItems.map((sim, idx) => (
                 <div
                   key={sim.id}
                   onClick={() => onSelectSimilar(sim)}
                   className="cursor-pointer group active:scale-95 transition-transform"
                 >
                   <div className="relative aspect-[2/3] rounded-xl overflow-hidden bg-[#101622] border border-white/10 shadow-md">
-                    <img
-                      src={sim.poster}
+                    <ProgressiveImage
+                      src={optimizeImageUrl(sim.poster, 'poster')}
                       alt={sim.title}
-                      loading="lazy"
+                      priority={idx < 3}
+                      containerClassName="relative w-full h-full overflow-hidden bg-[#101622]"
                       className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
                     />
                     {sim.platform && (

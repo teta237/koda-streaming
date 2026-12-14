@@ -980,19 +980,39 @@ export function getAdultPinKey(userId?: string): string {
   }
 }
 
+export interface AdultPinStatusResponse {
+  hasPin: boolean;
+  adultZoneEnabled: boolean;
+  proOnly: boolean;
+  freeVideoLimit: number;
+  proTitle?: string;
+  proMessage?: string;
+}
+
 export async function fetchAdultPinStatus(
   pinKey: string
-): Promise<{ hasPin: boolean; adultZoneEnabled: boolean }> {
+): Promise<AdultPinStatusResponse> {
   try {
     const resp = await resilientJsonRequest(`/api/adult/pin/status?key=${encodeURIComponent(pinKey)}`);
     if (resp.ok && resp.data?.success) {
       return {
         hasPin: Boolean(resp.data.hasPin),
         adultZoneEnabled: resp.data.adultZoneEnabled !== false,
+        proOnly: Boolean(resp.data.proOnly),
+        freeVideoLimit: typeof resp.data.freeVideoLimit === 'number' ? resp.data.freeVideoLimit : 3,
+        proTitle: resp.data.proTitle || 'Passez à Koda PRO',
+        proMessage: resp.data.proMessage || 'Vous avez atteint la limite de vidéos gratuites. Débloquez l’accès illimité avec Koda PRO.',
       };
     }
   } catch {}
-  return { hasPin: false, adultZoneEnabled: true };
+  return {
+    hasPin: false,
+    adultZoneEnabled: true,
+    proOnly: false,
+    freeVideoLimit: 3,
+    proTitle: 'Passez à Koda PRO',
+    proMessage: 'Débloquez l’accès illimité avec Koda PRO.',
+  };
 }
 
 export async function createAdultPin(
@@ -1081,4 +1101,58 @@ export async function fetchAdultVideos(opts: {
     }
   } catch {}
   return { videos: [], page: 1, totalPages: 1, hasNextPage: false, total: 0 };
+}
+
+export async function fetchAdultSimilarVideos(
+  videoId: string,
+  limit = 12
+): Promise<AdultVideoItem[]> {
+  try {
+    const resp = await resilientJsonRequest(
+      `/api/adult/similar/${encodeURIComponent(videoId)}?limit=${limit}`
+    );
+    if (resp.ok && resp.data?.success && Array.isArray(resp.data.videos)) {
+      return resp.data.videos;
+    }
+  } catch {}
+  return [];
+}
+
+const ADULT_WATCHED_QUOTA_KEY = 'koda_adult_watched_ids_v1';
+
+export function getAdultWatchedIds(): string[] {
+  try {
+    const raw = localStorage.getItem(ADULT_WATCHED_QUOTA_KEY);
+    const parsed = raw ? JSON.parse(raw) : [];
+    return Array.isArray(parsed) ? parsed.filter((x) => typeof x === 'string') : [];
+  } catch {
+    return [];
+  }
+}
+
+export function recordAdultWatchedId(videoId: string): number {
+  const cleanId = String(videoId || '').trim();
+  if (!cleanId) return getAdultWatchedIds().length;
+  const list = getAdultWatchedIds();
+  if (!list.includes(cleanId)) {
+    const updated = [...list, cleanId].slice(-100);
+    try {
+      localStorage.setItem(ADULT_WATCHED_QUOTA_KEY, JSON.stringify(updated));
+    } catch {}
+    return updated.length;
+  }
+  return list.length;
+}
+
+export function hasExceededAdultFreeQuota(
+  proOnly: boolean,
+  isVip: boolean,
+  limit: number,
+  nextVideoId?: string
+): boolean {
+  if (!proOnly || isVip) return false;
+  if (!Number.isFinite(limit) || limit <= 0) return true;
+  const watched = getAdultWatchedIds();
+  if (nextVideoId && watched.includes(nextVideoId)) return false;
+  return watched.length >= limit;
 }
