@@ -753,6 +753,12 @@ export function registerAuthAndUserRoutes(app: express.Express, deps: AuthRoutes
     });
   };
 
+  app.get(['/api/payments/webhook/sasspay', '/api/payments/webhook/saspay'], (_req, res) => {
+    return res.status(200).json({ success: true, status: 'ready', provider: 'saspay' });
+  });
+  app.head(['/api/payments/webhook/sasspay', '/api/payments/webhook/saspay'], (_req, res) => {
+    return res.status(200).end();
+  });
   app.post('/api/payments/webhook/sasspay', handleSasPayWebhook);
   app.post('/api/payments/webhook/saspay', handleSasPayWebhook);
 

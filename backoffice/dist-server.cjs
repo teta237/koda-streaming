@@ -3296,6 +3296,12 @@ function registerAuthAndUserRoutes(app2, deps) {
       }
     });
   };
+  app2.get(["/api/payments/webhook/sasspay", "/api/payments/webhook/saspay"], (_req, res) => {
+    return res.status(200).json({ success: true, status: "ready", provider: "saspay" });
+  });
+  app2.head(["/api/payments/webhook/sasspay", "/api/payments/webhook/saspay"], (_req, res) => {
+    return res.status(200).end();
+  });
   app2.post("/api/payments/webhook/sasspay", handleSasPayWebhook);
   app2.post("/api/payments/webhook/saspay", handleSasPayWebhook);
   app2.get("/api/admin/users", (_req, res) => {
