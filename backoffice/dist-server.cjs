@@ -2406,6 +2406,28 @@ function dbMarkPaymentTxSuccessOnce(id, patchPayload, externalRef) {
   ).run(externalRef || null, JSON.stringify(merged), Date.now(), id);
   return info.changes === 1;
 }
+function dbGetPendingPaymentTxsForUser(userId, sinceMs = Date.now() - 24 * 3600 * 1e3) {
+  const rows = getDb().prepare(
+    `SELECT * FROM payment_transactions
+       WHERE user_id = ? AND UPPER(status) = 'PENDING' AND created_at >= ?
+       ORDER BY created_at DESC LIMIT 10`
+  ).all(String(userId), Number(sinceMs));
+  return rows.map(rowToPaymentTx);
+}
+function dbFindPaymentTxByIdempotencyKey(userId, idempotencyKey) {
+  if (!idempotencyKey) return null;
+  const rows = getDb().prepare(
+    `SELECT * FROM payment_transactions
+       WHERE user_id = ? ORDER BY created_at DESC LIMIT 15`
+  ).all(String(userId));
+  for (const r of rows) {
+    const tx = rowToPaymentTx(r);
+    if (tx.rawPayload?.idempotencyKey === idempotencyKey) {
+      return tx;
+    }
+  }
+  return null;
+}
 
 // server/auth.ts
 var import_crypto = __toESM(require("crypto"), 1);
@@ -3167,6 +3189,320 @@ function registerAuthAndUserRoutes(app2, deps) {
       });
     }
   });
+  let _cachedNetworks = null;
+  app2.get("/api/payments/networks", async (_req, res) => {
+    if (!getSasPayKey()) {
+      return res.status(503).json({ success: false, countries: [], error: "SasPay non configur\xE9" });
+    }
+    const now = Date.now();
+    if (_cachedNetworks && _cachedNetworks.expiresAt > now) {
+      return res.json({ success: true, cached: true, countries: _cachedNetworks.countries });
+    }
+    try {
+      const rates = await saspayRequestV4("GET", "/pricing/my-rates/");
+      if (rates.status < 200 || rates.status >= 300) {
+        return res.status(502).json({ success: false, countries: [], error: "Impossible de charger les r\xE9seaux SasPay" });
+      }
+      const rawList = Array.isArray(rates.data?.data) ? rates.data.data : [];
+      const byCountry = /* @__PURE__ */ new Map();
+      for (const item of rawList) {
+        if (!item?.payin?.available) continue;
+        const cc = String(item.country_code || "").toUpperCase();
+        if (!cc) continue;
+        if (!byCountry.has(cc)) {
+          byCountry.set(cc, {
+            code: cc,
+            name: String(item.country_name || cc),
+            currency: String(item.currency || "XOF"),
+            networks: []
+          });
+        }
+        byCountry.get(cc).networks.push({
+          code: String(item.network_code || ""),
+          name: String(item.network_name || item.network_code || ""),
+          otpRequired: Boolean(item.payin?.otp_required),
+          otpInstructions: String(item.payin?.otp_instructions || "")
+        });
+      }
+      const countries = Array.from(byCountry.values()).sort((a, b) => a.name.localeCompare(b.name, "fr"));
+      _cachedNetworks = { expiresAt: now + 10 * 60 * 1e3, countries };
+      return res.json({ success: true, cached: false, countries });
+    } catch (err) {
+      return res.status(502).json({ success: false, countries: [], error: err?.message || "Erreur r\xE9seau SasPay" });
+    }
+  });
+  app2.post("/api/payments/softpay", async (req, res) => {
+    const subCfg = readAppConfig2()?.subscriptionConfig || {};
+    if (subCfg.enabled === false) {
+      return res.status(403).json({
+        success: false,
+        error: "La commercialisation des nouveaux abonnements est temporairement d\xE9sactiv\xE9e. Les abonnements PRO d\xE9j\xE0 actifs restent valables."
+      });
+    }
+    const jwtPayload = extractUserJwt(req);
+    const effectiveUserId = jwtPayload?.sub || String(req.body?.userId || "").trim();
+    if (!effectiveUserId) {
+      return res.status(401).json({ success: false, error: "Connexion compte requise." });
+    }
+    const user = dbGetUserById(effectiveUserId);
+    if (!user) {
+      return res.status(404).json({ success: false, error: "Compte utilisateur introuvable." });
+    }
+    if (!getSasPayKey()) {
+      return res.status(503).json({ success: false, error: "Passerelle SasPay non configur\xE9e." });
+    }
+    const country = String(req.body?.country || "").trim().toUpperCase();
+    const network = String(req.body?.network || "").trim();
+    const phone = String(req.body?.phone || "").trim().replace(/\s+/g, "");
+    const otp = String(req.body?.otp || "").trim();
+    const clientIdempotencyKey = String(req.body?.idempotencyKey || "").trim() || import_crypto2.default.randomUUID();
+    if (!country || !network || !phone || phone.length < 8) {
+      return res.status(400).json({
+        success: false,
+        error: "Pays, op\xE9rateur Mobile Money et num\xE9ro de t\xE9l\xE9phone valide requis (ex: +2376...)."
+      });
+    }
+    const existingTx = dbFindPaymentTxByIdempotencyKey(user.id, clientIdempotencyKey);
+    if (existingTx) {
+      return res.json({
+        success: true,
+        duplicatePrevented: true,
+        provider: "saspay",
+        mode: "softpay",
+        txId: existingTx.id,
+        paymentId: existingTx.externalRef,
+        status: existingTx.status,
+        checkoutUrl: existingTx.rawPayload?.checkoutUrl || "",
+        amount: existingTx.rawPayload?.amountDecimal || "",
+        currency: existingTx.currency
+      });
+    }
+    const requestedPlanId = String(req.body?.planId || "vip-monthly").trim();
+    const plans = Array.isArray(subCfg.plans) ? subCfg.plans : [];
+    const matchedPlan = plans.find((p) => p && String(p.id) === requestedPlanId && p.id !== "free" && p.enabled !== false) || plans.find((p) => p && p.id !== "free" && p.enabled !== false);
+    const priceAmount = Number(matchedPlan?.priceAmount ?? subCfg.referencePrice ?? 1.99);
+    const amountDecimal = Math.max(0.01, priceAmount).toFixed(2);
+    const isoCurrency = mapCurrencyToIso(String(subCfg.currency || "EUR"));
+    const durationHours = Number(matchedPlan?.durationHours || 720);
+    const planId = String(matchedPlan?.id || requestedPlanId || "vip-monthly");
+    const planName = String(matchedPlan?.name || "Koda PRO");
+    const txId = `koda_sp_${Date.now()}_${import_crypto2.default.randomBytes(4).toString("hex")}`;
+    const nameParts = String(user.username || "Client Koda").trim().split(/\s+/);
+    const firstName = String(req.body?.firstName || nameParts[0] || "Client").trim();
+    const lastName = String(req.body?.lastName || nameParts.slice(1).join(" ") || "Koda").trim();
+    try {
+      const payload = {
+        amount: amountDecimal,
+        currency: isoCurrency,
+        country,
+        network,
+        description: `Abonnement ${planName} (${txId})`,
+        customer: {
+          email: user.email || `${user.username}@koda.app`,
+          first_name: firstName,
+          last_name: lastName,
+          phone
+        },
+        metadata: {
+          txId,
+          userId: user.id,
+          planId,
+          durationHours
+        }
+      };
+      if (otp) payload.otp = otp;
+      const resp = await saspayRequestV4("POST", "/payments/softpay/", payload, {
+        "Idempotency-Key": clientIdempotencyKey
+      });
+      if (resp.status === 401 || resp.status === 403) {
+        return res.status(502).json({ success: false, error: "Configuration SasPay refus\xE9e c\xF4t\xE9 serveur." });
+      }
+      if (resp.status === 409) {
+        return res.status(409).json({
+          success: false,
+          error: "Une demande de paiement identique est d\xE9j\xE0 en cours de traitement. Patientez quelques secondes."
+        });
+      }
+      if (resp.status === 429) {
+        return res.status(429).json({
+          success: false,
+          error: "Trop de tentatives. Veuillez patienter 10 secondes avant de r\xE9essayer."
+        });
+      }
+      if (resp.status === 422) {
+        const errCode = String(resp.data?.error?.code || "");
+        const errMsg = String(resp.data?.error?.message || "Paiement refus\xE9 par l\u2019op\xE9rateur.");
+        return res.status(422).json({
+          success: false,
+          errorCode: errCode,
+          requiresOtp: errCode === "prepayment_otp_missing",
+          error: errCode === "prepayment_otp_missing" ? "Cet op\xE9rateur exige un code OTP g\xE9n\xE9r\xE9 avant le paiement. Saisissez votre code OTP puis validez." : errMsg
+        });
+      }
+      if (resp.status < 200 || resp.status >= 300) {
+        const msg = resp.data?.error?.message || resp.data?.detail || (typeof resp.data === "object" ? JSON.stringify(resp.data).slice(0, 200) : "Erreur SasPay");
+        return res.status(resp.status >= 400 && resp.status < 500 ? 400 : 502).json({
+          success: false,
+          error: `\xC9chec de l\u2019initialisation Mobile Money : ${msg}`
+        });
+      }
+      const payData = resp.data?.data || resp.data || {};
+      const paymentId = String(payData.id || payData.payment_id || "");
+      const status = String(payData.status || "PENDING").toUpperCase();
+      const checkoutUrl = String(payData.checkout_url || "");
+      const now = Date.now();
+      dbInsertPaymentTx({
+        id: txId,
+        provider: "saspay",
+        externalRef: paymentId || txId,
+        userId: user.id,
+        planId,
+        amountUnits: Math.round(priceAmount * 100),
+        currency: isoCurrency,
+        phone,
+        status: status === "SUCCESS" ? "PENDING" : status,
+        rawPayload: {
+          mode: "softpay",
+          idempotencyKey: clientIdempotencyKey,
+          amountDecimal,
+          durationHours,
+          paymentId,
+          country,
+          network,
+          checkoutUrl
+        },
+        createdAt: now,
+        updatedAt: now
+      });
+      return res.json({
+        success: true,
+        provider: "saspay",
+        mode: "softpay",
+        txId,
+        paymentId,
+        status,
+        checkoutUrl,
+        amount: amountDecimal,
+        currency: isoCurrency,
+        planId,
+        planName
+      });
+    } catch (err) {
+      return res.status(502).json({
+        success: false,
+        error: err?.message || "D\xE9lai d\xE9pass\xE9 vers la passerelle SasPay. R\xE9essayez."
+      });
+    }
+  });
+  app2.post("/api/payments/:txId/confirm-otp", async (req, res) => {
+    const tx = dbGetPaymentTxById(String(req.params.txId || ""));
+    if (!tx) return res.status(404).json({ success: false, error: "Transaction introuvable." });
+    const paymentId = String(tx.rawPayload?.paymentId || tx.externalRef || "");
+    const otp = String(req.body?.otp || "").trim();
+    if (!paymentId || !otp) {
+      return res.status(400).json({ success: false, error: "Code OTP requis." });
+    }
+    try {
+      const resp = await saspayRequestV4(
+        "POST",
+        `/payments/${encodeURIComponent(paymentId)}/confirm-otp/`,
+        { otp }
+      );
+      if (resp.status < 200 || resp.status >= 300) {
+        return res.status(400).json({
+          success: false,
+          error: resp.data?.error?.message || "Code OTP refus\xE9. V\xE9rifiez le code et r\xE9essayez."
+        });
+      }
+      return res.json({ success: true, data: resp.data?.data || resp.data });
+    } catch (err) {
+      return res.status(502).json({ success: false, error: err?.message || "Erreur confirmation OTP." });
+    }
+  });
+  app2.post("/api/payments/:txId/retry", async (req, res) => {
+    const tx = dbGetPaymentTxById(String(req.params.txId || ""));
+    if (!tx) return res.status(404).json({ success: false, error: "Transaction introuvable." });
+    const paymentId = String(tx.rawPayload?.paymentId || tx.externalRef || "");
+    if (!paymentId) {
+      return res.status(400).json({ success: false, error: "Paiement non r\xE9essayable." });
+    }
+    const retryKey = String(req.body?.idempotencyKey || "").trim() || `retry-${tx.id}-${Date.now()}`;
+    try {
+      const resp = await saspayRequestV4(
+        "POST",
+        `/payments/${encodeURIComponent(paymentId)}/retry/`,
+        {},
+        { "Idempotency-Key": retryKey }
+      );
+      if (resp.status < 200 || resp.status >= 300) {
+        return res.status(400).json({
+          success: false,
+          error: resp.data?.error?.message || "Impossible de relancer ce paiement. Initiez une nouvelle demande."
+        });
+      }
+      dbUpdatePaymentTxStatus(tx.id, "PENDING", { retriedAt: Date.now() });
+      return res.json({ success: true, txId: tx.id, paymentId, status: "PENDING" });
+    } catch (err) {
+      return res.status(502).json({ success: false, error: err?.message || "Erreur lors de la relance." });
+    }
+  });
+  app2.get("/api/payments/reconcile", async (req, res) => {
+    const jwtPayload = extractUserJwt(req);
+    const effectiveUserId = jwtPayload?.sub || String(req.query.userId || "").trim();
+    if (!effectiveUserId || !getSasPayKey()) {
+      return res.json({ success: true, reconciledCount: 0, activated: false });
+    }
+    const pendingList = dbGetPendingPaymentTxsForUser(effectiveUserId);
+    let activated = false;
+    let updatedUser = null;
+    for (const tx of pendingList.slice(0, 5)) {
+      try {
+        const isSoftpay = tx.rawPayload?.mode === "softpay";
+        const refId = String(tx.rawPayload?.paymentId || tx.rawPayload?.sessionId || tx.externalRef || "");
+        if (!refId) continue;
+        let status = "PENDING";
+        let pData = {};
+        if (isSoftpay) {
+          const r = await saspayRequestV4("GET", `/payments/${encodeURIComponent(refId)}/verify/`);
+          if (r.status >= 200 && r.status < 300) {
+            pData = r.data?.data || r.data || {};
+            status = String(pData.status || "PENDING").toUpperCase();
+          }
+        } else {
+          const sr = await saspayRequestV4("GET", `/checkout-sessions/${encodeURIComponent(refId)}/status/`);
+          if (sr.status >= 200 && sr.status < 300) {
+            const sd = sr.data?.data || sr.data || {};
+            pData = sd;
+            const pid = String(sd.payment_id || sd.payment?.id || "");
+            if (pid) {
+              const pr = await saspayRequestV4("GET", `/payments/${encodeURIComponent(pid)}/verify/`);
+              if (pr.status >= 200 && pr.status < 300) {
+                pData = { ...sd, ...pr.data?.data || pr.data || {}, payment_id: pid };
+                status = String(pData.status || "PENDING").toUpperCase();
+              }
+            } else {
+              status = String(sd.status || sd.payment_status || "PENDING").toUpperCase();
+            }
+          }
+        }
+        if (status === "SUCCESS") {
+          const granted = grantProEntitlementOnce(tx, pData, "saspay:reconcile");
+          activated = true;
+          updatedUser = granted.user;
+        } else if (status === "FAILED" || status === "CANCELLED" || status === "EXPIRED") {
+          dbUpdatePaymentTxStatus(tx.id, status, { reconciledData: pData });
+        }
+      } catch {
+      }
+    }
+    return res.json({
+      success: true,
+      checked: pendingList.length,
+      activated,
+      user: updatedUser,
+      entitlements: updatedUser?.entitlements || null
+    });
+  });
   app2.get("/api/payments/:txId/verify", async (req, res) => {
     const txId = String(req.params.txId || "").trim();
     const tx = dbGetPaymentTxById(txId) || dbGetPaymentTxByExternalRef(txId);
@@ -3189,10 +3525,23 @@ function registerAuthAndUserRoutes(app2, deps) {
       return res.status(503).json({ success: false, error: "SasPay non configur\xE9." });
     }
     try {
+      const isSoftpay = tx.rawPayload?.mode === "softpay";
+      const paymentIdDirect = String(tx.rawPayload?.paymentId || "");
       const sessionId = String(tx.rawPayload?.sessionId || tx.externalRef || "");
       let verifiedStatus = "PENDING";
       let providerData = {};
-      if (sessionId) {
+      if (isSoftpay && (paymentIdDirect || tx.externalRef)) {
+        const pid = paymentIdDirect || tx.externalRef;
+        const payResp = await saspayRequestV4(
+          "GET",
+          `/payments/${encodeURIComponent(pid)}/verify/`
+        );
+        if (payResp.status >= 200 && payResp.status < 300) {
+          const pData = payResp.data?.data || payResp.data || {};
+          providerData = { ...providerData, ...pData, payment_id: pid };
+          verifiedStatus = String(pData.status || "PENDING").toUpperCase();
+        }
+      } else if (sessionId) {
         const sessResp = await saspayRequestV4(
           "GET",
           `/checkout-sessions/${encodeURIComponent(sessionId)}/status/`

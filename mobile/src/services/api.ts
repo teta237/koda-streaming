@@ -1347,3 +1347,141 @@ export async function verifySasPayTransaction(txId: string): Promise<SasPayVerif
     return { success: false, error: err?.message || 'Impossible de vérifier le paiement.' };
   }
 }
+
+
+export interface SasPayNetworkItem {
+  code: string;
+  name: string;
+  otpRequired: boolean;
+  otpInstructions?: string;
+}
+
+export interface SasPayCountryItem {
+  code: string;
+  name: string;
+  currency: string;
+  networks: SasPayNetworkItem[];
+}
+
+export async function fetchSasPayNetworks(): Promise<SasPayCountryItem[]> {
+  const base = getBaseApiUrl();
+  try {
+    const res = await fetch(`${base}/api/payments/networks`);
+    if (res.ok) {
+      const data = await res.json();
+      if (Array.isArray(data?.countries)) return data.countries;
+    }
+  } catch {}
+  return [];
+}
+
+export interface SasPaySoftpayResponse {
+  success: boolean;
+  duplicatePrevented?: boolean;
+  txId?: string;
+  paymentId?: string;
+  status?: string;
+  checkoutUrl?: string;
+  amount?: string;
+  currency?: string;
+  requiresOtp?: boolean;
+  errorCode?: string;
+  error?: string;
+}
+
+export async function initiateSasPaySoftpay(params: {
+  planId: string;
+  userId?: string;
+  country: string;
+  network: string;
+  phone: string;
+  otp?: string;
+  idempotencyKey: string;
+}): Promise<SasPaySoftpayResponse> {
+  const base = getBaseApiUrl();
+  const token = getAuthToken();
+  try {
+    const res = await fetch(`${base}/api/payments/softpay`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      },
+      body: JSON.stringify(params),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      return {
+        success: false,
+        requiresOtp: Boolean(data?.requiresOtp),
+        errorCode: data?.errorCode,
+        error: data?.error || `Erreur paiement (${res.status})`,
+      };
+    }
+    return data as SasPaySoftpayResponse;
+  } catch (err: any) {
+    return { success: false, error: err?.message || 'Connexion perdue pendant la requête de paiement.' };
+  }
+}
+
+export async function confirmSasPayOtp(
+  txId: string,
+  otp: string
+): Promise<{ success: boolean; error?: string }> {
+  const base = getBaseApiUrl();
+  const token = getAuthToken();
+  try {
+    const res = await fetch(`${base}/api/payments/${encodeURIComponent(txId)}/confirm-otp`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      },
+      body: JSON.stringify({ otp }),
+    });
+    const data = await res.json().catch(() => ({}));
+    return res.ok ? { success: true } : { success: false, error: data?.error || 'Code OTP invalide.' };
+  } catch {
+    return { success: false, error: 'Erreur réseau lors de la confirmation OTP.' };
+  }
+}
+
+export async function retrySasPayPayment(
+  txId: string
+): Promise<{ success: boolean; error?: string }> {
+  const base = getBaseApiUrl();
+  const token = getAuthToken();
+  try {
+    const res = await fetch(`${base}/api/payments/${encodeURIComponent(txId)}/retry`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      },
+      body: JSON.stringify({ idempotencyKey: `retry-${txId}-${Date.now()}` }),
+    });
+    const data = await res.json().catch(() => ({}));
+    return res.ok ? { success: true } : { success: false, error: data?.error || 'Relance impossible.' };
+  } catch {
+    return { success: false, error: 'Erreur réseau lors de la relance.' };
+  }
+}
+
+export async function reconcileSasPayPayments(
+  userId?: string
+): Promise<{ activated: boolean; user?: any }> {
+  const base = getBaseApiUrl();
+  const token = getAuthToken();
+  try {
+    const qs = userId ? `?userId=${encodeURIComponent(userId)}` : '';
+    const res = await fetch(`${base}/api/payments/reconcile${qs}`, {
+      cache: 'no-store',
+      headers: token ? { Authorization: `Bearer ${token}` } : {},
+    });
+    if (res.ok) {
+      const data = await res.json();
+      return { activated: Boolean(data?.activated), user: data?.user };
+    }
+  } catch {}
+  return { activated: false };
+}

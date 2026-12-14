@@ -824,3 +824,38 @@ export function dbMarkPaymentTxSuccessOnce(
     .run(externalRef || null, JSON.stringify(merged), Date.now(), id);
   return info.changes === 1;
 }
+
+
+export function dbGetPendingPaymentTxsForUser(
+  userId: string,
+  sinceMs = Date.now() - 24 * 3600 * 1000
+): PaymentTransactionRecord[] {
+  const rows = getDb()
+    .prepare(
+      `SELECT * FROM payment_transactions
+       WHERE user_id = ? AND UPPER(status) = 'PENDING' AND created_at >= ?
+       ORDER BY created_at DESC LIMIT 10`
+    )
+    .all(String(userId), Number(sinceMs));
+  return rows.map(rowToPaymentTx);
+}
+
+export function dbFindPaymentTxByIdempotencyKey(
+  userId: string,
+  idempotencyKey: string
+): PaymentTransactionRecord | null {
+  if (!idempotencyKey) return null;
+  const rows = getDb()
+    .prepare(
+      `SELECT * FROM payment_transactions
+       WHERE user_id = ? ORDER BY created_at DESC LIMIT 15`
+    )
+    .all(String(userId));
+  for (const r of rows) {
+    const tx = rowToPaymentTx(r);
+    if (tx.rawPayload?.idempotencyKey === idempotencyKey) {
+      return tx;
+    }
+  }
+  return null;
+}

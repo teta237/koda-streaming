@@ -1429,7 +1429,8 @@ export const App: React.FC = () => {
             commercializationEnabled={commercialConfig.commercializationEnabled}
             freeMode={commercialConfig.freeMode}
             proMode={commercialConfig.proMode}
-            onAuthUserUpdated={(updatedUser) => {
+            onAuthUserUpdated={(updatedUser, token) => {
+              if (token) setAuthToken(token);
               setAuthUser(updatedUser);
               try {
                 localStorage.setItem('koda_auth_user', JSON.stringify(updatedUser));

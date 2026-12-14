@@ -169,71 +169,45 @@ export const AccountDrawer: React.FC<AccountDrawerProps> = ({
               {authUser && authUser.vipActive ? (
                 <span className="flex items-center gap-1 text-emerald-400 font-bold">
                   <Clock className="w-3 h-3" />
-                  <span>VIP 48h : {formatVipRemaining(authUser.vipRemainingMs)}</span>
+                  <span>PRO actif : {formatVipRemaining(authUser.vipRemainingMs)}</span>
                 </span>
               ) : (
-                <span>{authUser ? `Bienvenue, ${authUser.username}` : 'Mode invité (publicités actives)'}</span>
+                <span>{authUser ? `Connecté : ${authUser.username}` : 'Mode invité (publicités actives)'}</span>
               )}
-              {authUser && (
+              {authUser ? (
                 <button
                   onClick={() => {
                     setWelcomeMsg(null);
                     onLogout();
                   }}
-                  className="text-slate-300 hover:text-white font-bold flex items-center gap-1"
+                  className="text-slate-300 hover:text-white font-bold flex items-center gap-1 cursor-pointer"
                 >
                   <LogOut className="w-3 h-3" />
                   <span>Déconnexion</span>
+                </button>
+              ) : (
+                <button
+                  onClick={() => {
+                    setAuthError(null);
+                    setAuthMode((cur) => (cur === 'login' ? null : 'login'));
+                  }}
+                  className="text-amber-300 hover:text-amber-200 font-bold flex items-center gap-1 cursor-pointer"
+                >
+                  <LogIn className="w-3 h-3" />
+                  <span>Connexion</span>
                 </button>
               )}
             </div>
           </div>
 
-          {/* 2. INSCRIPTION / CONNEXION = 48H VIP GRATUIT */}
-          {!authUser && (
-            <div className="p-3.5 rounded-2xl bg-[#121824] border border-white/15 space-y-2.5">
-              <div className="flex items-center gap-1.5">
-                <Crown className="w-4 h-4 text-slate-200" />
-                <span className="text-xs font-black text-white">
-                  Créez un compte pour 48h VIP offert
-                </span>
-              </div>
-              <p className="text-[11px] text-slate-300 leading-relaxed">
-                Créez votre compte pour activer 48 heures en mode VIP sans publicité et gérer votre abonnement.
-              </p>
-              <div className="flex gap-2">
-                <button
-                  onClick={() => {
-                    setAuthError(null);
-                    setAuthMode('register');
-                  }}
-                  className="flex-1 py-2 rounded-xl bg-white text-black font-black text-[11px] flex items-center justify-center gap-1 cursor-pointer"
-                >
-                  <UserPlus className="w-3.5 h-3.5" />
-                  <span>Créer un compte</span>
-                </button>
-                <button
-                  onClick={() => {
-                    setAuthError(null);
-                    setAuthMode('login');
-                  }}
-                  className="px-3 py-2 rounded-xl bg-white/10 text-white font-bold text-[11px] flex items-center justify-center gap-1 cursor-pointer"
-                >
-                  <LogIn className="w-3.5 h-3.5" />
-                  <span>Connexion</span>
-                </button>
-              </div>
-            </div>
-          )}
-
-          {/* FORMULAIRE INSCRIPTION / CONNEXION */}
+          {/* FORMULAIRE CONNEXION RAPIDE (Uniquement si l'utilisateur clique sur "Connexion") */}
           {authMode && !authUser && (
             <form onSubmit={handleAuthSubmit} className="p-3.5 rounded-2xl bg-[#121824] border border-white/20 space-y-2.5">
               <div className="flex items-center justify-between">
                 <span className="text-xs font-black text-white">
-                  {authMode === 'register' ? 'Créer un compte (48h VIP)' : 'Connexion'}
+                  {authMode === 'register' ? 'Créer un compte Koda' : 'Connexion à votre compte'}
                 </span>
-                <button type="button" onClick={() => setAuthMode(null)} className="text-slate-400 hover:text-white">
+                <button type="button" onClick={() => setAuthMode(null)} className="text-slate-400 hover:text-white cursor-pointer">
                   <X className="w-4 h-4" />
                 </button>
               </div>
@@ -244,7 +218,7 @@ export const AccountDrawer: React.FC<AccountDrawerProps> = ({
                   required
                   value={username}
                   onChange={(e) => setUsername(e.target.value)}
-                  placeholder="Nom d'utilisateur"
+                  placeholder="Nom"
                   className="w-full bg-black/50 border border-white/15 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-white/40"
                 />
               )}
@@ -253,7 +227,7 @@ export const AccountDrawer: React.FC<AccountDrawerProps> = ({
                 required
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
-                placeholder="Adresse email"
+                placeholder="Adresse e-mail"
                 className="w-full bg-black/50 border border-white/15 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-white/40"
               />
               <input
@@ -274,22 +248,66 @@ export const AccountDrawer: React.FC<AccountDrawerProps> = ({
                 className="w-full py-2.5 rounded-xl bg-white text-black font-black text-xs cursor-pointer disabled:opacity-60"
               >
                 {isSubmitting
-                  ? 'Enregistrement...'
+                  ? 'Chargement...'
                   : authMode === 'register'
-                    ? 'Valider et activer 48h VIP'
+                    ? 'Créer mon compte'
                     : 'Se connecter'}
               </button>
             </form>
           )}
 
-          {/* 2b. TÉLÉCHARGEMENTS (AVANT MON ABONNEMENT) */}
+          {/* 2. ABONNEMENT & PAIEMENT (Point d'entrée unique et direct) */}
+          <div className="p-3.5 rounded-2xl bg-gradient-to-br from-[#161c2c] to-[#111622] border border-amber-400/25 space-y-2.5">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-1.5">
+                <Crown className="w-4 h-4 text-amber-400" />
+                <span className="text-xs font-extrabold text-white">Abonnement Koda PRO</span>
+              </div>
+              <span
+                className={`text-[10px] font-black px-2 py-0.5 rounded-full ${
+                  isVip
+                    ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/35'
+                    : 'bg-white/10 text-slate-200'
+                }`}
+              >
+                {isVip ? 'PRO ACTIF' : 'GRATUIT'}
+              </span>
+            </div>
+
+            <p className="text-[11px] text-slate-300 leading-relaxed">
+              {isVip
+                ? 'Mode PRO actif : 0 % publicité (y compris zone adulte), qualité 4K et téléchargements illimités.'
+                : 'Passez à Koda PRO pour supprimer toutes les publicités, débloquer la 4K et profiter de la zone adulte sans pub.'}
+            </p>
+
+            {authUser && authUser.vipActive && authUser.vipRemainingMs < 48 * 3600 * 1000 && (
+              <div className="p-2.5 rounded-xl bg-amber-500/15 border border-amber-400/40 text-[11px] text-amber-200 font-semibold">
+                Votre abonnement expire bientôt ({formatVipRemaining(authUser.vipRemainingMs)}). Renouvelez en un clic !
+              </div>
+            )}
+
+            <button
+              type="button"
+              onClick={() => {
+                onOpenSubscriptions();
+                onClose();
+              }}
+              className="w-full py-2.5 rounded-xl bg-gradient-to-r from-amber-400 to-yellow-400 hover:from-amber-300 hover:to-yellow-300 text-black text-center text-xs font-black flex items-center justify-center gap-1.5 cursor-pointer active:scale-[0.98] transition-transform"
+            >
+              <Crown className="w-3.5 h-3.5 fill-current" />
+              <span>{isVip ? 'Gérer ou renouveler mon abonnement' : 'Voir les offres & s’abonner'}</span>
+              <ChevronRight className="w-3.5 h-3.5" />
+            </button>
+          </div>
+
+          {/* 3. TÉLÉCHARGEMENTS */}
           {onOpenDownloads && (
             <button
               onClick={() => {
                 onOpenDownloads();
                 onClose();
               }}
-              className="w-full p-3.5 rounded-2xl bg-[#121824] hover:bg-[#182032] border border-white/10 flex items-center justify-between transition-colors active:scale-[0.99]"
+              className="w-full p-3.5 rounded-2xl bg-[#121824] hover:bg-[#182032] border border-white/10 flex items-center justify-between transition-colors active:scale-[0.99] cursor-pointer"
             >
               <div className="flex items-center gap-2.5">
                 <div className="w-8 h-8 rounded-xl bg-emerald-500/15 text-emerald-400 flex items-center justify-center">
@@ -298,7 +316,7 @@ export const AccountDrawer: React.FC<AccountDrawerProps> = ({
                 <div className="text-left">
                   <div className="text-xs font-bold text-white">Téléchargements</div>
                   <div className="text-[10px] text-slate-400">
-                    {isVip ? 'Illimité (VIP)' : `${Math.min(2, downloadsCount)} / 2 gratuits`} • Hors-ligne
+                    {isVip ? 'Illimité (PRO)' : `${Math.min(2, downloadsCount)} / 2 gratuits`} • Hors-ligne
                   </div>
                 </div>
               </div>
@@ -312,46 +330,6 @@ export const AccountDrawer: React.FC<AccountDrawerProps> = ({
               </div>
             </button>
           )}
-
-          {/* 3. ABONNEMENT & PAIEMENT */}
-          <div className="p-3.5 rounded-2xl bg-[#121824] border border-white/10 space-y-2.5">
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-1.5">
-                <Crown className="w-4 h-4 text-slate-300" />
-                <span className="text-xs font-bold text-white">Abonnement</span>
-              </div>
-              <span className="text-[10px] font-black px-2 py-0.5 rounded-full bg-white/10 text-slate-200">
-                {isVip ? 'VIP ACTIF' : 'GRATUIT'}
-              </span>
-            </div>
-
-            <p className="text-[11px] text-slate-300 leading-relaxed">
-              {isVip
-                ? 'Mode VIP activé : lecture sans publicité et qualité 4K Ultra HD active (se désactive automatiquement à la fin des 48h sauf passage Pro).'
-                : 'Mode gratuit : créez un compte pour profiter de 48h VIP ou souscrire un abonnement.'}
-            </p>
-
-            {authUser && authUser.vipActive && authUser.vipRemainingMs < 12 * 3600 * 1000 && (
-              <div className="p-2.5 rounded-xl bg-amber-500/15 border border-amber-400/40 text-[11px] text-amber-200 font-semibold">
-                Votre essai VIP 48h expire bientôt ({formatVipRemaining(authUser.vipRemainingMs)}). Passez à la version Pro pour conserver la 4K et zéro pub !
-              </div>
-            )}
-
-            <button
-              onClick={() => {
-                if (!authUser) {
-                  setAuthError(null);
-                  setAuthMode('register');
-                  return;
-                }
-                onOpenSubscriptions();
-                onClose();
-              }}
-              className="w-full py-2 rounded-xl bg-white/10 hover:bg-white/15 text-center text-xs font-bold text-white"
-            >
-              {authUser ? 'Gérer mon abonnement & paiement >' : 'Créer un compte pour activer VIP >'}
-            </button>
-          </div>
 
           {/* 4. PRÉFÉRENCES DE LECTURE */}
           <div className="space-y-1.5">
