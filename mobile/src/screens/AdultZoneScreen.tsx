@@ -23,13 +23,11 @@ import {
   recordAdultWatchedId,
   hasExceededAdultFreeQuota,
 } from '../services/api';
-import {
-  prefetchAdultStream,
-  resolveAdultPreview,
-  ResolvedAdultPreview,
-} from '../services/nativeStreamExtractor';
+import { prefetchAdultStream } from '../services/nativeStreamExtractor';
 import { MediaItem } from '../types';
 import { ProgressiveImage } from '../components/ProgressiveImage';
+import { AdultPreviewCard, useAdultGrazePreview } from '../components/AdultPreviewCard';
+import { AdConfig } from '../types';
 
 export function getAdultEmbedFrameUrl(v: AdultVideoItem): string {
   return getAdultEmbedUrl(v);
@@ -75,6 +73,7 @@ export function adultVideoToMediaItem(video: AdultVideoItem): MediaItem {
 interface AdultZoneScreenProps {
   pinKey: string;
   isVip?: boolean;
+  adConfig?: AdConfig;
   adultProConfig?: {
     proOnly: boolean;
     freeVideoLimit: number;
@@ -93,6 +92,7 @@ const ADULT_HIST_KEY = 'koda_adult_history_v1';
 export const AdultZoneScreen: React.FC<AdultZoneScreenProps> = ({
   pinKey,
   isVip = false,
+  adConfig,
   adultProConfig,
   onExit,
   onLockImmediately,
@@ -116,28 +116,6 @@ export const AdultZoneScreen: React.FC<AdultZoneScreenProps> = ({
   const [oldPin, setOldPin] = useState<string>('');
   const [newPin, setNewPin] = useState<string>('');
   const [pinMsg, setPinMsg] = useState<string | null>(null);
-  const [activePreviewId, setActivePreviewId] = useState<string | null>(null);
-  const [activePreviewData, setActivePreviewData] = useState<(ResolvedAdultPreview & { id: string }) | null>(null);
-  const [previewPlayingId, setPreviewPlayingId] = useState<string | null>(null);
-  const previewTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const scrollPreviewDebounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const touchStartRef = useRef<{ x: number; y: number } | null>(null);
-  const cardRefsMap = useRef<Map<string, HTMLDivElement>>(new Map());
-  const visibleRatiosRef = useRef<Map<string, number>>(new Map());
-
-  const clearPreviewTimer = () => {
-    if (previewTimerRef.current) {
-      clearTimeout(previewTimerRef.current);
-      previewTimerRef.current = null;
-    }
-  };
-
-  useEffect(() => {
-    return () => {
-      clearPreviewTimer();
-      if (scrollPreviewDebounceRef.current) clearTimeout(scrollPreviewDebounceRef.current);
-    };
-  }, []);
 
   const [adultFavorites, setAdultFavorites] = useState<AdultVideoItem[]>(() => {
     try {
@@ -193,16 +171,14 @@ export const AdultZoneScreen: React.FC<AdultZoneScreenProps> = ({
   };
 
   const handleSelectCategory = (cat: AdultCategoryItem) => {
-    clearPreviewTimer();
-    setActivePreviewId(null);
+    clearPreview();
     setSelectedCategory(cat);
     setViewMode('videos');
     loadCategoryOrSearchVideos(cat, '', 1, false);
   };
 
   const handleBack = () => {
-    clearPreviewTimer();
-    setActivePreviewId(null);
+    clearPreview();
     if (viewMode !== 'categories') {
       setSelectedCategory(null);
       setSearchOpen(false);
@@ -229,15 +205,7 @@ export const AdultZoneScreen: React.FC<AdultZoneScreenProps> = ({
   };
 
   const handleLaunchVideo = (video: AdultVideoItem) => {
-    clearPreviewTimer();
-    setActivePreviewId(null);
-
-    const proOnly = Boolean(adultProConfig?.proOnly);
-    const limit = adultProConfig?.freeVideoLimit ?? 3;
-    if (hasExceededAdultFreeQuota(proOnly, isVip, limit, video.id)) {
-      setShowProUpgradeModal(true);
-      return;
-    }
+    clearPreview();
     recordAdultWatchedId(video.id);
 
     setAdultHistory((prev) => {
@@ -281,90 +249,18 @@ export const AdultZoneScreen: React.FC<AdultZoneScreenProps> = ({
         ? adultHistory
         : videos;
 
-  // Scroll-driven viewport IntersectionObserver: auto-preview best centered visible card during scrolling
-  useEffect(() => {
-    if (viewMode === 'categories' || displayedVideos.length === 0) {
-      setActivePreviewId(null);
-      visibleRatiosRef.current.clear();
-      return;
-    }
-    if (typeof IntersectionObserver === 'undefined') return;
-
-    const pickCenteredCard = () => {
-      const vpCenterY = window.innerHeight * 0.48;
-      let bestId: string | null = null;
-      let bestScore = -1;
-      for (const [id, ratio] of visibleRatiosRef.current.entries()) {
-        if (ratio < 0.45) continue;
-        const el = cardRefsMap.current.get(id);
-        if (!el) continue;
-        const rect = el.getBoundingClientRect();
-        const cardCenter = rect.top + rect.height / 2;
-        const dist = Math.abs(cardCenter - vpCenterY);
-        const score = ratio * 100 - dist * 0.12;
-        if (score > bestScore) {
-          bestScore = score;
-          bestId = id;
-        }
-      }
-      if (bestId) {
-        setActivePreviewId(bestId);
-      }
-    };
-
-    const observer = new IntersectionObserver(
-      (entries) => {
-        for (const entry of entries) {
-          const id = (entry.target as HTMLElement).dataset.adultId;
-          if (!id) continue;
-          if (entry.isIntersecting && entry.intersectionRatio > 0.25) {
-            visibleRatiosRef.current.set(id, entry.intersectionRatio);
-          } else {
-            visibleRatiosRef.current.delete(id);
-          }
-        }
-        if (scrollPreviewDebounceRef.current) clearTimeout(scrollPreviewDebounceRef.current);
-        scrollPreviewDebounceRef.current = setTimeout(pickCenteredCard, 240);
-      },
-      { threshold: [0.3, 0.55, 0.85], rootMargin: '-12% 0px -18% 0px' }
-    );
-
-    cardRefsMap.current.forEach((el) => observer.observe(el));
-    return () => {
-      observer.disconnect();
-      if (scrollPreviewDebounceRef.current) clearTimeout(scrollPreviewDebounceRef.current);
-    };
-  }, [viewMode, displayedVideos]);
-
-  // Resolve real distant preview URL when activePreviewId changes
-  useEffect(() => {
-    setPreviewPlayingId(null);
-    if (!activePreviewId) {
-      setActivePreviewData(null);
-      return;
-    }
-    const target = displayedVideos.find((x) => x.id === activePreviewId);
-    if (!target) {
-      setActivePreviewData(null);
-      return;
-    }
-    let cancelled = false;
-    resolveAdultPreview(target, getBaseApiUrl())
-      .then((res) => {
-        if (cancelled) return;
-        if (res?.url) {
-          setActivePreviewData({ id: target.id, ...res });
-        } else {
-          setActivePreviewData(null);
-        }
-      })
-      .catch(() => {
-        if (!cancelled) setActivePreviewData(null);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [activePreviewId, displayedVideos]);
+  const {
+    activePreviewId,
+    activePreviewData,
+    previewPlayingId,
+    registerCardRef,
+    activateCard,
+    deactivateCard,
+    clearPreview,
+    handleGridTouchMove,
+    handlePreviewPlaying,
+    handlePreviewError,
+  } = useAdultGrazePreview(displayedVideos, viewMode !== 'categories');
 
   return (
     <div className="w-full min-h-screen bg-black text-white pb-16 max-w-md mx-auto select-none">
@@ -463,6 +359,45 @@ export const AdultZoneScreen: React.FC<AdultZoneScreenProps> = ({
         )}
       </header>
 
+      {/* Free-Mode Ad Banner inside AdultZone (0 ads for PRO members) */}
+      {!isVip && adConfig?.enabled && (
+        <div className="mx-2.5 mt-2.5 rounded-xl bg-gradient-to-r from-[#161b29] via-[#121622] to-[#1a1524] border border-amber-500/25 px-3 py-2.5 flex items-center justify-between gap-2.5 shadow-lg">
+          <div className="min-w-0">
+            <div className="flex items-center gap-1.5">
+              <span className="px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300 text-[9px] font-black uppercase">
+                Pub
+              </span>
+              <p className="text-[11px] font-extrabold text-white truncate">
+                {adConfig.bottomOverlay?.text || adConfig.pauseBanner?.title || 'Accès gratuit financé par la publicité'}
+              </p>
+            </div>
+            <p className="text-[10px] text-slate-400 truncate mt-0.5">
+              {adConfig.pauseBanner?.subtitle || 'Passez à Koda PRO pour supprimer toutes les publicités.'}
+            </p>
+          </div>
+          {adConfig.bottomOverlay?.targetUrl || adConfig.pauseBanner?.targetUrl ? (
+            <a
+              href={adConfig.bottomOverlay?.targetUrl || adConfig.pauseBanner?.targetUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="px-2.5 py-1.5 rounded-lg bg-amber-400 text-black text-[10px] font-black shrink-0"
+            >
+              {adConfig.bottomOverlay?.linkText || adConfig.pauseBanner?.ctaText || 'Voir'}
+            </a>
+          ) : (
+            onOpenVip && (
+              <button
+                type="button"
+                onClick={onOpenVip}
+                className="px-2.5 py-1.5 rounded-lg bg-amber-400 text-black text-[10px] font-black shrink-0 cursor-pointer"
+              >
+                Koda PRO
+              </button>
+            )
+          )}
+        </div>
+      )}
+
       {/* VIEW 1: CATEGORIES 2-COLUMN GRID (Capture 4) */}
       {viewMode === 'categories' && (
         <div className="px-2.5 pt-2.5">
@@ -529,137 +464,26 @@ export const AdultZoneScreen: React.FC<AdultZoneScreenProps> = ({
               Aucune vidéo dans cette section pour l’instant.
             </div>
           ) : (
-            <div className="grid grid-cols-2 gap-3">
-              {displayedVideos.map((v, idx) => {
-                const fav = isAdultFav(v.id);
-                const videoThumb = resolveAdultThumbUrl(v.thumbnail);
-                const isPreviewActive = activePreviewData?.id === v.id;
-                const isPreviewVisible = isPreviewActive && previewPlayingId === v.id;
-                return (
-                  <div
-                    key={v.id}
-                    data-adult-id={v.id}
-                    ref={(el) => {
-                      if (el) cardRefsMap.current.set(v.id, el);
-                      else cardRefsMap.current.delete(v.id);
-                    }}
-                    onMouseEnter={() => {
-                      prefetchAdultStream(getAdultEmbedFrameUrl(v));
-                      setActivePreviewId(v.id);
-                    }}
-                    onMouseLeave={() => {
-                      clearPreviewTimer();
-                      setActivePreviewId((cur) => (cur === v.id ? null : cur));
-                    }}
-                    onTouchStart={(e) => {
-                      prefetchAdultStream(getAdultEmbedFrameUrl(v));
-                      const touch = e.touches?.[0];
-                      touchStartRef.current = touch ? { x: touch.clientX, y: touch.clientY } : null;
-                      clearPreviewTimer();
-                      previewTimerRef.current = setTimeout(() => {
-                        setActivePreviewId(v.id);
-                      }, 120);
-                    }}
-                    onTouchMove={(e) => {
-                      const touch = e.touches?.[0];
-                      const start = touchStartRef.current;
-                      if (touch && start) {
-                        const dx = Math.abs(touch.clientX - start.x);
-                        const dy = Math.abs(touch.clientY - start.y);
-                        if (dx > 10 || dy > 10) {
-                          clearPreviewTimer();
-                        }
-                      }
-                    }}
-                    onTouchCancel={() => clearPreviewTimer()}
-                    onClick={() => handleLaunchVideo(v)}
-                    className="flex flex-col rounded-xl overflow-hidden bg-[#141418] cursor-pointer active:scale-[0.98] transition-transform group"
-                  >
-                    <div className="relative aspect-[16/10] w-full overflow-hidden bg-black">
-                      <ProgressiveImage
-                        src={videoThumb}
-                        alt={v.title}
-                        priority={idx < 6}
-                        containerClassName="relative w-full h-full overflow-hidden bg-[#18181f]"
-                        className="w-full h-full object-cover"
-                        fallback={
-                          <span className="w-8 h-8 rounded-[6px] border-2 border-white/30 flex items-center justify-center text-xs font-black text-white/40">
-                            E
-                          </span>
-                        }
-                      />
-
-                      {isPreviewActive && activePreviewData?.url && (
-                        <video
-                          key={`${v.id}-${activePreviewData.url}`}
-                          src={activePreviewData.url}
-                          autoPlay
-                          muted
-                          loop={activePreviewData.isClip}
-                          playsInline
-                          preload="metadata"
-                          onLoadedMetadata={(e) => {
-                            const vidEl = e.currentTarget;
-                            if (activePreviewData.startSec > 0 && Number.isFinite(vidEl.duration) && vidEl.duration > activePreviewData.startSec + 2) {
-                              try { vidEl.currentTime = activePreviewData.startSec; } catch {}
-                            }
-                          }}
-                          onPlaying={() => setPreviewPlayingId(v.id)}
-                          onTimeUpdate={(e) => {
-                            if (!activePreviewData.isClip && activePreviewData.endSec > 0) {
-                              const vidEl = e.currentTarget;
-                              if (vidEl.currentTime >= activePreviewData.endSec) {
-                                try {
-                                  vidEl.currentTime = activePreviewData.startSec;
-                                  vidEl.play().catch(() => {});
-                                } catch {}
-                              }
-                            }
-                          }}
-                          onError={() => {
-                            setPreviewPlayingId((cur) => (cur === v.id ? null : cur));
-                            setActivePreviewData((cur) => (cur?.id === v.id ? null : cur));
-                          }}
-                          className={`absolute inset-0 w-full h-full object-cover z-[1] pointer-events-none transition-opacity duration-200 ${
-                            isPreviewVisible ? 'opacity-100' : 'opacity-0'
-                          }`}
-                        />
-                      )}
-
-                      <div className="absolute inset-0 bg-gradient-to-t from-black/70 via-transparent to-black/25 pointer-events-none z-[2]" />
-
-                      {/* Top-right white rounded duration badge */}
-                      <span className="absolute top-1.5 right-1.5 z-10 px-1.5 py-0.5 rounded-[5px] bg-white/95 text-black text-[9.5px] font-black leading-none shadow">
-                        {v.duration || 'HD'}
-                      </span>
-
-                      {/* Top-left subtle fav toggle */}
-                      <button
-                        type="button"
-                        onClick={(e) => toggleAdultFav(e, v)}
-                        className="absolute top-1.5 left-1.5 z-10 p-1 rounded-full bg-black/55 text-white/85 hover:text-rose-400 cursor-pointer"
-                        aria-label="Favori"
-                      >
-                        <Heart className={`w-3.5 h-3.5 ${fav ? 'fill-rose-500 text-rose-500' : ''}`} />
-                      </button>
-
-                      {/* Bottom-right live preview indicator */}
-                      {isPreviewVisible ? (
-                        <span className="absolute bottom-1.5 right-1.5 z-10 inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-rose-600/90 text-white text-[8.5px] font-black uppercase tracking-wider shadow">
-                          <Play className="w-2 h-2 fill-current" />
-                          Aperçu
-                        </span>
-                      ) : null}
-                    </div>
-
-                    <div className="px-2 py-2">
-                      <p className="text-[11.5px] font-bold text-white line-clamp-2 leading-snug">
-                        {v.title}
-                      </p>
-                    </div>
-                  </div>
-                );
-              })}
+            <div onTouchMove={handleGridTouchMove} className="grid grid-cols-2 gap-3">
+              {displayedVideos.map((v, idx) => (
+                <AdultPreviewCard
+                  key={v.id}
+                  video={v}
+                  index={idx}
+                  isActiveCard={activePreviewId === v.id}
+                  previewData={activePreviewData}
+                  isPreviewPlaying={previewPlayingId === v.id}
+                  registerCardRef={registerCardRef}
+                  onActivate={activateCard}
+                  onDeactivate={deactivateCard}
+                  onPreviewPlaying={handlePreviewPlaying}
+                  onPreviewError={handlePreviewError}
+                  onClick={handleLaunchVideo}
+                  showFavoriteButton
+                  isFavorite={isAdultFav(v.id)}
+                  onToggleFavorite={toggleAdultFav}
+                />
+              ))}
             </div>
           )}
 

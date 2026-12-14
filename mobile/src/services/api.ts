@@ -11,7 +11,26 @@ import {
 
 const API_STORAGE_KEY = 'swimbox_custom_api_url';
 const CATALOG_CACHE_KEY = 'swimbox_firestore_catalog_cache';
+const AUTH_TOKEN_KEY = 'koda_auth_token';
 const DEFAULT_NATIVE_API_URL = 'https://koda-edge-api.koda-app-stream.workers.dev';
+
+export function getAuthToken(): string {
+  try {
+    return localStorage.getItem(AUTH_TOKEN_KEY) || '';
+  } catch {
+    return '';
+  }
+}
+
+export function setAuthToken(token: string | null): void {
+  try {
+    if (!token) {
+      localStorage.removeItem(AUTH_TOKEN_KEY);
+    } else {
+      localStorage.setItem(AUTH_TOKEN_KEY, token);
+    }
+  } catch {}
+}
 
 export function getBaseApiUrl(): string {
   if (typeof window !== 'undefined') {
@@ -44,6 +63,14 @@ async function resilientJsonRequest(
   if (Capacitor.isNativePlatform() && base !== DEFAULT_NATIVE_API_URL) {
     candidates.push(DEFAULT_NATIVE_API_URL);
   }
+  const token = getAuthToken();
+  const reqHeaders: Record<string, string> = {};
+  if (options.body !== undefined) {
+    reqHeaders['Content-Type'] = 'application/json';
+  }
+  if (token) {
+    reqHeaders['Authorization'] = `Bearer ${token}`;
+  }
 
   for (const b of candidates) {
     const url = `${b}${path}`;
@@ -52,7 +79,7 @@ async function resilientJsonRequest(
         const res = await CapacitorHttp.request({
           url,
           method,
-          headers: { 'Content-Type': 'application/json' },
+          headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
           data: options.body,
           connectTimeout: 8000,
           readTimeout: 8000,
@@ -64,7 +91,7 @@ async function resilientJsonRequest(
       } else {
         const res = await fetch(url, {
           method,
-          headers: options.body ? { 'Content-Type': 'application/json' } : undefined,
+          headers: Object.keys(reqHeaders).length > 0 ? reqHeaders : undefined,
           body: options.body ? JSON.stringify(options.body) : undefined,
           cache: 'no-store',
         });
@@ -91,52 +118,93 @@ export function setBaseApiUrl(url: string) {
 export const DEFAULT_VIP_PLANS: SubscriptionPlan[] = [
   {
     id: 'free',
-    name: 'Standard Gratuit',
-    price: '0€',
-    billingPeriod: 'Pour toujours',
-    badge: 'Actuel',
+    name: 'Mode Gratuit',
+    price: '0 €',
+    billingPeriod: 'Gratuit',
+    badge: 'Gratuit',
     popular: false,
     features: [
-      'Qualité Standard HD 720p',
-      'Accès au catalogue de base',
-      'Publicités vidéo actives',
-      '1 écran simultané',
-      'Lecture en streaming uniquement'
+      'Accès aux films, séries, animés & dramas',
+      'Zone adulte accessible (avec publicités)',
+      'Qualité Standard HD (jusqu’à 720p)',
+      'Téléchargements limités (2 / jour)',
     ]
   },
   {
     id: 'vip-monthly',
-    name: 'Pass VIP Illimité',
-    price: '4,99€',
+    name: 'Koda PRO',
+    price: '1,99 € / mois',
     billingPeriod: 'par mois',
-    badge: 'Le Plus Populaire',
+    badge: 'Recommandé',
     popular: true,
     features: [
-      '🛡️ 100% ZÉRO PUBLICITÉ GARANTIE',
-      'Qualité 4K Ultra HD & Dolby Atmos',
-      'Serveurs VIP Dédiés ultra-rapides',
-      'Téléchargement hors-ligne illimité',
-      'Multi-écrans (jusqu\'à 4 appareils simultanés)',
-      'Accès anticipé aux nouveaux films & séries'
-    ]
-  },
-  {
-    id: 'vip-yearly',
-    name: 'Pass VIP Annuel',
-    price: '39,99€',
-    billingPeriod: 'par an (2 mois offerts)',
-    badge: 'Meilleure Offre',
-    popular: false,
-    features: [
-      '🛡️ 100% ZÉRO PUBLICITÉ GARANTIE',
-      'Qualité 4K Ultra HD & Son Cinéma',
-      'Tous les avantages VIP Mensuel',
-      'Économisez 33% sur l\'année',
-      'Badge VIP exclusif sur votre profil',
-      'Support prioritaire 24/7'
+      '🛡️ Zéro publicité dans toute l’application',
+      '🔞 Accès illimité sans publicité à la zone adulte',
+      '🎬 Meilleures résolutions vidéo (Full HD & 4K)',
+      '📥 Téléchargements hors-ligne illimités',
+      '⚡ Accès complet aux fonctionnalités PRO',
     ]
   }
 ];
+
+export interface RemoteCommercialConfig {
+  plans: SubscriptionPlan[];
+  commercializationEnabled: boolean;
+  currency: string;
+  referencePrice: number;
+  requireVipFor4K: boolean;
+  freeMode: {
+    adsEnabled: boolean;
+    adultZoneAccessible: boolean;
+    adultZoneAdsEnabled: boolean;
+    adultDailyVideoLimit: number;
+    maxResolution: string;
+    maxDailyDownloads: number;
+  };
+  proMode: {
+    noAds: boolean;
+    adultZoneUnlimited: boolean;
+    maxResolution: string;
+    unlimitedDownloads: boolean;
+    maxDailyDownloads: number;
+  };
+  liveTvConfig: {
+    enabled: boolean;
+    status: 'coming_soon' | 'live';
+    title: string;
+    message: string;
+  };
+}
+
+export const DEFAULT_COMMERCIAL_CONFIG: RemoteCommercialConfig = {
+  plans: DEFAULT_VIP_PLANS,
+  commercializationEnabled: true,
+  currency: '€',
+  referencePrice: 1.99,
+  requireVipFor4K: true,
+  freeMode: {
+    adsEnabled: true,
+    adultZoneAccessible: true,
+    adultZoneAdsEnabled: true,
+    adultDailyVideoLimit: 0,
+    maxResolution: '720p',
+    maxDailyDownloads: 2,
+  },
+  proMode: {
+    noAds: true,
+    adultZoneUnlimited: true,
+    maxResolution: '4K',
+    unlimitedDownloads: true,
+    maxDailyDownloads: 999,
+  },
+  liveTvConfig: {
+    enabled: true,
+    status: 'coming_soon',
+    title: 'La télévision en direct arrive bientôt !',
+    message:
+      'Préparez-vous à découvrir des milliers de chaînes du monde entier : actualités, divertissement, sport, cinéma et bien plus encore, dans plusieurs langues.',
+  },
+};
 
 export function normalizeRawItem(raw: any, index: number = 0): MediaItem {
   const genres: string[] = Array.isArray(raw.genres)
@@ -317,7 +385,34 @@ export async function authenticateAccount(
   payload: { username?: string; email: string; password: string }
 ): Promise<{ ok: boolean; data: any }> {
   const endpoint = mode === 'register' ? '/api/auth/register' : '/api/auth/login';
-  return await resilientJsonRequest(endpoint, { method: 'POST', body: payload });
+  const res = await resilientJsonRequest(endpoint, { method: 'POST', body: payload });
+  if (res.ok && res.data?.token) {
+    setAuthToken(String(res.data.token));
+  }
+  return res;
+}
+
+export async function fetchPaymentConfig(): Promise<{
+  success: boolean;
+  provider: string;
+  configured: boolean;
+  methods: string[];
+  currency: string;
+  plans?: Array<{ id: string; label: string; amountFcfa: number; durationHours: number }>;
+}> {
+  try {
+    const res = await resilientJsonRequest('/api/payments/config');
+    if (res.ok && res.data?.success) {
+      return res.data;
+    }
+  } catch {}
+  return {
+    success: false,
+    provider: 'sasspay',
+    configured: false,
+    methods: ['MTN MoMo', 'Orange Money'],
+    currency: 'FCFA',
+  };
 }
 
 export async function fetchRealComments(mediaId: string): Promise<RealComment[]> {
@@ -610,33 +705,63 @@ export async function fetchMovieBoxOrganizedSections(): Promise<{
   };
 }
 
-export async function fetchSubscriptionPlans(): Promise<SubscriptionPlan[]> {
+export async function fetchRemoteCommercialConfig(): Promise<RemoteCommercialConfig> {
   const base = getBaseApiUrl();
   try {
-    const res = await fetch(`${base}/api/app-config`);
+    const res = await fetch(`${base}/api/app-config`, { cache: 'no-store' });
     if (res.ok) {
       const data = await res.json();
-      if (data?.config?.subscriptionConfig?.plans?.length > 0) {
-        return data.config.subscriptionConfig.plans.map((p: any) => ({
-          id: p.id,
-          name: p.name,
-          price: p.price || '4,99€',
-          billingPeriod: p.price?.includes('an') ? 'par an' : 'par mois',
-          badge: p.badge || (p.id.includes('year') ? 'Meilleure Offre' : 'Recommandé'),
-          popular: Boolean(p.popular || p.id.includes('month')),
-          features: Array.isArray(p.features) ? p.features : [
-            '🛡️ 100% SANS PUBLICITÉ',
-            'Streaming Haute Définition 4K & Dolby Audio',
-            'Téléchargement haute vitesse illimité',
-            'Accès immédiat à toutes les nouveautés'
-          ]
+      const sub = data?.config?.subscriptionConfig || {};
+      const liveTv = data?.config?.liveTvConfig || {};
+      const rawPlans = Array.isArray(sub.plans) && sub.plans.length > 0 ? sub.plans : DEFAULT_VIP_PLANS;
+      const mappedPlans: SubscriptionPlan[] = rawPlans
+        .filter((p: any) => p && p.enabled !== false)
+        .map((p: any) => ({
+          id: String(p.id),
+          name: String(p.name || 'Koda PRO'),
+          price: String(p.price || '1,99 € / mois'),
+          billingPeriod:
+            p.billingPeriod ||
+            (String(p.id) === 'free'
+              ? 'Gratuit'
+              : String(p.price || '').includes('an')
+                ? 'par an'
+                : 'par mois'),
+          badge: p.badge || (String(p.id) === 'free' ? 'Gratuit' : 'Recommandé'),
+          popular: Boolean(p.popular || (String(p.id) !== 'free' && String(p.id).includes('month'))),
+          features: Array.isArray(p.features) ? p.features : DEFAULT_VIP_PLANS[1].features,
         }));
-      }
+
+      return {
+        plans: mappedPlans.length > 0 ? mappedPlans : DEFAULT_VIP_PLANS,
+        commercializationEnabled: sub.enabled !== false,
+        currency: String(sub.currency || '€'),
+        referencePrice: Number(sub.referencePrice ?? 1.99),
+        requireVipFor4K: Boolean(sub.requireVipFor4K),
+        freeMode: {
+          ...DEFAULT_COMMERCIAL_CONFIG.freeMode,
+          ...(sub.freeMode || {}),
+          adultDailyVideoLimit: 0,
+        },
+        proMode: {
+          ...DEFAULT_COMMERCIAL_CONFIG.proMode,
+          ...(sub.proMode || {}),
+        },
+        liveTvConfig: {
+          ...DEFAULT_COMMERCIAL_CONFIG.liveTvConfig,
+          ...liveTv,
+        },
+      };
     }
   } catch (e) {
-    console.warn('[API] Erreur chargement des plans VIP distants', e);
+    console.warn('[API] Erreur chargement config commerciale distante', e);
   }
-  return DEFAULT_VIP_PLANS;
+  return DEFAULT_COMMERCIAL_CONFIG;
+}
+
+export async function fetchSubscriptionPlans(): Promise<SubscriptionPlan[]> {
+  const cfg = await fetchRemoteCommercialConfig();
+  return cfg.plans;
 }
 
 export async function pingBackOffice(): Promise<{ ok: boolean; message: string; latencyMs: number }> {

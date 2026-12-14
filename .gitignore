@@ -2,6 +2,13 @@ node_modules/
 dist/
 *.apk
 *.log
+.env
+.env.*
+!.env.example
+*.db
+*.db-wal
+*.db-shm
+backoffice/data/koda.db*
 scratch/
 scratch_*.js
 scratch_*.cjs

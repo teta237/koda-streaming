@@ -5,65 +5,17 @@ import { PlatformLogoStrip, PlatformMiniBadge } from '../components/PlatformLogo
 import { MediaRow } from '../components/MediaRow';
 import { Play, Search, X } from 'lucide-react';
 import { optimizeImageUrl } from '../utils/imageOptim';
+import {
+  isAnimeSamaItem,
+  isSwimmingItem,
+  isDramaShort,
+  isClassicSeries,
+  isClassicMovie,
+} from '../utils/mediaClassification';
 
-const isAnimeItem = (m: MediaItem) => {
-  const g = (m.genres || []).map((x) => x.toLowerCase());
-  const t = (m.title || '').toLowerCase();
-  return (
-    g.some((x) => ['animation', 'anime', 'manga', 'japanim'].includes(x)) ||
-    ['solo leveling', 'demon slayer', 'jujutsu', 'dandadan', 'attack on titan', 'naruto', 'one piece', 'bleach', 'chainsaw', 'kaiju', 'frieren', 'death note', 'spy x family', 'blue lock', 'steps'].some((k) => t.includes(k))
-  );
-};
-
-const isSwimmingItem = (m: MediaItem) => {
-  const g = (m.genres || []).map((x) => x.toLowerCase());
-  return g.some((x) => ['crawl', 'brasse', 'papillon', 'natation', 'swim', 'technique', 'respiration'].includes(x));
-};
-
-const isDramaShort = (m: MediaItem): boolean => {
-  const t = (m.title || '').toLowerCase();
-  const g = (m.genres || []).map((x) => x.toLowerCase());
-  return (
-    m.id.startsWith('flextv-') ||
-    m.id.startsWith('dramapops-') ||
-    m.id.startsWith('reelshort-') ||
-    m.id.startsWith('shortmax-') ||
-    m.id.startsWith('drama-short-') ||
-    m.type === ('short-drama' as any) ||
-    m.category === 'drama-short' ||
-    m.category === 'drama' ||
-    g.some((x) => ['short drama', 'drama short', 'shorts', 'short', 'dramabox', 'dramawave', 'netshort', 'mini-série', 'vertical', 'flextv', 'reelshort'].includes(x)) ||
-    Boolean(m.isShortDrama) ||
-    t.includes('drama') ||
-    t.includes('ceo') ||
-    t.includes('heiress') ||
-    t.includes('billionaire') ||
-    t.includes('wedding takeover') ||
-    t.includes('operation love')
-  );
-};
-
-const isRealSeries = (m: MediaItem): boolean => {
-  if (isAnimeItem(m) || isSwimmingItem(m) || isDramaShort(m)) return false;
-  const t = (m.title || '').toLowerCase();
-  const orig = (m.originalTitle || '').toLowerCase();
-
-  if (/\b(film|movie|le\s*film)\b/i.test(t) || /\b(film|movie)\b/i.test(orig)) {
-    return false;
-  }
-  if (Array.isArray(m.seasons) && m.seasons.length > 0 && m.seasons.some((s) => Array.isArray(s.episodes) && s.episodes.length > 0)) {
-    return true;
-  }
-  if (/\b(saison\s*\d+|season\s*\d+|s\d+\b)/i.test(t)) {
-    return true;
-  }
-  return m.type === 'series' && !t.includes('film') && !t.includes('movie');
-};
-
-const isRealMovie = (m: MediaItem): boolean => {
-  if (isAnimeItem(m) || isSwimmingItem(m) || isDramaShort(m)) return false;
-  return !isRealSeries(m);
-};
+const isAnimeItem = isAnimeSamaItem;
+const isRealSeries = isClassicSeries;
+const isRealMovie = isClassicMovie;
 
 interface HomeScreenProps {
   catalog: MediaItem[];

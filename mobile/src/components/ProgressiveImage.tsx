@@ -12,6 +12,12 @@ interface ProgressiveImageProps {
   onLoadComplete?: () => void;
 }
 
+function appendRetryParam(url: string, retryCount: number): string {
+  if (retryCount <= 0 || !url) return url;
+  const sep = url.includes('?') ? '&' : '?';
+  return `${url}${sep}r=${retryCount}`;
+}
+
 export const ProgressiveImage: React.FC<ProgressiveImageProps> = React.memo(({
   src,
   alt,
@@ -23,24 +29,39 @@ export const ProgressiveImage: React.FC<ProgressiveImageProps> = React.memo(({
   onLoadComplete,
 }) => {
   const containerRef = useRef<HTMLDivElement>(null);
+  const retryTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [shouldLoad, setShouldLoad] = useState<boolean>(priority);
   const [loaded, setLoaded] = useState<boolean>(false);
   const [errored, setErrored] = useState<boolean>(false);
   const [triedProxy, setTriedProxy] = useState<boolean>(false);
+  const [retryCount, setRetryCount] = useState<number>(0);
 
   const cleanSrc = String(src || '').trim();
-  const effectiveSrc = triedProxy && cleanSrc
-    ? `${getBaseApiUrl()}/api/proxy-image?url=${encodeURIComponent(cleanSrc)}`
-    : cleanSrc;
+  const baseUrl =
+    triedProxy && cleanSrc
+      ? `${getBaseApiUrl()}/api/proxy-image?url=${encodeURIComponent(cleanSrc)}`
+      : cleanSrc;
+  const effectiveSrc = appendRetryParam(baseUrl, retryCount);
 
   useEffect(() => {
+    if (retryTimerRef.current) {
+      clearTimeout(retryTimerRef.current);
+      retryTimerRef.current = null;
+    }
     setLoaded(false);
     setErrored(false);
     setTriedProxy(false);
+    setRetryCount(0);
     if (priority) {
       setShouldLoad(true);
     }
   }, [cleanSrc, priority]);
+
+  useEffect(() => {
+    return () => {
+      if (retryTimerRef.current) clearTimeout(retryTimerRef.current);
+    };
+  }, []);
 
   useEffect(() => {
     if (priority || shouldLoad) return;
@@ -57,7 +78,7 @@ export const ProgressiveImage: React.FC<ProgressiveImageProps> = React.memo(({
           observer.disconnect();
         }
       },
-      { rootMargin: '220px 0px' }
+      { rootMargin: '400px 0px' }
     );
 
     observer.observe(el);
@@ -65,6 +86,16 @@ export const ProgressiveImage: React.FC<ProgressiveImageProps> = React.memo(({
   }, [priority, shouldLoad]);
 
   const handleError = () => {
+    if (retryCount < 2) {
+      const nextRetry = retryCount + 1;
+      const delayMs = nextRetry === 1 ? 700 : 1800;
+      if (retryTimerRef.current) clearTimeout(retryTimerRef.current);
+      retryTimerRef.current = setTimeout(() => {
+        retryTimerRef.current = null;
+        setRetryCount(nextRetry);
+      }, delayMs);
+      return;
+    }
     if (
       enableProxyFallback &&
       !triedProxy &&
@@ -73,6 +104,7 @@ export const ProgressiveImage: React.FC<ProgressiveImageProps> = React.memo(({
       !cleanSrc.includes('/api/adult/thumb/')
     ) {
       setTriedProxy(true);
+      setRetryCount(0);
       return;
     }
     setErrored(true);

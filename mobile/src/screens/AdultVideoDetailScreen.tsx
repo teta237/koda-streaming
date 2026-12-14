@@ -45,6 +45,7 @@ import {
   playWithNativeExoPlayer,
 } from '../services/nativeVideoPlayer';
 import { setNativeOrientation } from '../services/otaUpdate';
+import { getUserSettings, resolveMaxHlsHeightCap } from '../services/userSettings';
 import {
   enqueueVideoDownload,
   subscribeActiveDownloads,
@@ -52,6 +53,7 @@ import {
 } from '../services/videoDownloader';
 import { getOfflineDownloadById } from '../services/downloadsDb';
 import { ProgressiveImage } from '../components/ProgressiveImage';
+import { AdultPreviewCard, useAdultGrazePreview } from '../components/AdultPreviewCard';
 import { AdConfig } from '../types';
 
 const ADULT_FAV_KEY = 'koda_adult_favorites_v1';
@@ -150,6 +152,7 @@ export const AdultVideoDetailScreen: React.FC<AdultVideoDetailScreenProps> = ({
   // Similar Videos (>= 9, diversified across categories)
   const [similarVideos, setSimilarVideos] = useState<AdultVideoItem[]>([]);
   const [loadingSimilar, setLoadingSimilar] = useState<boolean>(true);
+  const similarPreview = useAdultGrazePreview(similarVideos, !loadingSimilar && similarVideos.length > 0);
 
   const embedUrl = useMemo(() => getAdultEmbedUrl(video), [video]);
   const thumbUrl = useMemo(() => resolveAdultThumbUrl(video.thumbnail), [video.thumbnail]);
@@ -393,13 +396,15 @@ export const AdultVideoDetailScreen: React.FC<AdultVideoDetailScreenProps> = ({
 
     const isHls = resolvedStreamUrl.includes('.m3u8') || resolvedStreamUrl.includes('type=hls');
     if (isHls && Hls.isSupported()) {
+      const uSettings = getUserSettings();
+      const heightCap = resolveMaxHlsHeightCap(uSettings);
       const hls = new Hls({
         enableWorker: true,
         lowLatencyMode: false,
-        startFragPrefetch: true,
+        startFragPrefetch: !uSettings.dataSaver,
         startPosition: isPornhubSource ? 5 : -1,
-        maxBufferLength: 30,
-        maxMaxBufferLength: 60,
+        maxBufferLength: uSettings.dataSaver ? 10 : 15,
+        maxMaxBufferLength: uSettings.dataSaver ? 20 : 30,
         manifestLoadingTimeOut: 9000,
         fragLoadingTimeOut: 12000,
       });
@@ -407,6 +412,15 @@ export const AdultVideoDetailScreen: React.FC<AdultVideoDetailScreenProps> = ({
       hls.loadSource(resolvedStreamUrl);
       hls.attachMedia(vid);
       hls.on(Hls.Events.MANIFEST_PARSED, () => {
+        if (heightCap && Array.isArray(hls.levels) && hls.levels.length > 1) {
+          let targetIdx = 0;
+          for (let li = 0; li < hls.levels.length; li++) {
+            const h = Number(hls.levels[li]?.height || 0);
+            if (h > 0 && h <= heightCap) targetIdx = li;
+          }
+          hls.autoLevelCapping = targetIdx;
+          hls.currentLevel = targetIdx;
+        }
         setIsBuffering(false);
         vid.play().then(() => setIsPlaying(true)).catch(() => {});
       });
@@ -606,12 +620,7 @@ export const AdultVideoDetailScreen: React.FC<AdultVideoDetailScreenProps> = ({
   };
 
   const handleOpenSimilar = (nextVid: AdultVideoItem) => {
-    const proOnly = Boolean(adultProConfig?.proOnly);
-    const limit = adultProConfig?.freeVideoLimit ?? 3;
-    if (hasExceededAdultFreeQuota(proOnly, isVip, limit, nextVid.id)) {
-      setShowProUpgradeModal(true);
-      return;
-    }
+    similarPreview.clearPreview();
     recordAdultWatchedId(nextVid.id);
     onSelectVideo(nextVid);
   };
@@ -962,43 +971,24 @@ export const AdultVideoDetailScreen: React.FC<AdultVideoDetailScreenProps> = ({
               ))}
             </div>
           ) : (
-            <div className="grid grid-cols-2 gap-3">
-              {similarVideos.map((sim, idx) => {
-                const simThumb = resolveAdultThumbUrl(sim.thumbnail);
-                return (
-                  <div
-                    key={sim.id}
-                    onClick={() => handleOpenSimilar(sim)}
-                    className="flex flex-col rounded-xl overflow-hidden bg-[#141418] border border-white/5 cursor-pointer active:scale-[0.98] transition-transform"
-                  >
-                    <div className="relative aspect-[16/10] w-full overflow-hidden bg-black">
-                      <ProgressiveImage
-                        src={simThumb}
-                        alt={sim.title}
-                        priority={idx < 4}
-                        containerClassName="relative w-full h-full overflow-hidden bg-[#18181f]"
-                        className="w-full h-full object-cover"
-                        fallback={
-                          <span className="w-8 h-8 rounded-[6px] border-2 border-white/30 flex items-center justify-center text-xs font-black text-white/40">
-                            18+
-                          </span>
-                        }
-                      />
-                      <span className="absolute top-1.5 right-1.5 z-10 px-1.5 py-0.5 rounded bg-black/80 text-white text-[9px] font-black">
-                        {sim.duration || 'HD'}
-                      </span>
-                      <span className="absolute bottom-1.5 left-1.5 z-10 px-1.5 py-0.5 rounded bg-black/75 text-emerald-300 text-[8.5px] font-bold">
-                        {sim.categoryLabel}
-                      </span>
-                    </div>
-                    <div className="p-2">
-                      <p className="text-[11px] font-bold text-white line-clamp-2 leading-snug">
-                        {sim.title}
-                      </p>
-                    </div>
-                  </div>
-                );
-              })}
+            <div onTouchMove={similarPreview.handleGridTouchMove} className="grid grid-cols-2 gap-3">
+              {similarVideos.map((sim, idx) => (
+                <AdultPreviewCard
+                  key={sim.id}
+                  video={sim}
+                  index={idx}
+                  isActiveCard={similarPreview.activePreviewId === sim.id}
+                  previewData={similarPreview.activePreviewData}
+                  isPreviewPlaying={similarPreview.previewPlayingId === sim.id}
+                  registerCardRef={similarPreview.registerCardRef}
+                  onActivate={similarPreview.activateCard}
+                  onDeactivate={similarPreview.deactivateCard}
+                  onPreviewPlaying={similarPreview.handlePreviewPlaying}
+                  onPreviewError={similarPreview.handlePreviewError}
+                  onClick={handleOpenSimilar}
+                  showCategoryBadge
+                />
+              ))}
             </div>
           )}
         </div>

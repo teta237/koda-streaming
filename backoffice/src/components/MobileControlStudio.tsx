@@ -46,16 +46,43 @@ interface AppConfig {
     dismissible: boolean;
     actionUrl: string;
   };
+  liveTvConfig?: {
+    enabled: boolean;
+    status: 'coming_soon' | 'live';
+    title: string;
+    message: string;
+  };
   subscriptionConfig: {
     enabled: boolean;
     currency: string;
+    referencePrice?: number;
     requireVipFor4K: boolean;
     trialDays: number;
+    freeMode?: {
+      adsEnabled: boolean;
+      adultZoneAccessible: boolean;
+      adultZoneAdsEnabled: boolean;
+      adultDailyVideoLimit: number;
+      maxResolution: string;
+      maxDailyDownloads: number;
+    };
+    proMode?: {
+      noAds: boolean;
+      adultZoneUnlimited: boolean;
+      maxResolution: string;
+      unlimitedDownloads: boolean;
+      maxDailyDownloads: number;
+    };
     plans: Array<{
       id: string;
       name: string;
+      priceAmount?: number;
       price: string;
+      billingPeriod?: string;
       badge: string;
+      popular?: boolean;
+      enabled?: boolean;
+      durationHours?: number;
       features: string[];
     }>;
   };
@@ -1297,93 +1324,487 @@ export const MobileControlStudio: React.FC<MobileControlStudioProps> = ({ showTo
         </div>
       )}
 
-      {/* TAB 5: VIP SUBSCRIPTIONS & MONETIZATION */}
-      {activeTab === 'vip' && (
-        <div className="bg-[#12141d] border border-zinc-800/80 rounded-2xl p-6 space-y-6 max-w-3xl">
-          <div>
-            <h3 className="font-bebas text-2xl text-white tracking-wide flex items-center gap-2">
-              <Crown className="w-5 h-5 text-yellow-400" />
-              GESTION DES ABONNEMENTS VIP & MONÉTISATION
-            </h3>
-            <p className="text-xs text-zinc-400 mt-1">
-              Activez les offres d'abonnements pour débloquer les serveurs Ultra HD 4K, supprimer les publicités et générer des revenus récurrents.
-            </p>
-          </div>
+      {/* TAB 5: VIP SUBSCRIPTIONS, FREE/PRO MODES & LIVE TV READINESS */}
+      {activeTab === 'vip' && (() => {
+        const sub = config.subscriptionConfig;
+        const currency = sub.currency || '€';
+        const refPrice = typeof sub.referencePrice === 'number' ? sub.referencePrice : 1.99;
+        const freeMode = {
+          adsEnabled: sub.freeMode?.adsEnabled !== false,
+          adultZoneAccessible: sub.freeMode?.adultZoneAccessible !== false,
+          adultZoneAdsEnabled: sub.freeMode?.adultZoneAdsEnabled !== false,
+          adultDailyVideoLimit: 0,
+          maxResolution: sub.freeMode?.maxResolution || '720p',
+          maxDailyDownloads: typeof sub.freeMode?.maxDailyDownloads === 'number' ? sub.freeMode.maxDailyDownloads : 2,
+        };
+        const proMode = {
+          noAds: sub.proMode?.noAds !== false,
+          adultZoneUnlimited: sub.proMode?.adultZoneUnlimited !== false,
+          maxResolution: sub.proMode?.maxResolution || '4K',
+          unlimitedDownloads: sub.proMode?.unlimitedDownloads !== false,
+          maxDailyDownloads: typeof sub.proMode?.maxDailyDownloads === 'number' ? sub.proMode.maxDailyDownloads : 999,
+        };
+        const liveTv = {
+          enabled: config.liveTvConfig?.enabled !== false,
+          status: (config.liveTvConfig?.status || 'coming_soon') as 'coming_soon' | 'live',
+          title: config.liveTvConfig?.title || 'La télévision en direct arrive bientôt !',
+          message:
+            config.liveTvConfig?.message ||
+            'Préparez-vous à découvrir des milliers de chaînes du monde entier : actualités, divertissement, sport, cinéma et bien plus encore, dans plusieurs langues.',
+        };
 
-          <div className="p-4 rounded-xl bg-black/50 border border-zinc-800 space-y-4">
-            <div className="flex items-center justify-between">
-              <div>
-                <span className="text-xs font-bold text-white block">Activer le module Abonnements VIP</span>
-                <span className="text-[11px] text-zinc-400">Affiche l'onglet VIP et les offres d'abonnement sur l'application mobile.</span>
+        const formatPriceLabel = (amount: number, cur: string, period = 'par mois') => {
+          const formatted = amount === 0 ? '0' : amount.toFixed(2).replace('.', ',');
+          const suffix = period.includes('an') ? '/ an' : period.includes('sem') ? '/ sem.' : '/ mois';
+          return `${formatted} ${cur} ${suffix}`;
+        };
+
+        const updateSub = (patch: Partial<AppConfig['subscriptionConfig']>) => {
+          setConfig({
+            ...config,
+            subscriptionConfig: { ...sub, ...patch },
+          });
+        };
+
+        const updatePlan = (idx: number, patch: Partial<AppConfig['subscriptionConfig']['plans'][number]>) => {
+          const nextPlans = sub.plans.map((p, i) => (i === idx ? { ...p, ...patch } : p));
+          updateSub({ plans: nextPlans });
+        };
+
+        return (
+          <div className="space-y-6 max-w-4xl">
+            <div className="bg-[#12141d] border border-zinc-800/80 rounded-2xl p-6 space-y-6">
+              <div className="flex flex-wrap items-start justify-between gap-4">
+                <div>
+                  <h3 className="font-bebas text-2xl text-white tracking-wide flex items-center gap-2">
+                    <Crown className="w-5 h-5 text-yellow-400" />
+                    ABONNEMENTS DYNAMIQUES &amp; MODES GRATUIT / PRO
+                  </h3>
+                  <p className="text-xs text-zinc-400 mt-1">
+                    Pilotez le prix de référence (1,99 € par défaut), la devise, la commercialisation et les droits Gratuit / PRO sans modifier le code source.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={handleSaveConfig}
+                  disabled={isSaving}
+                  className="px-4 py-2 rounded-xl bg-yellow-500 hover:bg-yellow-400 text-black font-bold text-xs flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                >
+                  <Save className="w-3.5 h-3.5" />
+                  {isSaving ? 'Enregistrement...' : 'Enregistrer les offres'}
+                </button>
               </div>
-              <label className="relative inline-flex items-center cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={config.subscriptionConfig.enabled}
-                  onChange={(e) => setConfig({
-                    ...config,
-                    subscriptionConfig: { ...config.subscriptionConfig, enabled: e.target.checked }
-                  })}
-                  className="sr-only peer"
-                />
-                <div className="w-11 h-6 bg-zinc-800 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-zinc-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-yellow-500" />
-              </label>
-            </div>
 
-            <div className="flex items-center justify-between pt-3 border-t border-zinc-800/80">
-              <div>
-                <span className="text-xs font-bold text-white block">Réserver la 4K Ultra HD aux membres VIP</span>
-                <span className="text-[11px] text-zinc-400">Les utilisateurs gratuits regardent en 720p/1080p standard.</span>
+              {/* Global Commercialization & Pricing Controls */}
+              <div className="p-4 rounded-xl bg-black/50 border border-zinc-800 space-y-4">
+                <div className="flex items-center justify-between gap-4">
+                  <div>
+                    <span className="text-xs font-bold text-white block">Activer la commercialisation des abonnements PRO</span>
+                    <span className="text-[11px] text-zinc-400">
+                      Désactiver masque les nouveaux achats mais ne supprime ni ne révoque jamais les abonnements PRO déjà actifs.
+                    </span>
+                  </div>
+                  <label className="relative inline-flex items-center cursor-pointer shrink-0">
+                    <input
+                      type="checkbox"
+                      checked={sub.enabled}
+                      onChange={(e) => updateSub({ enabled: e.target.checked })}
+                      className="sr-only peer"
+                    />
+                    <div className="w-11 h-6 bg-zinc-800 rounded-full peer peer-checked:after:translate-x-full after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-yellow-500" />
+                  </label>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-3 border-t border-zinc-800/80">
+                  <div>
+                    <label className="block text-[11px] font-bold text-zinc-300 mb-1">
+                      Prix de référence PRO
+                    </label>
+                    <input
+                      type="number"
+                      step="0.01"
+                      min="0"
+                      value={refPrice}
+                      onChange={(e) => {
+                        const val = Math.max(0, parseFloat(e.target.value) || 0);
+                        const nextPlans = sub.plans.map((p) =>
+                          p.id !== 'free' && (p.id.includes('month') || p.id === 'vip')
+                            ? { ...p, priceAmount: val, price: formatPriceLabel(val, currency, p.billingPeriod || 'par mois') }
+                            : p
+                        );
+                        updateSub({ referencePrice: val, plans: nextPlans });
+                      }}
+                      className="w-full px-3 py-2 rounded-lg bg-zinc-900 border border-zinc-700 text-sm text-white font-mono"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-bold text-zinc-300 mb-1">
+                      Devise affichée
+                    </label>
+                    <select
+                      value={currency}
+                      onChange={(e) => {
+                        const nextCur = e.target.value;
+                        const nextPlans = sub.plans.map((p) => {
+                          const amt = typeof p.priceAmount === 'number' ? p.priceAmount : p.id === 'free' ? 0 : refPrice;
+                          return { ...p, price: formatPriceLabel(amt, nextCur, p.billingPeriod || 'par mois') };
+                        });
+                        updateSub({ currency: nextCur, plans: nextPlans });
+                      }}
+                      className="w-full px-3 py-2 rounded-lg bg-zinc-900 border border-zinc-700 text-sm text-white"
+                    >
+                      <option value="€">Euro (€)</option>
+                      <option value="$">Dollar ($)</option>
+                      <option value="FCFA">FCFA</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-bold text-zinc-300 mb-1">
+                      Réserver la 4K aux membres PRO
+                    </label>
+                    <button
+                      type="button"
+                      onClick={() => updateSub({ requireVipFor4K: !sub.requireVipFor4K })}
+                      className={`w-full px-3 py-2 rounded-lg text-xs font-bold border cursor-pointer ${
+                        sub.requireVipFor4K
+                          ? 'bg-yellow-500/20 border-yellow-500/40 text-yellow-300'
+                          : 'bg-zinc-900 border-zinc-700 text-zinc-400'
+                      }`}
+                    >
+                      {sub.requireVipFor4K ? 'Oui (4K réservée PRO)' : 'Non (4K ouverte à tous)'}
+                    </button>
+                  </div>
+                </div>
               </div>
-              <label className="relative inline-flex items-center cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={config.subscriptionConfig.requireVipFor4K}
-                  onChange={(e) => setConfig({
-                    ...config,
-                    subscriptionConfig: { ...config.subscriptionConfig, requireVipFor4K: e.target.checked }
-                  })}
-                  className="sr-only peer"
-                />
-                <div className="w-11 h-6 bg-zinc-800 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-zinc-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-yellow-500" />
-              </label>
-            </div>
-          </div>
 
-          {/* Subscription Plans Preview */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            {config.subscriptionConfig.plans.map((plan, pIdx) => (
-              <div
-                key={plan.id}
-                className={`p-5 rounded-2xl border ${
-                  plan.id === 'vip' ? 'bg-gradient-to-b from-yellow-950/20 to-black border-yellow-500/40' : 'bg-black/40 border-zinc-800'
-                } space-y-3`}
-              >
+              {/* Two Modes Configuration: Gratuit vs PRO */}
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div className="p-4 rounded-xl bg-black/45 border border-zinc-800 space-y-3">
+                  <div className="flex items-center justify-between">
+                    <h4 className="text-sm font-extrabold text-white">Mode Gratuit</h4>
+                    <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-zinc-800 text-zinc-300">
+                      Zone Adulte illimitée + Pubs
+                    </span>
+                  </div>
+
+                  <label className="flex items-center justify-between text-xs text-zinc-300">
+                    <span>Publicités actives (appli globale)</span>
+                    <input
+                      type="checkbox"
+                      checked={freeMode.adsEnabled}
+                      onChange={(e) => updateSub({ freeMode: { ...freeMode, adsEnabled: e.target.checked } })}
+                      className="accent-yellow-500 w-4 h-4"
+                    />
+                  </label>
+
+                  <label className="flex items-center justify-between text-xs text-zinc-300">
+                    <span>Zone adulte accessible en mode gratuit</span>
+                    <input
+                      type="checkbox"
+                      checked={freeMode.adultZoneAccessible}
+                      onChange={(e) => updateSub({ freeMode: { ...freeMode, adultZoneAccessible: e.target.checked } })}
+                      className="accent-yellow-500 w-4 h-4"
+                    />
+                  </label>
+
+                  <label className="flex items-center justify-between text-xs text-zinc-300">
+                    <span>Diffuser des publicités en Zone Adulte</span>
+                    <input
+                      type="checkbox"
+                      checked={freeMode.adultZoneAdsEnabled}
+                      onChange={(e) => updateSub({ freeMode: { ...freeMode, adultZoneAdsEnabled: e.target.checked } })}
+                      className="accent-yellow-500 w-4 h-4"
+                    />
+                  </label>
+
+                  <div className="grid grid-cols-2 gap-2 pt-1">
+                    <div>
+                      <label className="block text-[10px] text-zinc-400 mb-1">Résolution max gratuite</label>
+                      <select
+                        value={freeMode.maxResolution}
+                        onChange={(e) => updateSub({ freeMode: { ...freeMode, maxResolution: e.target.value } })}
+                        className="w-full px-2.5 py-1.5 rounded-lg bg-zinc-900 border border-zinc-700 text-xs text-white"
+                      >
+                        <option value="480p">480p</option>
+                        <option value="720p">720p HD</option>
+                        <option value="1080p">1080p Full HD</option>
+                      </select>
+                    </div>
+                    <div>
+                      <label className="block text-[10px] text-zinc-400 mb-1">Téléchargements / jour</label>
+                      <input
+                        type="number"
+                        min="0"
+                        max="100"
+                        value={freeMode.maxDailyDownloads}
+                        onChange={(e) =>
+                          updateSub({
+                            freeMode: { ...freeMode, maxDailyDownloads: Math.max(0, parseInt(e.target.value, 10) || 0) },
+                          })
+                        }
+                        className="w-full px-2.5 py-1.5 rounded-lg bg-zinc-900 border border-zinc-700 text-xs text-white font-mono"
+                      />
+                    </div>
+                  </div>
+                  <p className="text-[10px] text-emerald-400/90">
+                    Aucune limite quotidienne de visionnage en Zone Adulte (accès libre avec publicités).
+                  </p>
+                </div>
+
+                <div className="p-4 rounded-xl bg-gradient-to-b from-yellow-950/20 to-black/60 border border-yellow-500/35 space-y-3">
+                  <div className="flex items-center justify-between">
+                    <h4 className="text-sm font-extrabold text-yellow-300 flex items-center gap-1.5">
+                      <Crown className="w-4 h-4" />
+                      Mode PRO
+                    </h4>
+                    <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-yellow-500/20 text-yellow-300">
+                      Vérifié côté serveur
+                    </span>
+                  </div>
+
+                  <label className="flex items-center justify-between text-xs text-zinc-200">
+                    <span>Suppression totale des publicités (appli + Zone Adulte)</span>
+                    <input
+                      type="checkbox"
+                      checked={proMode.noAds}
+                      onChange={(e) => updateSub({ proMode: { ...proMode, noAds: e.target.checked } })}
+                      className="accent-yellow-500 w-4 h-4"
+                    />
+                  </label>
+
+                  <label className="flex items-center justify-between text-xs text-zinc-200">
+                    <span>Accès illimité sans pub à la Zone Adulte</span>
+                    <input
+                      type="checkbox"
+                      checked={proMode.adultZoneUnlimited}
+                      onChange={(e) => updateSub({ proMode: { ...proMode, adultZoneUnlimited: e.target.checked } })}
+                      className="accent-yellow-500 w-4 h-4"
+                    />
+                  </label>
+
+                  <label className="flex items-center justify-between text-xs text-zinc-200">
+                    <span>Téléchargements hors-ligne illimités</span>
+                    <input
+                      type="checkbox"
+                      checked={proMode.unlimitedDownloads}
+                      onChange={(e) => updateSub({ proMode: { ...proMode, unlimitedDownloads: e.target.checked } })}
+                      className="accent-yellow-500 w-4 h-4"
+                    />
+                  </label>
+
+                  <div className="pt-1">
+                    <label className="block text-[10px] text-zinc-400 mb-1">Résolution maximale PRO</label>
+                    <select
+                      value={proMode.maxResolution}
+                      onChange={(e) => updateSub({ proMode: { ...proMode, maxResolution: e.target.value } })}
+                      className="w-full px-2.5 py-1.5 rounded-lg bg-zinc-900 border border-zinc-700 text-xs text-white"
+                    >
+                      <option value="1080p">1080p Full HD</option>
+                      <option value="4K">4K Ultra HD</option>
+                    </select>
+                  </div>
+                </div>
+              </div>
+
+              {/* Editable Subscription Plans */}
+              <div className="space-y-3">
                 <div className="flex items-center justify-between">
-                  <span className="font-bebas text-lg text-white">{plan.name}</span>
-                  <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-yellow-400/20 text-yellow-300">
-                    {plan.badge}
-                  </span>
+                  <h4 className="text-xs font-extrabold uppercase tracking-wider text-zinc-300">
+                    Offres affichées dans l&apos;application mobile
+                  </h4>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const nextId = `pro-plan-${Date.now()}`;
+                      updateSub({
+                        plans: [
+                          ...sub.plans,
+                          {
+                            id: nextId,
+                            name: 'Koda PRO Annuel',
+                            priceAmount: Number((refPrice * 10).toFixed(2)),
+                            price: formatPriceLabel(Number((refPrice * 10).toFixed(2)), currency, 'par an'),
+                            billingPeriod: 'par an',
+                            badge: 'Économie',
+                            enabled: true,
+                            durationHours: 8760,
+                            features: [
+                              'Zéro publicité dans toute l’application',
+                              'Zone adulte illimitée sans publicité',
+                              'Résolutions 4K Ultra HD & téléchargements illimités',
+                            ],
+                          },
+                        ],
+                      });
+                    }}
+                    className="px-3 py-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-[11px] font-bold text-white cursor-pointer"
+                  >
+                    + Ajouter une offre
+                  </button>
                 </div>
 
-                <div className="font-mono text-2xl font-bold text-white">
-                  {plan.price}
-                </div>
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  {sub.plans.map((plan, pIdx) => (
+                    <div
+                      key={plan.id}
+                      className={`p-4 rounded-2xl border ${
+                        plan.id !== 'free'
+                          ? 'bg-gradient-to-b from-yellow-950/20 to-black border-yellow-500/40'
+                          : 'bg-black/40 border-zinc-800'
+                      } space-y-3`}
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <input
+                          type="text"
+                          value={plan.name}
+                          onChange={(e) => updatePlan(pIdx, { name: e.target.value })}
+                          className="bg-zinc-900 border border-zinc-700 rounded-lg px-2.5 py-1 text-sm font-bold text-white w-full"
+                        />
+                        <label className="flex items-center gap-1 text-[10px] text-zinc-300 shrink-0">
+                          <input
+                            type="checkbox"
+                            checked={plan.enabled !== false}
+                            onChange={(e) => updatePlan(pIdx, { enabled: e.target.checked })}
+                            className="accent-yellow-500"
+                          />
+                          Actif
+                        </label>
+                      </div>
 
-                <ul className="space-y-1.5 text-[11px] text-zinc-400">
-                  {plan.features.map((f, fIdx) => (
-                    <li key={fIdx} className="flex items-center gap-2">
-                      <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-                      <span>{f}</span>
-                    </li>
+                      <div className="grid grid-cols-2 gap-2">
+                        <div>
+                          <label className="block text-[10px] text-zinc-400 mb-0.5">Prix affiché</label>
+                          <input
+                            type="text"
+                            value={plan.price}
+                            onChange={(e) => updatePlan(pIdx, { price: e.target.value })}
+                            className="w-full px-2.5 py-1.5 rounded-lg bg-zinc-900 border border-zinc-700 text-xs font-mono text-white"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-[10px] text-zinc-400 mb-0.5">Badge</label>
+                          <input
+                            type="text"
+                            value={plan.badge || ''}
+                            onChange={(e) => updatePlan(pIdx, { badge: e.target.value })}
+                            className="w-full px-2.5 py-1.5 rounded-lg bg-zinc-900 border border-zinc-700 text-xs text-yellow-300"
+                          />
+                        </div>
+                      </div>
+
+                      <div>
+                        <label className="block text-[10px] text-zinc-400 mb-0.5">
+                          Avantages (1 ligne = 1 avantage)
+                        </label>
+                        <textarea
+                          rows={4}
+                          value={(plan.features || []).join('\n')}
+                          onChange={(e) =>
+                            updatePlan(pIdx, {
+                              features: e.target.value
+                                .split('\n')
+                                .map((l) => l.trim())
+                                .filter(Boolean),
+                            })
+                          }
+                          className="w-full px-2.5 py-1.5 rounded-lg bg-zinc-900 border border-zinc-700 text-[11px] text-zinc-200 leading-relaxed"
+                        />
+                      </div>
+
+                      {plan.id !== 'free' && sub.plans.length > 2 && (
+                        <button
+                          type="button"
+                          onClick={() => updateSub({ plans: sub.plans.filter((_, i) => i !== pIdx) })}
+                          className="text-[10px] text-rose-400 hover:underline cursor-pointer"
+                        >
+                          Supprimer cette offre
+                        </button>
+                      )}
+                    </div>
                   ))}
-                </ul>
+                </div>
               </div>
-            ))}
-          </div>
+            </div>
 
-        </div>
-      )}
+            {/* Live TV (IPTV) Readiness Card */}
+            <div className="bg-[#12141d] border border-zinc-800/80 rounded-2xl p-6 space-y-4">
+              <div className="flex items-center justify-between gap-4">
+                <div>
+                  <h3 className="font-bebas text-2xl text-white tracking-wide flex items-center gap-2">
+                    <Radio className="w-5 h-5 text-emerald-400" />
+                    RUBRIQUE TÉLÉVISION EN DIRECT (IPTV)
+                  </h3>
+                  <p className="text-xs text-zinc-400 mt-1">
+                    Contrôlez l&apos;affichage de la rubrique Télévision en direct dans le menu latéral et son message d&apos;attente avant le déploiement IPTV.
+                  </p>
+                </div>
+                <label className="relative inline-flex items-center cursor-pointer shrink-0">
+                  <input
+                    type="checkbox"
+                    checked={liveTv.enabled}
+                    onChange={(e) =>
+                      setConfig({
+                        ...config,
+                        liveTvConfig: { ...liveTv, enabled: e.target.checked },
+                      })
+                    }
+                    className="sr-only peer"
+                  />
+                  <div className="w-11 h-6 bg-zinc-800 rounded-full peer peer-checked:after:translate-x-full after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-emerald-500" />
+                </label>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div>
+                  <label className="block text-[11px] font-bold text-zinc-300 mb-1">Statut</label>
+                  <select
+                    value={liveTv.status}
+                    onChange={(e) =>
+                      setConfig({
+                        ...config,
+                        liveTvConfig: { ...liveTv, status: e.target.value as 'coming_soon' | 'live' },
+                      })
+                    }
+                    className="w-full px-3 py-2 rounded-lg bg-zinc-900 border border-zinc-700 text-xs text-white"
+                  >
+                    <option value="coming_soon">Bientôt disponible</option>
+                    <option value="live">Actif (LIVE)</option>
+                  </select>
+                </div>
+                <div className="sm:col-span-2">
+                  <label className="block text-[11px] font-bold text-zinc-300 mb-1">Titre affiché</label>
+                  <input
+                    type="text"
+                    value={liveTv.title}
+                    onChange={(e) =>
+                      setConfig({
+                        ...config,
+                        liveTvConfig: { ...liveTv, title: e.target.value },
+                      })
+                    }
+                    className="w-full px-3 py-2 rounded-lg bg-zinc-900 border border-zinc-700 text-xs text-white"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-[11px] font-bold text-zinc-300 mb-1">Message de présentation</label>
+                <textarea
+                  rows={2}
+                  value={liveTv.message}
+                  onChange={(e) =>
+                    setConfig({
+                      ...config,
+                      liveTvConfig: { ...liveTv, message: e.target.value },
+                    })
+                  }
+                  className="w-full px-3 py-2 rounded-lg bg-zinc-900 border border-zinc-700 text-xs text-zinc-200"
+                />
+              </div>
+            </div>
+          </div>
+        );
+      })()}
     </div>
   );
 };

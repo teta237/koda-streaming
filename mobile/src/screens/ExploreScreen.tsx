@@ -1,8 +1,19 @@
 import React, { useState, useMemo, useEffect } from 'react';
 import { MediaItem } from '../types';
-import { Search, X } from 'lucide-react';
+import { Search, X, ArrowLeft } from 'lucide-react';
 import { MediaPosterCard } from '../components/MediaPosterCard';
 import { HeroBanner } from '../components/HeroBanner';
+import {
+  isAnimeSamaItem,
+  isAnyAnimeOrAnimation,
+  isClassicMovie,
+  isClassicSeries,
+  isDramaShort,
+  isSwimmingItem,
+  normalizeCategoryKey,
+} from '../utils/mediaClassification';
+
+export type ExploreDefaultType = 'all' | 'movie' | 'series' | 'anime' | 'drama-short';
 
 interface ExploreScreenProps {
   catalog: MediaItem[];
@@ -12,26 +23,42 @@ interface ExploreScreenProps {
   onOpenSearch?: () => void;
   onOpenAccount?: () => void;
   onOpenNotifications?: () => void;
+  onBack?: () => void;
   unreadNotificationsCount?: number;
   isVip?: boolean;
   initialCategory?: string;
-  defaultType?: 'all' | 'movie' | 'series' | 'drama-short';
+  defaultType?: ExploreDefaultType;
+  pageTitle?: string;
 }
 
-const CATEGORIES = [
+const GENERAL_CATEGORIES = [
   { id: 'all', name: 'Tous les genres' },
-  { id: 'drama-short', name: '🔥 Dramas & Shorts' },
-  { id: 'romance', name: '❤️ Romance & Drame' },
   { id: 'action', name: '⚡ Action & Aventure' },
-  { id: 'sci-fi', name: '🚀 Science-Fiction' },
-  { id: 'fantastique', name: '✨ Fantastique & Sorts' },
-  { id: 'horreur', name: '👻 Horreur & Épouvante' },
   { id: 'thriller', name: '🕵️ Thriller & Enquête' },
-  { id: 'animation', name: '⛩️ Animation & Mangas' },
+  { id: 'sci-fi', name: '🚀 Science-Fiction' },
+  { id: 'horreur', name: '👻 Horreur & Épouvante' },
+  { id: 'romance', name: '❤️ Romance & Drame' },
+  { id: 'fantastique', name: '✨ Fantastique & Sorts' },
   { id: 'comedie', name: '😂 Comédie' },
+  { id: '4k', name: '💎 4K Ultra HD' },
+  { id: 'boxoffice', name: '🔥 Box-Office 2026' },
+  { id: 'animation', name: '⛩️ Animés & Mangas' },
   { id: 'documentaire', name: '🎬 Documentaires' },
   { id: 'famille', name: '👨‍👩‍👧 Famille & Jeunesse' },
+  { id: 'drama-short', name: '📱 Dramas & Shorts' },
   { id: 'natation', name: '🏊 Natation' },
+];
+
+const ANIME_CATEGORIES = [
+  { id: 'all', name: 'Tous les Animés & Mangas' },
+  { id: 'shonen', name: '🔥 Shōnen' },
+  { id: 'action', name: '⚡ Action & Combat' },
+  { id: 'fantastique', name: '✨ Fantastique & Isekai' },
+  { id: 'sci-fi', name: '🚀 Sci-Fi & Mecha' },
+  { id: 'romance', name: '❤️ Romance & Drame' },
+  { id: 'thriller', name: '🕵️ Thriller & Mystère' },
+  { id: 'horreur', name: '👻 Horreur & Seinen' },
+  { id: 'comedie', name: '😂 Comédie' },
 ];
 
 export const ExploreScreen: React.FC<ExploreScreenProps> = ({
@@ -42,61 +69,109 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
   onOpenSearch,
   onOpenAccount,
   onOpenNotifications,
+  onBack,
   unreadNotificationsCount = 0,
   isVip = false,
   initialCategory = 'all',
   defaultType = 'all',
+  pageTitle,
 }) => {
   const [searchQuery, setSearchQuery] = useState<string>('');
-  const [selectedCategory, setSelectedCategory] = useState<string>(initialCategory);
-  const [typeFilter, setTypeFilter] = useState<'all' | 'movie' | 'series' | 'drama-short'>(defaultType);
+  const [selectedCategory, setSelectedCategory] = useState<string>(() =>
+    normalizeCategoryKey(initialCategory)
+  );
+  const [typeFilter, setTypeFilter] = useState<ExploreDefaultType>(defaultType);
 
   useEffect(() => {
     setTypeFilter(defaultType);
   }, [defaultType]);
 
   useEffect(() => {
-    if (initialCategory) {
-      setSelectedCategory(initialCategory);
-    }
+    setSelectedCategory(normalizeCategoryKey(initialCategory || 'all'));
   }, [initialCategory]);
 
+  const categoryPills = defaultType === 'anime' ? ANIME_CATEGORIES : GENERAL_CATEGORIES;
+
   const filteredItems = useMemo(() => {
-    return catalog.filter((item) => {
+    const matches = catalog.filter((item) => {
       // 1. Text search
       if (searchQuery.trim() !== '') {
         const q = searchQuery.toLowerCase();
         const matchesTitle = (item.title || '').toLowerCase().includes(q);
         const matchesSynopsis = (item.synopsis || '').toLowerCase().includes(q);
-        const matchesGenre = item.genres?.some((g) => g.toLowerCase().includes(q));
+        const matchesGenre = (item.genres || []).some((g) => g.toLowerCase().includes(q));
         if (!matchesTitle && !matchesSynopsis && !matchesGenre) return false;
       }
 
-      // 2. Type filter (movie / series / drama-short)
-      if (typeFilter !== 'all') {
-        const isShort = item.category === 'drama-short' || (item as any).isShortDrama || item.id?.startsWith('dramawave-') || item.id?.startsWith('flextv-');
-        if (typeFilter === 'drama-short' && !isShort) return false;
-        if (typeFilter === 'series' && (item.type !== 'series' || isShort)) return false;
-        if (typeFilter === 'movie' && item.type !== 'movie') return false;
+      const shortItem = isDramaShort(item);
+      const animeSama = isAnimeSamaItem(item);
+
+      // 2. Type filter (movie / series / anime / drama-short)
+      if (typeFilter === 'drama-short' && !shortItem) return false;
+      if (typeFilter === 'anime' && !animeSama) return false;
+      if (typeFilter === 'movie' && !isClassicMovie(item)) return false;
+      if (typeFilter === 'series') {
+        if (shortItem || animeSama) return false;
+        if (!isClassicSeries(item)) return false;
       }
 
-      // 3. Strict Category filter (Ensuring Science-Fiction does NOT mix with Horror!)
+      // 3. Category filter
       if (selectedCategory !== 'all') {
-        const cat = selectedCategory.toLowerCase();
-        const genres = item.genres.map((g) => g.toLowerCase());
+        const cat = normalizeCategoryKey(selectedCategory);
+        const genres = (item.genres || []).map((g) => g.toLowerCase());
         const title = (item.title || '').toLowerCase();
-        const isShort = item.category === 'drama-short' || (item as any).isShortDrama || item.id?.startsWith('dramawave-') || item.id?.startsWith('flextv-');
+
+        if (cat === 'movies') return isClassicMovie(item);
+        if (cat === 'series') return isClassicSeries(item);
 
         if (cat === 'drama-short') {
-          return isShort || genres.some((g) => g.includes('short') || g.includes('dramawave') || g.includes('flextv'));
+          return (
+            shortItem ||
+            genres.some((g) => g.includes('short') || g.includes('dramawave') || g.includes('flextv'))
+          );
+        }
+
+        if (cat === 'animation') {
+          return animeSama;
+        }
+
+        if (cat === '4k') {
+          if (shortItem || isSwimmingItem(item)) return false;
+          return Boolean(item.quality?.includes('4K')) || (item.rating || 0) >= 8.5;
+        }
+
+        if (cat === 'boxoffice') {
+          if (shortItem || isSwimmingItem(item)) return false;
+          return (item.year || 0) >= 2024 || Boolean(item.featured);
+        }
+
+        if (cat === 'shonen') {
+          return genres.some((g) => g.includes('shonen') || g.includes('shōnen'));
+        }
+
+        if (cat === 'action') {
+          return genres.some(
+            (g) => g.includes('action') || g.includes('aventure') || g.includes('combat') || g.includes('guerre')
+          );
         }
 
         if (cat === 'romance') {
-          return genres.some((g) => g.includes('romance') || g.includes('drame') || g.includes('amour') || g.includes('drama'));
+          return genres.some(
+            (g) => g.includes('romance') || g.includes('drame') || g.includes('amour') || g.includes('drama')
+          );
         }
 
         if (cat === 'fantastique') {
-          return genres.some((g) => g.includes('fantastique') || g.includes('fantasy') || g.includes('magie') || g.includes('sorts')) || title.includes('sorts');
+          return (
+            genres.some(
+              (g) =>
+                g.includes('fantastique') ||
+                g.includes('fantasy') ||
+                g.includes('magie') ||
+                g.includes('isekai') ||
+                g.includes('sorts')
+            ) || title.includes('sorts')
+          );
         }
 
         if (cat === 'documentaire') {
@@ -104,37 +179,33 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
         }
 
         if (cat === 'famille') {
-          return genres.some((g) => g.includes('famille') || g.includes('jeunesse') || g.includes('enfant'));
+          return genres.some((g) => g.includes('famille') || g.includes('familial') || g.includes('jeunesse') || g.includes('enfant'));
         }
 
-        const isAnime = genres.some((g) => ['animation', 'animé', 'anime', 'manga', 'japanim', 'dessin animé'].includes(g)) ||
-                        ['gintama', 'lupin', 'simpson', 'toy story', 'pat’ patrouille', 'minion', 'mario', 'lego', 'avatar', 'demon slayer', 'jujutsu', 'solo leveling', 'steps', 'arcane'].some(k => title.includes(k));
+        const isAnyAnime = isAnyAnimeOrAnimation(item);
 
         if (cat === 'horreur') {
-          if (isAnime) return false;
-          if (['fast & furious', 'top gun', 'simpson', 'tafiti', 'conan'].some(k => title.includes(k))) return false;
-          const isHorror = genres.some((g) => g === 'horreur' || g === 'épouvante' || g === 'epouvante') ||
-                           ['saw', 'conjuring', 'insidious', 'smile', 'nosferatu', 'scream', 'terrifier', 'halloween', 'anacondas', 'pitfall', 'nuit barbare'].some(k => title.includes(k));
-          const isSciFiOnly = genres.some((g) => ['science-fiction', 'sci-fi'].includes(g)) && !isHorror;
-          if (isSciFiOnly) return false;
+          if (defaultType !== 'anime' && isAnyAnime) return false;
+          const isHorror =
+            genres.some((g) => g.includes('horreur') || g.includes('épouvante') || g.includes('epouvante') || g.includes('seinen')) ||
+            ['saw', 'conjuring', 'insidious', 'smile', 'nosferatu', 'scream', 'terrifier', 'halloween', 'anacondas', 'pitfall'].some((k) =>
+              title.includes(k)
+            );
           return isHorror;
         }
 
         if (cat === 'sci-fi') {
-          if (isAnime) return false;
-          const isSciFi = genres.some((g) => ['science-fiction', 'sci-fi', 'sf', 'spatial', 'cyberpunk'].includes(g)) ||
-                          ['star wars', 'dune', 'matrix', 'blade runner', 'interstellar'].some(k => title.includes(k));
-          const isHorror = genres.some((g) => g === 'horreur' || g === 'épouvante');
-          if (isHorror && !isSciFi) return false;
-          return isSciFi;
-        }
-
-        if (cat === 'animation') {
-          return isAnime;
+          if (defaultType !== 'anime' && isAnyAnime) return false;
+          return (
+            genres.some((g) => ['science-fiction', 'sci-fi', 'sf', 'spatial', 'cyberpunk', 'mecha'].some((k) => g.includes(k))) ||
+            ['star wars', 'dune', 'matrix', 'blade runner', 'interstellar'].some((k) => title.includes(k))
+          );
         }
 
         if (cat === 'thriller') {
-          return genres.some((g) => g.includes('thriller') || g.includes('policier') || g.includes('crime') || g.includes('enquête'));
+          return genres.some(
+            (g) => g.includes('thriller') || g.includes('policier') || g.includes('crime') || g.includes('enquête') || g.includes('mystère')
+          );
         }
 
         if (cat === 'comedie') {
@@ -142,30 +213,49 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
         }
 
         if (cat === 'natation') {
-          return genres.some((g) => g.includes('crawl') || g.includes('brasse') || g.includes('papillon') || g.includes('natation') || g.includes('technique'));
+          return isSwimmingItem(item);
         }
 
-        return genres.some((g) => g.includes(cat));
+        return genres.some((g) => g.includes(cat)) || title.includes(cat);
       }
 
       return true;
     });
-  }, [catalog, searchQuery, selectedCategory, typeFilter]);
+
+    // Prioritize classic live-action TV series first on Séries view
+    if (defaultType === 'series' || typeFilter === 'series') {
+      return [...matches].sort((a, b) => {
+        const aAnim = isAnyAnimeOrAnimation(a) ? 1 : 0;
+        const bAnim = isAnyAnimeOrAnimation(b) ? 1 : 0;
+        if (aAnim !== bAnim) return aAnim - bAnim;
+        return (b.year || 0) - (a.year || 0);
+      });
+    }
+
+    return matches;
+  }, [catalog, searchQuery, selectedCategory, typeFilter, defaultType]);
 
   const heroItems = useMemo(() => {
-    if (defaultType !== 'movie' && defaultType !== 'series') return [];
-    return catalog
-      .filter((item) => {
-        const isShort = item.category === 'drama-short' || (item as any).isShortDrama || item.id?.startsWith('dramawave-') || item.id?.startsWith('flextv-');
-        if (isShort) return false;
-        return defaultType === 'movie' ? item.type === 'movie' : item.type === 'series';
-      })
-      .slice(0, 6);
-  }, [catalog, defaultType]);
+    if (defaultType !== 'movie' && defaultType !== 'series' && defaultType !== 'anime') return [];
+    return filteredItems.slice(0, 6);
+  }, [filteredItems, defaultType]);
+
+  const activeCategoryObj = categoryPills.find((c) => c.id === selectedCategory);
+  const resolvedHeading =
+    pageTitle ||
+    (defaultType === 'anime'
+      ? 'Animés & Mangas'
+      : defaultType === 'movie'
+        ? 'Films'
+        : defaultType === 'series'
+          ? 'Séries TV'
+          : activeCategoryObj && selectedCategory !== 'all'
+            ? activeCategoryObj.name
+            : 'Explorer le catalogue');
 
   return (
     <div className="w-full min-h-screen pb-24 max-w-md mx-auto select-none bg-black">
-      {/* Top Hero Slider strictly filtered to Movies (on Films tab) or Series (on Séries tab), hidden during search */}
+      {/* Top Hero Slider strictly filtered to current section */}
       {!searchQuery.trim() && heroItems.length > 0 && (
         <div className="mb-3">
           <HeroBanner
@@ -185,109 +275,139 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
       )}
 
       <div className="px-3.5 pt-2">
-      {/* Title (épuré style Netflix) */}
-      <div className="mb-3 flex items-center justify-between">
-        <h1 className="text-lg font-black text-white tracking-tight">
-          {defaultType === 'movie' ? 'Films' : defaultType === 'series' ? 'Séries TV' : 'Catégories'}
-        </h1>
-        <span className="text-[11px] text-slate-400 font-medium">
-          {filteredItems.length} titre{filteredItems.length > 1 ? 's' : ''}
-        </span>
-      </div>
+        {/* Title Row */}
+        <div className="mb-3 flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2 min-w-0">
+            {onBack && (
+              <button
+                type="button"
+                onClick={onBack}
+                className="p-1.5 rounded-xl bg-white/10 hover:bg-white/15 text-white active:scale-95 transition-transform cursor-pointer shrink-0"
+                aria-label="Retour"
+              >
+                <ArrowLeft className="w-4 h-4" />
+              </button>
+            )}
+            <div className="min-w-0">
+              <h1 className="text-lg font-black text-white tracking-tight truncate">
+                {resolvedHeading}
+              </h1>
+              {defaultType === 'anime' && (
+                <p className="text-[10px] text-emerald-400/90 font-semibold">
+                  Source unifiée Anime-Sama • Animés &amp; Mangas
+                </p>
+              )}
+            </div>
+          </div>
+          <span className="text-[11px] text-slate-400 font-medium shrink-0">
+            {filteredItems.length} titre{filteredItems.length > 1 ? 's' : ''}
+          </span>
+        </div>
 
-      {/* Single Clean Search Bar */}
-      <div className="relative mb-3">
-        <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
-        <input
-          type="text"
-          value={searchQuery}
-          onChange={(e) => setSearchQuery(e.target.value)}
-          placeholder={
-            defaultType === 'movie'
-              ? 'Rechercher un film...'
-              : defaultType === 'series'
-                ? 'Rechercher une série...'
-                : 'Rechercher un film, une série...'
-          }
-          className="w-full py-2 pl-9 pr-8 rounded-full bg-[#1b2230] text-xs text-white placeholder-slate-400 focus:outline-none"
-        />
-        {searchQuery && (
-          <button
-            onClick={() => setSearchQuery('')}
-            className="absolute right-2.5 top-1/2 -translate-y-1/2 w-5 h-5 rounded-full bg-white/10 flex items-center justify-center text-slate-300"
-          >
-            <X className="w-3 h-3" />
-          </button>
-        )}
-      </div>
-
-      {/* Type Filter Pills (only shown in generic Explore mode) */}
-      {defaultType === 'all' && (
-        <div className="flex items-center gap-1.5 mb-2.5 overflow-x-auto no-scrollbar">
-          {[
-            { id: 'all', label: 'Tout' },
-            { id: 'movie', label: 'Films' },
-            { id: 'series', label: 'Séries TV' },
-            { id: 'drama-short', label: '🔥 Shorts & Dramas' },
-          ].map((t) => (
+        {/* Single Clean Search Bar */}
+        <div className="relative mb-3">
+          <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
+          <input
+            type="text"
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            placeholder={
+              defaultType === 'anime'
+                ? 'Rechercher un animé ou manga...'
+                : defaultType === 'movie'
+                  ? 'Rechercher un film...'
+                  : defaultType === 'series'
+                    ? 'Rechercher une série...'
+                    : 'Rechercher un film, une série, un animé...'
+            }
+            className="w-full py-2 pl-9 pr-8 rounded-full bg-[#1b2230] text-xs text-white placeholder-slate-400 focus:outline-none"
+          />
+          {searchQuery && (
             <button
-              key={t.id}
-              onClick={() => setTypeFilter(t.id as any)}
-              className={`px-3 py-1 rounded-full text-[11px] font-semibold transition-all whitespace-nowrap ${
-                typeFilter === t.id
-                  ? 'bg-cyan-500 text-black font-extrabold shadow-sm'
-                  : 'bg-[#1b2230] text-slate-300 hover:bg-[#252e40]'
+              onClick={() => setSearchQuery('')}
+              className="absolute right-2.5 top-1/2 -translate-y-1/2 w-5 h-5 rounded-full bg-white/10 flex items-center justify-center text-slate-300"
+            >
+              <X className="w-3 h-3" />
+            </button>
+          )}
+        </div>
+
+        {/* Type Filter Pills (only shown in generic Explore mode) */}
+        {defaultType === 'all' && (
+          <div className="flex items-center gap-1.5 mb-2.5 overflow-x-auto no-scrollbar">
+            {[
+              { id: 'all', label: 'Tout' },
+              { id: 'movie', label: 'Films' },
+              { id: 'series', label: 'Séries TV' },
+              { id: 'anime', label: '⛩️ Animés & Mangas' },
+              { id: 'drama-short', label: '🔥 Shorts & Dramas' },
+            ].map((t) => (
+              <button
+                key={t.id}
+                onClick={() => setTypeFilter(t.id as ExploreDefaultType)}
+                className={`px-3 py-1 rounded-full text-[11px] font-semibold transition-all whitespace-nowrap cursor-pointer ${
+                  typeFilter === t.id
+                    ? 'bg-cyan-500 text-black font-extrabold shadow-sm'
+                    : 'bg-[#1b2230] text-slate-300 hover:bg-[#252e40]'
+                }`}
+              >
+                {t.label}
+              </button>
+            ))}
+          </div>
+        )}
+
+        {/* Category Pills */}
+        <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar mb-3 pb-1">
+          {categoryPills.map((c) => (
+            <button
+              key={c.id}
+              onClick={() => setSelectedCategory(c.id)}
+              className={`px-2.5 py-1 rounded-full text-[10px] font-semibold whitespace-nowrap transition-all cursor-pointer ${
+                selectedCategory === c.id
+                  ? 'bg-emerald-500 text-black font-extrabold'
+                  : 'bg-[#1b2230] text-slate-400 hover:text-white'
               }`}
             >
-              {t.label}
+              {c.name}
             </button>
           ))}
         </div>
-      )}
 
-      {/* Category Pills */}
-      <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar mb-3 pb-1">
-        {CATEGORIES.map((c) => (
-          <button
-            key={c.id}
-            onClick={() => setSelectedCategory(c.id)}
-            className={`px-2.5 py-1 rounded-full text-[10px] font-semibold whitespace-nowrap transition-all ${
-              selectedCategory === c.id
-                ? 'bg-emerald-500 text-black font-extrabold'
-                : 'bg-[#1b2230] text-slate-400 hover:text-white'
-            }`}
-          >
-            {c.name}
-          </button>
-        ))}
-      </div>
+        {/* Results Header */}
+        <div className="text-[11px] text-slate-400 mb-2.5 flex items-center justify-between">
+          <span>
+            {filteredItems.length} résultat{filteredItems.length > 1 ? 's' : ''}
+          </span>
+          {(selectedCategory !== 'all' || (defaultType === 'all' && typeFilter !== 'all')) && (
+            <button
+              onClick={() => {
+                setSelectedCategory('all');
+                if (defaultType === 'all') setTypeFilter('all');
+              }}
+              className="text-cyan-400 hover:underline cursor-pointer"
+            >
+              Réinitialiser
+            </button>
+          )}
+        </div>
 
-      {/* Results Header */}
-      <div className="text-[11px] text-slate-400 mb-2.5 flex items-center justify-between">
-        <span>{filteredItems.length} résultat{filteredItems.length > 1 ? 's' : ''}</span>
-        {selectedCategory !== 'all' && (
-          <button onClick={() => setSelectedCategory('all')} className="text-cyan-400 hover:underline">
-            Réinitialiser
-          </button>
+        {/* Grid of Results */}
+        {filteredItems.length > 0 ? (
+          <div className="grid grid-cols-3 gap-2.5">
+            {filteredItems.map((item) => (
+              <MediaPosterCard
+                key={item.id}
+                item={item}
+                onClick={onSelectMedia}
+              />
+            ))}
+          </div>
+        ) : (
+          <div className="text-center py-16 text-slate-400">
+            <p className="text-xs font-semibold">Aucun média trouvé dans cette catégorie.</p>
+          </div>
         )}
-      </div>
-
-      {/* Grid of Results */}
-      {filteredItems.length > 0 ? (
-        <div className="grid grid-cols-3 gap-2.5">
-          {filteredItems.map((item) => (
-            <MediaPosterCard
-              key={item.id}
-              item={item}
-              onClick={onSelectMedia}
-            />
-          ))}
-        </div>
-      ) : (
-        <div className="text-center py-16 text-slate-400">
-          <p className="text-xs font-semibold">Aucun média trouvé dans cette catégorie.</p>
-        </div>
-      )}
       </div>
     </div>
   );

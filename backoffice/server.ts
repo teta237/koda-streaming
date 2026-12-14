@@ -1,5 +1,5 @@
+import 'dotenv/config';
 import express from 'express';
-import { createServer as createViteServer } from 'vite';
 import path from 'path';
 import https from 'https';
 import http from 'http';
@@ -14,6 +14,24 @@ import { initializeApp, getApps } from 'firebase/app';
 import { getFirestore, collection, doc, setDoc, getDoc, getDocs, deleteDoc, writeBatch } from 'firebase/firestore';
 import { findOfficialCover } from './src/utils/realCovers';
 import { ANIME_SAMA_MASTER_CATALOG, AnimeSamaItem } from './src/data/animeSamaCatalog';
+import {
+  closeDb,
+  dbGetCatalogCount,
+  dbGetKv,
+  dbLogAnalyticsEvent,
+  dbReadAdultVideos,
+  dbReadCatalog,
+  dbReplaceAdultVideos,
+  dbReplaceCatalog,
+  dbSetKv,
+  migrateLegacyJsonToSqlite,
+} from './server/db';
+import { adminAuthGuard, registerAdminLoginRoutes } from './server/auth';
+import { registerAuthAndUserRoutes } from './server/routes/authAndUsers';
+
+migrateLegacyJsonToSqlite();
+
+const ENABLE_FIRESTORE_SYNC = process.env.ENABLE_FIRESTORE_SYNC === 'true';
 
 const app = express();
 app.use(express.json({ limit: '30mb' }));
@@ -41,81 +59,9 @@ app.use((req, res, next) => {
   next();
 });
 
-// Admin Authentication (Username & Password)
-const ADMIN_USER = process.env.ADMIN_USER || 'admin';
-const ADMIN_PASS = process.env.ADMIN_PASS || 'Koda@2026';
-const ADMIN_SECRET = process.env.ADMIN_SECRET || 'koda_admin_hmac_secret_2026';
-
-function createAdminToken(username: string): string {
-  const payload = Buffer.from(JSON.stringify({ u: username, exp: Date.now() + 7 * 24 * 3600 * 1000 })).toString('base64url');
-  const sig = crypto.createHmac('sha256', ADMIN_SECRET).update(payload).digest('base64url');
-  return `${payload}.${sig}`;
-}
-
-function verifyAdminToken(token?: string): string | null {
-  if (!token) return null;
-  const parts = token.split('.');
-  if (parts.length !== 2) return null;
-  const [payload, sig] = parts;
-  const expected = crypto.createHmac('sha256', ADMIN_SECRET).update(payload).digest('base64url');
-  if (sig !== expected) return null;
-  try {
-    const parsed = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8'));
-    if (parsed.exp && Date.now() > parsed.exp) return null;
-    return parsed.u || null;
-  } catch {
-    return null;
-  }
-}
-
-function extractAdminToken(req: express.Request): string {
-  const authHeader = String(req.headers.authorization || '');
-  if (authHeader.startsWith('Bearer ')) return authHeader.slice(7).trim();
-  const cookieHeader = String(req.headers.cookie || '');
-  const match = cookieHeader.match(/(?:^|;\s*)koda_admin_token=([^;]+)/);
-  return match ? decodeURIComponent(match[1]) : '';
-}
-
-app.post('/api/admin/login', (req, res) => {
-  const { username, password } = req.body || {};
-  if (String(username || '').trim() === ADMIN_USER && String(password || '') === ADMIN_PASS) {
-    const token = createAdminToken(ADMIN_USER);
-    res.setHeader('Set-Cookie', `koda_admin_token=${encodeURIComponent(token)}; Path=/; Max-Age=${7 * 24 * 3600}; SameSite=Lax`);
-    return res.json({ success: true, token, username: ADMIN_USER });
-  }
-  return res.status(401).json({ success: false, error: 'Identifiants incorrects' });
-});
-
-app.get('/api/admin/verify', (req, res) => {
-  const token = extractAdminToken(req);
-  const user = verifyAdminToken(token);
-  if (!user) return res.status(401).json({ success: false, authenticated: false });
-  return res.json({ success: true, authenticated: true, username: user });
-});
-
-app.use((req, res, next) => {
-  const p = req.path;
-  const m = req.method.toUpperCase();
-  const isProtectedAdminWrite =
-    (m !== 'GET' && m !== 'OPTIONS' && (
-      p.startsWith('/api/catalog') ||
-      p.startsWith('/api/sources') ||
-      p.startsWith('/api/announcements') ||
-      p.startsWith('/api/animes/purge') ||
-      p === '/api/app-config' ||
-      p === '/api/ad-config' ||
-      p === '/api/mobile/ota/publish' ||
-      p === '/api/french-manga/grab' ||
-      p === '/api/french-manga/batch-grab' ||
-      p.startsWith('/api/adult/admin')
-    ));
-  if (!isProtectedAdminWrite) return next();
-  const token = extractAdminToken(req);
-  if (!verifyAdminToken(token)) {
-    return res.status(401).json({ success: false, error: 'Authentification Back-Office requise' });
-  }
-  next();
-});
+// Modular Admin Authentication & Route Protection
+registerAdminLoginRoutes(app);
+app.use(adminAuthGuard);
 
 // Active online visitors memory map
 const activeVisitors = new Map<string, { id: string; lastPing: number; page?: string; ip?: string; platform?: string }>();
@@ -164,8 +110,8 @@ function markQuotaExceededOnDisk(reasonMsg?: string): void {
 let firestoreQuotaExceeded = isQuotaExceededToday();
 let quotaExceededLogged = firestoreQuotaExceeded;
 
-if (firestoreQuotaExceeded) {
-  console.warn('[Firebase] Daily Firestore write quota is marked exceeded on disk for today. Pausing background Firestore writes. Local JSON storage (catalog_db.json) is 100% operational.');
+if (ENABLE_FIRESTORE_SYNC && firestoreQuotaExceeded) {
+  console.warn('[Firebase] Daily Firestore write quota is marked exceeded on disk for today. Pausing background Firestore writes. SQLite WAL (data/koda.db) is 100% operational.');
 }
 
 function checkQuotaError(err: any): boolean {
@@ -191,10 +137,12 @@ function checkQuotaError(err: any): boolean {
 }
 
 try {
-  const firebaseConfig = JSON.parse(fs.readFileSync(path.resolve('firebase-applet-config.json'), 'utf-8'));
-  const firebaseApp = getApps().length === 0 ? initializeApp(firebaseConfig) : getApps()[0];
-  firestoreDb = getFirestore(firebaseApp, firebaseConfig.firestoreDatabaseId || '(default)');
-  console.log('[Firebase] Cloud Firestore initialized on server. Project:', firebaseConfig.projectId);
+  if (ENABLE_FIRESTORE_SYNC) {
+    const firebaseConfig = JSON.parse(fs.readFileSync(path.resolve('firebase-applet-config.json'), 'utf-8'));
+    const firebaseApp = getApps().length === 0 ? initializeApp(firebaseConfig) : getApps()[0];
+    firestoreDb = getFirestore(firebaseApp, firebaseConfig.firestoreDatabaseId || '(default)');
+    console.log('[Firebase] Cloud Firestore initialized on server. Project:', firebaseConfig.projectId);
+  }
 } catch (err) {
   console.warn('[Firebase] Warning initializing Firestore on server:', err);
 }
@@ -217,7 +165,7 @@ function cleanForFirestore(obj: any): any {
 
 // Helper to asynchronously sync items to Firestore with circuit breaker protection
 function syncItemToFirestore(item: any) {
-  if (!firestoreDb || firestoreQuotaExceeded || isQuotaExceededToday() || !item?.id) return;
+  if (!ENABLE_FIRESTORE_SYNC || !firestoreDb || firestoreQuotaExceeded || isQuotaExceededToday() || !item?.id) return;
   try {
     const cleaned = cleanForFirestore({
       ...item,
@@ -233,7 +181,7 @@ function syncItemToFirestore(item: any) {
 }
 
 async function syncBatchToFirestore(items: any[]) {
-  if (!firestoreDb || firestoreQuotaExceeded || isQuotaExceededToday() || !Array.isArray(items) || items.length === 0) return;
+  if (!ENABLE_FIRESTORE_SYNC || !firestoreDb || firestoreQuotaExceeded || isQuotaExceededToday() || !Array.isArray(items) || items.length === 0) return;
   if (items.length > 50) return;
   try {
     const chunkSize = 20;
@@ -285,7 +233,7 @@ function deleteItemFromFirestore(id: string) {
   const altDocId = docId.startsWith('fs-') ? docId.replace(/^fs-/, '') : `fs-${docId}`;
   addDeletedMediaIds([docId, altDocId]);
 
-  if (firestoreDb) {
+  if (ENABLE_FIRESTORE_SYNC && firestoreDb) {
     const collectionsToClean = ['catalog', 'videos', 'media', 'animes', 'series', 'movies'];
     for (const coll of collectionsToClean) {
       deleteDoc(doc(firestoreDb, coll, docId)).catch(err => {
@@ -308,7 +256,7 @@ function deleteItemFromFirestore(id: string) {
 }
 
 function safeFirestoreSet(collectionName: string, docId: string, data: any) {
-  if (!firestoreDb || firestoreQuotaExceeded || isQuotaExceededToday() || !collectionName || !docId) return;
+  if (!ENABLE_FIRESTORE_SYNC || !firestoreDb || firestoreQuotaExceeded || isQuotaExceededToday() || !collectionName || !docId) return;
   try {
     const cleaned = cleanForFirestore(data);
     let timer: NodeJS.Timeout | null = null;
@@ -338,7 +286,7 @@ function safeFirestoreSet(collectionName: string, docId: string, data: any) {
 }
 
 function safeFirestoreDelete(collectionName: string, docId: string) {
-  if (!firestoreDb || !collectionName || !docId) return;
+  if (!ENABLE_FIRESTORE_SYNC || !firestoreDb || !collectionName || !docId) return;
   try {
     deleteDoc(doc(firestoreDb, collectionName, String(docId))).catch(err => {
       checkQuotaError(err);
@@ -382,10 +330,16 @@ let _deletedMediaIdsCache: Set<string> | null = null;
 function readDeletedMediaIds(): Set<string> {
   if (_deletedMediaIdsCache) return _deletedMediaIdsCache;
   try {
+    const stored = dbGetKv<string[]>('deleted_media_ids', []);
+    if (Array.isArray(stored) && stored.length > 0) {
+      _deletedMediaIdsCache = new Set(stored.map((x) => String(x || '').trim()).filter(Boolean));
+      return _deletedMediaIdsCache;
+    }
     if (fs.existsSync(DELETED_MEDIA_IDS_PATH)) {
       const parsed = JSON.parse(fs.readFileSync(DELETED_MEDIA_IDS_PATH, 'utf8'));
       if (Array.isArray(parsed)) {
         _deletedMediaIdsCache = new Set(parsed.map((x) => String(x || '').trim()).filter(Boolean));
+        dbSetKv('deleted_media_ids', Array.from(_deletedMediaIdsCache));
         return _deletedMediaIdsCache;
       }
     }
@@ -405,12 +359,11 @@ function addDeletedMediaIds(ids: string[]) {
       changed = true;
     }
   }
-  if (!changed && fs.existsSync(DELETED_MEDIA_IDS_PATH)) return;
+  if (!changed) return;
   try {
-    fs.mkdirSync(path.dirname(DELETED_MEDIA_IDS_PATH), { recursive: true });
-    fs.writeFileSync(DELETED_MEDIA_IDS_PATH, JSON.stringify(Array.from(set), null, 2), 'utf8');
+    dbSetKv('deleted_media_ids', Array.from(set));
   } catch (err: any) {
-    console.warn('[Tombstone] Erreur écriture deleted_media_ids.json:', err?.message);
+    console.warn('[Tombstone] Erreur écriture SQLite deleted_media_ids:', err?.message);
   }
 }
 
@@ -419,7 +372,6 @@ let _adminCatalogResponseCache: { raw: Buffer; gzip: Buffer } | null = null;
 let _mobileCatalogResponseCache: { raw: Buffer; gzip: Buffer } | null = null;
 let _mobileCatalogLiteResponseCache: { raw: Buffer; gzip: Buffer } | null = null;
 let _lastBackupCatalogCount = 0;
-let _lastBackupWriteAt = 0;
 let _deferredCatalogBroadcastTimer: NodeJS.Timeout | null = null;
 
 function invalidateResponseCachesOnly() {
@@ -437,33 +389,17 @@ function readCatalogDb(): any[] {
   if (_catalogDbCache) return _catalogDbCache;
   const deletedIds = readDeletedMediaIds();
   try {
-    if (fs.existsSync(CATALOG_DB_PATH)) {
-      const data = fs.readFileSync(CATALOG_DB_PATH, 'utf8').replace(/^\uFEFF/, '');
-      const parsed = JSON.parse(data);
-      if (Array.isArray(parsed)) {
-        _catalogDbCache = parsed.filter((m: any) => {
-          const id = String(m?.id || '');
-          return m && !DEAD_SHORT_IDS.has(id) && !deletedIds.has(id);
-        });
-        if (_lastBackupCatalogCount === 0) _lastBackupCatalogCount = _catalogDbCache.length;
-        return _catalogDbCache;
-      }
-    }
-    // Fallback to backup if primary was missing
-    if (fs.existsSync(CATALOG_BACKUP_PATH)) {
-      const backupData = fs.readFileSync(CATALOG_BACKUP_PATH, 'utf8').replace(/^\uFEFF/, '');
-      const backupParsed = JSON.parse(backupData);
-      if (Array.isArray(backupParsed)) {
-        _catalogDbCache = backupParsed.filter((m: any) => {
-          const id = String(m?.id || '');
-          return m && !DEAD_SHORT_IDS.has(id) && !deletedIds.has(id);
-        });
-        if (_lastBackupCatalogCount === 0) _lastBackupCatalogCount = _catalogDbCache.length;
-        return _catalogDbCache;
-      }
+    const sqlItems = dbReadCatalog();
+    if (sqlItems.length > 0) {
+      _catalogDbCache = sqlItems.filter((m: any) => {
+        const id = String(m?.id || '');
+        return m && !DEAD_SHORT_IDS.has(id) && !deletedIds.has(id);
+      });
+      if (_lastBackupCatalogCount === 0) _lastBackupCatalogCount = _catalogDbCache.length;
+      return _catalogDbCache;
     }
   } catch (err) {
-    console.error('[DB] Erreur lors de la lecture du catalogue:', err);
+    console.error('[DB] Erreur lors de la lecture SQLite du catalogue:', err);
   }
   return [];
 }
@@ -478,24 +414,10 @@ async function flushCatalogToDiskAsync() {
   _pendingCatalogWriteData = null;
   _isWritingCatalogDisk = true;
   try {
-    const jsonStr = JSON.stringify(snapshot);
-    const tmpPath = `${CATALOG_DB_PATH}.tmp`;
-    await fs.promises.writeFile(tmpPath, jsonStr, 'utf8');
-    await fs.promises.rename(tmpPath, CATALOG_DB_PATH);
-
-    const now = Date.now();
-    if (
-      now - _lastBackupWriteAt >= 60000 &&
-      (_lastBackupCatalogCount <= 50 || snapshot.length >= _lastBackupCatalogCount * 0.7)
-    ) {
-      const tmpBackupPath = `${CATALOG_BACKUP_PATH}.tmp`;
-      await fs.promises.copyFile(CATALOG_DB_PATH, tmpBackupPath);
-      await fs.promises.rename(tmpBackupPath, CATALOG_BACKUP_PATH);
-      _lastBackupCatalogCount = snapshot.length;
-      _lastBackupWriteAt = now;
-    }
+    dbReplaceCatalog(snapshot);
+    _lastBackupCatalogCount = snapshot.length;
   } catch (err) {
-    console.error('[DB] Erreur écriture asynchrone catalogue:', err);
+    console.error('[DB] Erreur écriture SQLite catalogue:', err);
   } finally {
     _isWritingCatalogDisk = false;
     if (_pendingCatalogWriteData) {
@@ -515,21 +437,14 @@ function flushCatalogWriteSync() {
   }
   if (_pendingCatalogWriteData) {
     try {
-      const jsonStr = JSON.stringify(_pendingCatalogWriteData);
-      const tmpPath = `${CATALOG_DB_PATH}.tmp`;
-      fs.writeFileSync(tmpPath, jsonStr, 'utf8');
-      fs.renameSync(tmpPath, CATALOG_DB_PATH);
-      if (_lastBackupCatalogCount <= 50 || _pendingCatalogWriteData.length >= _lastBackupCatalogCount * 0.7) {
-        const tmpBackupPath = `${CATALOG_BACKUP_PATH}.tmp`;
-        fs.copyFileSync(CATALOG_DB_PATH, tmpBackupPath);
-        fs.renameSync(tmpBackupPath, CATALOG_BACKUP_PATH);
-      }
+      dbReplaceCatalog(_pendingCatalogWriteData);
+      _lastBackupCatalogCount = _pendingCatalogWriteData.length;
       _pendingCatalogWriteData = null;
     } catch {}
   }
 }
-process.on('SIGINT', () => { flushCatalogWriteSync(); process.exit(0); });
-process.on('SIGTERM', () => { flushCatalogWriteSync(); process.exit(0); });
+process.on('SIGINT', () => { flushCatalogWriteSync(); closeDb(); process.exit(0); });
+process.on('SIGTERM', () => { flushCatalogWriteSync(); closeDb(); process.exit(0); });
 
 // Helper to safely write catalog to disk (non-blocking debounced async) and sync mobile/firestore
 function writeCatalogDb(catalog: any[], opts?: { skipBroadcast?: boolean; debounceMs?: number }) {
@@ -564,8 +479,8 @@ function writeCatalogDb(catalog: any[], opts?: { skipBroadcast?: boolean; deboun
         }, 10000);
       } else {
         invalidateResponseCachesOnly();
-        // Sync to Firestore database
-        if (firestoreDb && !firestoreQuotaExceeded && !isQuotaExceededToday()) {
+        // Sync to Firestore database (only if explicitly enabled)
+        if (ENABLE_FIRESTORE_SYNC && firestoreDb && !firestoreQuotaExceeded && !isQuotaExceededToday()) {
           syncBatchToFirestore(filtered);
         }
         // Broadcast real-time update to all mobile & frontend connections
@@ -1744,8 +1659,8 @@ function upsertCatalogItems(newItems: any[], notifyOnImport = false): any[] {
   }
 
   writeCatalogDb(updatedCatalog);
-  if (notifyOnImport === true && newlyAdded.length > 0) {
-    queueCatalogImportNotification(newlyAdded);
+  if (notifyOnImport === true && (newlyAdded.length > 0 || newItems.length > 0)) {
+    queueCatalogImportNotification(newlyAdded.length > 0 ? newlyAdded : newItems);
   }
   return updatedCatalog;
 }
@@ -2047,13 +1962,11 @@ const STREAM_HOST_HEALTH: Record<string, HostHealthEntry> = (() => {
     'vidmoly.to': { healthy: true, playableVerified: false, clientOnly: true, status: 200, lastChecked: 0, reason: 'init' },
   };
   try {
-    if (fs.existsSync(HOST_HEALTH_CACHE_PATH)) {
-      const saved = JSON.parse(fs.readFileSync(HOST_HEALTH_CACHE_PATH, 'utf8'));
-      if (saved && typeof saved === 'object') {
-        for (const [k, v] of Object.entries(saved)) {
-          if (v && typeof v === 'object' && 'healthy' in (v as any)) {
-            defaults[k] = v as HostHealthEntry;
-          }
+    const saved = dbGetKv<Record<string, any> | null>('host_health_cache', null);
+    if (saved && typeof saved === 'object') {
+      for (const [k, v] of Object.entries(saved)) {
+        if (v && typeof v === 'object' && 'healthy' in (v as any)) {
+          defaults[k] = v as HostHealthEntry;
         }
       }
     }
@@ -3130,8 +3043,7 @@ async function refreshStreamHostHealth() {
     }
 
     try {
-      fs.mkdirSync(path.dirname(HOST_HEALTH_CACHE_PATH), { recursive: true });
-      fs.writeFileSync(HOST_HEALTH_CACHE_PATH, JSON.stringify(STREAM_HOST_HEALTH, null, 2), 'utf8');
+      dbSetKv('host_health_cache', STREAM_HOST_HEALTH);
     } catch {}
 
     if (changed || !_mobileCatalogLiteResponseCache) {
@@ -3500,15 +3412,17 @@ app.get('/api/database-status', (req, res) => {
     success: true,
     localDb: {
       itemsCount: localCatalog.length,
-      storageFile: 'catalog_db.json',
+      storageFile: 'data/koda.db (SQLite WAL)',
       status: 'operational'
     },
     firestore: {
       initialized: !!firestoreDb,
       quotaExceeded: firestoreQuotaExceeded,
-      message: firestoreQuotaExceeded
-        ? 'Quota gratuit Firestore journalier atteint (Spark Tier). Le stockage local catalog_db.json assure 100% du fonctionnement sans coupure.'
-        : 'Connecté'
+      message: !ENABLE_FIRESTORE_SYNC
+        ? 'SQLite WAL (data/koda.db) actif comme stockage principal.'
+        : firestoreQuotaExceeded
+          ? 'Quota gratuit Firestore journalier atteint. Le stockage SQLite WAL assure 100% du fonctionnement.'
+          : 'Connecté'
     }
   });
 });
@@ -4087,20 +4001,17 @@ async function checkAllSourcesHealth(): Promise<ScrapingSourceConfig[]> {
 
 function readSourcesDb(): ScrapingSourceConfig[] {
   try {
-    if (fs.existsSync(SOURCES_DB_PATH)) {
-      const data = fs.readFileSync(SOURCES_DB_PATH, 'utf8');
-      const parsed = JSON.parse(data);
-      if (Array.isArray(parsed) && parsed.length > 0) {
-        // Merge any new default sources that might be missing
-        const existingIds = new Set(parsed.map((s: any) => s.id));
-        const missingDefaults = DEFAULT_SOURCES.filter(d => !existingIds.has(d.id));
-        if (missingDefaults.length > 0) {
-          const merged = [...parsed, ...missingDefaults];
-          writeSourcesDb(merged);
-          return merged;
-        }
-        return parsed;
+    const parsed = dbGetKv<ScrapingSourceConfig[]>('sources_db', []);
+    if (Array.isArray(parsed) && parsed.length > 0) {
+      // Merge any new default sources that might be missing
+      const existingIds = new Set(parsed.map((s: any) => s.id));
+      const missingDefaults = DEFAULT_SOURCES.filter(d => !existingIds.has(d.id));
+      if (missingDefaults.length > 0) {
+        const merged = [...parsed, ...missingDefaults];
+        writeSourcesDb(merged);
+        return merged;
       }
+      return parsed;
     }
   } catch (e) {
     console.warn('[Sources DB] Fallback to default sources:', e);
@@ -4110,7 +4021,7 @@ function readSourcesDb(): ScrapingSourceConfig[] {
 
 function writeSourcesDb(sources: ScrapingSourceConfig[]) {
   try {
-    fs.writeFileSync(SOURCES_DB_PATH, JSON.stringify(sources, null, 2), 'utf8');
+    dbSetKv('sources_db', sources);
     return true;
   } catch (e) {
     console.error('[Sources DB] Write error:', e);
@@ -10778,9 +10689,9 @@ const AD_CONFIG_FILE = path.resolve('ad_config.json');
 
 function readAdConfig() {
   try {
-    if (fs.existsSync(AD_CONFIG_FILE)) {
-      const raw = fs.readFileSync(AD_CONFIG_FILE, 'utf-8');
-      return JSON.parse(raw);
+    const stored = dbGetKv<any>('ad_config', null);
+    if (stored && typeof stored === 'object') {
+      return stored;
     }
   } catch (e) {
     console.error('Error reading ad config:', e);
@@ -10814,7 +10725,7 @@ function readAdConfig() {
 
 function writeAdConfig(config: any) {
   try {
-    fs.writeFileSync(AD_CONFIG_FILE, JSON.stringify(config, null, 2), 'utf-8');
+    dbSetKv('ad_config', config);
     return true;
   } catch (e) {
     console.error('Error writing ad config:', e);
@@ -11015,65 +10926,138 @@ app.all(['/api/ads/track/:event', '/ads/track/:event'], (req, res) => {
 // --- Remote App Control & Configuration (Persistence) ---
 const APP_CONFIG_FILE = path.resolve('app_config.json');
 
-function readAppConfig() {
-  try {
-    if (fs.existsSync(APP_CONFIG_FILE)) {
-      const raw = fs.readFileSync(APP_CONFIG_FILE, 'utf-8');
-      return JSON.parse(raw);
-    }
-  } catch (e) {
-    console.error('Error reading app config:', e);
-  }
+function getDefaultAppConfig() {
   return {
-    appName: 'StreamFlix Mobile',
+    appName: 'Koda',
     maintenanceMode: false,
-    maintenanceMessage: 'StreamFlix est en cours de maintenance technique pour améliorer vos serveurs. De retour dans quelques minutes !',
+    maintenanceMessage: 'Koda est en cours de maintenance technique pour améliorer vos serveurs. De retour dans quelques minutes !',
     minAppVersion: '1.0.0',
     latestAppVersion: '1.0.0',
-    updateUrl: 'https://ais-pre-22dy34qgbspoqctkslc5aj-588298713038.europe-west2.run.app/download/streamflix.apk',
+    updateUrl: '',
     forceUpdate: false,
     updateChangelog: '• Amélioration de la fluidité du lecteur vidéo\n• Nouveaux serveurs HD ultra-rapides\n• Correction de bugs mineurs',
     announcement: {
       enabled: true,
-      title: 'Bienvenue sur StreamFlix !',
+      title: 'Bienvenue sur Koda !',
       message: 'Regardez tous vos films et séries préférés en haute définition sans coupure.',
       type: 'promo',
       dismissible: true,
       actionUrl: ''
     },
+    liveTvConfig: {
+      enabled: true,
+      status: 'coming_soon',
+      title: 'La télévision en direct arrive bientôt !',
+      message:
+        'Préparez-vous à découvrir des milliers de chaînes du monde entier : actualités, divertissement, sport, cinéma et bien plus encore, dans plusieurs langues.',
+    },
     subscriptionConfig: {
-      enabled: false,
+      enabled: true,
       currency: '€',
-      requireVipFor4K: false,
-      trialDays: 7,
+      referencePrice: 1.99,
+      requireVipFor4K: true,
+      trialDays: 0,
+      freeMode: {
+        adsEnabled: true,
+        adultZoneAccessible: true,
+        adultZoneAdsEnabled: true,
+        adultDailyVideoLimit: 0,
+        maxResolution: '720p',
+        maxDailyDownloads: 2,
+      },
+      proMode: {
+        noAds: true,
+        adultZoneUnlimited: true,
+        maxResolution: '4K',
+        unlimitedDownloads: true,
+        maxDailyDownloads: 999,
+      },
       plans: [
         {
           id: 'free',
-          name: 'Standard (Gratuit)',
-          price: '0€ / mois',
-          badge: 'Actuel',
-          features: ['Résolution HD 720p', 'Accès à tout le catalogue', 'Publicités limitées', '1 écran']
+          name: 'Mode Gratuit',
+          priceAmount: 0,
+          price: '0 € / mois',
+          billingPeriod: 'Gratuit',
+          badge: 'Gratuit',
+          enabled: true,
+          features: [
+            'Accès aux films, séries, animés & dramas',
+            'Zone adulte accessible (avec publicités)',
+            'Qualité Standard HD (jusqu’à 720p)',
+            'Téléchargements limités (2 / jour)',
+          ]
         },
         {
-          id: 'vip',
-          name: 'Pass VIP Ultra',
-          price: '4.99€ / mois',
+          id: 'vip-monthly',
+          name: 'Koda PRO',
+          priceAmount: 1.99,
+          price: '1,99 € / mois',
+          billingPeriod: 'par mois',
           badge: 'Recommandé',
-          features: ['Résolution 4K Ultra HD & Dolby', 'Zéro publicité garantie', 'Serveurs VIP dédiés ultra-rapides', 'Téléchargement hors-ligne illimité', 'Multi-écrans (jusqu\'à 4)']
+          popular: true,
+          enabled: true,
+          durationHours: 720,
+          features: [
+            'Zéro publicité dans toute l’application',
+            'Accès illimité sans publicité à la zone adulte',
+            'Meilleures résolutions vidéo (Full HD & 4K)',
+            'Téléchargements hors-ligne illimités',
+            'Accès complet aux fonctionnalités PRO',
+          ]
         }
       ]
     },
     support: {
-      email: 'support@streamflix.tv',
-      telegram: 'https://t.me/streamflix_officiel',
-      discord: 'https://discord.gg/streamflix'
+      email: 'support@koda-streaming.app',
+      telegram: '',
+      discord: ''
     }
   };
 }
 
+function readAppConfig() {
+  const defaults = getDefaultAppConfig();
+  try {
+    const stored = dbGetKv<any>('app_config', null);
+    if (stored && typeof stored === 'object') {
+      const storedSub = stored.subscriptionConfig || {};
+      const mergedSub = {
+        ...defaults.subscriptionConfig,
+        ...storedSub,
+        freeMode: {
+          ...defaults.subscriptionConfig.freeMode,
+          ...(storedSub.freeMode || {}),
+          adultDailyVideoLimit: 0,
+        },
+        proMode: {
+          ...defaults.subscriptionConfig.proMode,
+          ...(storedSub.proMode || {}),
+        },
+        plans:
+          Array.isArray(storedSub.plans) && storedSub.plans.length > 0
+            ? storedSub.plans
+            : defaults.subscriptionConfig.plans,
+      };
+      return {
+        ...defaults,
+        ...stored,
+        liveTvConfig: {
+          ...defaults.liveTvConfig,
+          ...(stored.liveTvConfig || {}),
+        },
+        subscriptionConfig: mergedSub,
+      };
+    }
+  } catch (e) {
+    console.error('Error reading app config:', e);
+  }
+  return defaults;
+}
+
 function writeAppConfig(config: any) {
   try {
-    fs.writeFileSync(APP_CONFIG_FILE, JSON.stringify(config, null, 2), 'utf-8');
+    dbSetKv('app_config', config);
     return true;
   } catch (e) {
     console.error('Error writing app config:', e);
@@ -11171,9 +11155,9 @@ const liveMobileSessions = new Map<string, LiveMobileSession>();
 
 function readAnalyticsData() {
   try {
-    if (fs.existsSync(ANALYTICS_FILE)) {
-      const raw = fs.readFileSync(ANALYTICS_FILE, 'utf-8');
-      return JSON.parse(raw);
+    const stored = dbGetKv<any>('analytics_summary', null);
+    if (stored && typeof stored === 'object') {
+      return stored;
     }
   } catch (e) {
     console.error('Error reading analytics:', e);
@@ -11188,7 +11172,7 @@ function readAnalyticsData() {
 
 function writeAnalyticsData(data: any) {
   try {
-    fs.writeFileSync(ANALYTICS_FILE, JSON.stringify(data, null, 2), 'utf-8');
+    dbSetKv('analytics_summary', data);
     return true;
   } catch (e) {
     console.error('Error writing analytics:', e);
@@ -11216,8 +11200,8 @@ const SAMPLE_REGIONS = [
 const BLOCKED_CLIENTS_FILE = path.resolve('blocked_clients.json');
 function readBlockedClients(): { ips: string[]; deviceIds: string[] } {
   try {
-    if (fs.existsSync(BLOCKED_CLIENTS_FILE)) {
-      const parsed = JSON.parse(fs.readFileSync(BLOCKED_CLIENTS_FILE, 'utf8'));
+    const parsed = dbGetKv<any>('blocked_clients', null);
+    if (parsed && typeof parsed === 'object') {
       return {
         ips: Array.isArray(parsed.ips) ? parsed.ips : [],
         deviceIds: Array.isArray(parsed.deviceIds) ? parsed.deviceIds : [],
@@ -11228,7 +11212,7 @@ function readBlockedClients(): { ips: string[]; deviceIds: string[] } {
 }
 function writeBlockedClients(data: { ips: string[]; deviceIds: string[] }) {
   try {
-    fs.writeFileSync(BLOCKED_CLIENTS_FILE, JSON.stringify(data, null, 2), 'utf8');
+    dbSetKv('blocked_clients', data);
   } catch {}
 }
 const pendingDeviceCommands = new Map<string, string>();
@@ -11593,6 +11577,7 @@ app.post('/api/analytics/view', (req, res) => {
     data.deviceStats[pKey] = (data.deviceStats[pKey] || 0) + 1;
 
     writeAnalyticsData(data);
+    dbLogAnalyticsEvent('view', { deviceId: deviceId ? String(deviceId) : undefined, mediaId: String(mediaId), payload: { mediaTitle, platform } });
     res.json({ success: true, currentViews: data.mediaViews[mediaId].views, totalViews: data.totalViews });
   } catch (err: any) {
     res.status(500).json({ success: false, error: err.message });
@@ -11641,11 +11626,8 @@ const INAPP_DB_FILE = path.resolve('in_app_announcements_db.json');
 
 function readPushDb(): any[] {
   try {
-    if (fs.existsSync(PUSH_DB_FILE)) {
-      const raw = fs.readFileSync(PUSH_DB_FILE, 'utf-8');
-      const parsed = JSON.parse(raw);
-      if (Array.isArray(parsed)) return parsed;
-    }
+    const parsed = dbGetKv<any[] | null>('push_notifications', null);
+    if (Array.isArray(parsed)) return parsed;
   } catch (e) {
     console.error('[Push DB] Error reading push db:', e);
   }
@@ -11685,7 +11667,7 @@ function readPushDb(): any[] {
 
 function writePushDb(data: any[]): boolean {
   try {
-    fs.writeFileSync(PUSH_DB_FILE, JSON.stringify(data, null, 2), 'utf-8');
+    dbSetKv('push_notifications', data);
     return true;
   } catch (e) {
     console.error('[Push DB] Error writing push db:', e);
@@ -11695,18 +11677,15 @@ function writePushDb(data: any[]): boolean {
 
 function readInAppDb(): any[] {
   try {
-    if (fs.existsSync(INAPP_DB_FILE)) {
-      const raw = fs.readFileSync(INAPP_DB_FILE, 'utf-8');
-      const parsed = JSON.parse(raw);
-      if (Array.isArray(parsed)) return parsed;
-    }
+    const parsed = dbGetKv<any[] | null>('in_app_announcements', null);
+    if (Array.isArray(parsed)) return parsed;
   } catch (e) {
     console.error('[InApp DB] Error reading in-app db:', e);
   }
   return [
     {
       id: 'inapp-001',
-      title: '🎉 Bienvenue sur StreamFlix Mobile !',
+      title: '🎉 Bienvenue sur Koda !',
       message: 'Accédez à des milliers de films et séries en VF et VOSTFR avec nos lecteurs optimisés pour mobile.',
       format: 'modal',
       theme: 'cinema_red',
@@ -11720,46 +11699,13 @@ function readInAppDb(): any[] {
       frequency: 'once_device',
       targetAudience: 'all',
       createdAt: new Date(Date.now() - 86400000 * 2).toISOString()
-    },
-    {
-      id: 'inapp-002',
-      title: '📢 Rejoignez le canal Telegram officiel',
-      message: 'Demandez vos films préférés et soyez averti des sorties avant tout le monde.',
-      format: 'banner_top',
-      theme: 'info_blue',
-      imageUrl: '',
-      actionLabel: 'Rejoindre @streamflix',
-      actionType: 'url',
-      targetUrl: 'https://t.me/streamflix_officiel',
-      dismissible: true,
-      active: true,
-      frequency: 'always',
-      targetAudience: 'all',
-      createdAt: new Date(Date.now() - 86400000).toISOString()
-    },
-    {
-      id: 'inapp-003',
-      title: '👑 Offre VIP : 7 Jours d\'essai 4K Ultra HD',
-      message: 'Débloquez la résolution 4K sans aucune publicité et profitez du téléchargement hors ligne sur votre mobile.',
-      format: 'bottom_sheet',
-      theme: 'promo_gold',
-      imageUrl: 'https://images.unsplash.com/photo-1518173946687-a4c8a383392e?w=800&auto=format&fit=crop&q=80',
-      actionLabel: 'Découvrir le Pass VIP',
-      actionType: 'tab',
-      targetTab: 'vip',
-      targetUrl: '',
-      dismissible: true,
-      active: true,
-      frequency: 'once_session',
-      targetAudience: 'free',
-      createdAt: new Date().toISOString()
     }
   ];
 }
 
 function writeInAppDb(data: any[]): boolean {
   try {
-    fs.writeFileSync(INAPP_DB_FILE, JSON.stringify(data, null, 2), 'utf-8');
+    dbSetKv('in_app_announcements', data);
     return true;
   } catch (e) {
     console.error('[InApp DB] Error writing in-app db:', e);
@@ -11776,16 +11722,14 @@ app.get('/api/announcements/push', (req, res) => {
 const PUSH_TOKENS_PATH = path.resolve('data/push_tokens.json');
 function readPushTokens(): string[] {
   try {
-    if (fs.existsSync(PUSH_TOKENS_PATH)) {
-      const parsed = JSON.parse(fs.readFileSync(PUSH_TOKENS_PATH, 'utf8'));
-      if (Array.isArray(parsed)) return parsed;
-    }
+    const parsed = dbGetKv<any>('push_tokens', null);
+    if (Array.isArray(parsed)) return parsed;
   } catch {}
   return [];
 }
 function writePushTokens(tokens: string[]) {
   try {
-    fs.writeFileSync(PUSH_TOKENS_PATH, JSON.stringify([...new Set(tokens)], null, 2));
+    dbSetKv('push_tokens', [...new Set(tokens)]);
   } catch {}
 }
 
@@ -11946,23 +11890,21 @@ interface PushTokenMeta {
 const PUSH_TOKEN_VERSIONS_PATH = path.resolve('push_token_versions.json');
 function readPushTokenVersions(): Record<string, PushTokenMeta> {
   try {
-    if (fs.existsSync(PUSH_TOKEN_VERSIONS_PATH)) {
-      const parsed = JSON.parse(fs.readFileSync(PUSH_TOKEN_VERSIONS_PATH, 'utf8'));
-      if (parsed && typeof parsed === 'object') {
-        const out: Record<string, PushTokenMeta> = {};
-        for (const [k, v] of Object.entries(parsed)) {
-          if (typeof v === 'string') out[k] = { appVersion: v };
-          else if (v && typeof v === 'object') out[k] = v as PushTokenMeta;
-        }
-        return out;
+    const parsed = dbGetKv<any>('push_token_versions', null);
+    if (parsed && typeof parsed === 'object') {
+      const out: Record<string, PushTokenMeta> = {};
+      for (const [k, v] of Object.entries(parsed)) {
+        if (typeof v === 'string') out[k] = { appVersion: v };
+        else if (v && typeof v === 'object') out[k] = v as PushTokenMeta;
       }
+      return out;
     }
   } catch {}
   return {};
 }
 function writePushTokenVersions(map: Record<string, PushTokenMeta>) {
   try {
-    fs.writeFileSync(PUSH_TOKEN_VERSIONS_PATH, JSON.stringify(map, null, 2), 'utf8');
+    dbSetKv('push_token_versions', map);
   } catch {}
 }
 
@@ -12094,7 +12036,7 @@ function queueCatalogImportNotification(addedItems: any[]) {
     let dominantTab = 'home';
     let dominantKind = 'movie';
     if (counts.drama >= counts.movie && counts.drama >= counts.series && counts.drama >= counts.anime) {
-      dominantTab = 'dramas';
+      dominantTab = 'shorts';
       dominantKind = 'drama';
     } else if (counts.movie >= counts.series && counts.movie >= counts.anime) {
       dominantTab = 'movies';
@@ -12115,7 +12057,7 @@ function queueCatalogImportNotification(addedItems: any[]) {
       targetTab: dominantTab,
       ctaLabel: resolvePushCtaLabel('tab', undefined, dominantKind),
     }).catch(() => {});
-  }, 6000);
+  }, 2000);
 }
 
 interface FcmDeliveryStats {
@@ -12127,6 +12069,126 @@ interface FcmDeliveryStats {
   prunedDeadTokens: number;
   legacyNotifSent: number;
   errors: string[];
+}
+
+let _cachedFcmAccessToken: { token: string; projectId: string; expiresAt: number } | null = null;
+
+async function httpsJsonRequestV4(
+  urlStr: string,
+  options: {
+    method?: string;
+    headers?: Record<string, string>;
+    body?: string;
+    timeoutMs?: number;
+    maxRetries?: number;
+  } = {}
+): Promise<{ ok: boolean; status: number; text: string; json: any }> {
+  const method = options.method || 'GET';
+  const timeoutMs = options.timeoutMs ?? 15000;
+  const maxRetries = options.maxRetries ?? 3;
+  const backoffs = [500, 1500, 3000];
+  let lastErr: any = null;
+
+  for (let attempt = 0; attempt <= maxRetries; attempt++) {
+    try {
+      const result = await new Promise<{ status: number; text: string }>((resolve, reject) => {
+        const u = new URL(urlStr);
+        const bodyBuf = options.body !== undefined ? Buffer.from(options.body, 'utf8') : undefined;
+        const headers: Record<string, string> = { ...(options.headers || {}) };
+        if (bodyBuf) headers['Content-Length'] = String(bodyBuf.length);
+
+        const req = https.request(
+          {
+            hostname: u.hostname,
+            port: u.port ? Number(u.port) : 443,
+            path: u.pathname + u.search,
+            method,
+            family: 4,
+            headers,
+            timeout: timeoutMs,
+          },
+          (res) => {
+            const chunks: Buffer[] = [];
+            res.on('data', (c) => chunks.push(Buffer.isBuffer(c) ? c : Buffer.from(c)));
+            res.on('end', () => {
+              resolve({
+                status: res.statusCode || 0,
+                text: Buffer.concat(chunks).toString('utf8'),
+              });
+            });
+          }
+        );
+        req.on('timeout', () => {
+          req.destroy(new Error(`HTTPS IPv4 timeout after ${timeoutMs}ms`));
+        });
+        req.on('error', (err) => reject(err));
+        if (bodyBuf) req.write(bodyBuf);
+        req.end();
+      });
+
+      let parsed: any = {};
+      try {
+        parsed = result.text ? JSON.parse(result.text) : {};
+      } catch {}
+      return {
+        ok: result.status >= 200 && result.status < 300,
+        status: result.status,
+        text: result.text,
+        json: parsed,
+      };
+    } catch (err: any) {
+      lastErr = err;
+      if (attempt < maxRetries) {
+        const delayMs = backoffs[Math.min(attempt, backoffs.length - 1)];
+        await new Promise((r) => setTimeout(r, delayMs));
+      }
+    }
+  }
+  throw lastErr || new Error('HTTPS IPv4 request failed');
+}
+
+async function getFcmOAuthTokenV4(sa: any, forceRefresh = false): Promise<string> {
+  if (!forceRefresh && _cachedFcmAccessToken && Date.now() < _cachedFcmAccessToken.expiresAt) {
+    return _cachedFcmAccessToken.token;
+  }
+  const now = Math.floor(Date.now() / 1000);
+  const b64 = (obj: any) => Buffer.from(JSON.stringify(obj)).toString('base64url');
+  const unsignedJwt = `${b64({ alg: 'RS256', typ: 'JWT' })}.${b64({
+    iss: sa.client_email,
+    scope: 'https://www.googleapis.com/auth/firebase.messaging',
+    aud: 'https://oauth2.googleapis.com/token',
+    iat: now,
+    exp: now + 3600,
+  })}`;
+  const signer = crypto.createSign('RSA-SHA256');
+  signer.update(unsignedJwt);
+  const signature = signer.sign(sa.private_key, 'base64url');
+  const formBody = new URLSearchParams({
+    grant_type: 'urn:ietf:params:oauth:grant-type:jwt-bearer',
+    assertion: `${unsignedJwt}.${signature}`,
+  }).toString();
+
+  const tokenResp = await httpsJsonRequestV4('https://oauth2.googleapis.com/token', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: formBody,
+    timeoutMs: 15000,
+    maxRetries: 3,
+  });
+
+  if (!tokenResp.ok || !tokenResp.json?.access_token) {
+    const oauthErr =
+      tokenResp.json?.error_description || tokenResp.json?.error || `HTTP ${tokenResp.status}`;
+    throw new Error(`OAuth2: ${oauthErr}`);
+  }
+
+  const token = String(tokenResp.json.access_token);
+  _cachedFcmAccessToken = {
+    token,
+    projectId: String(sa.project_id),
+    expiresAt: Date.now() + 50 * 60 * 1000,
+  };
+  return token;
 }
 
 async function sendFcmV1Batch(
@@ -12180,34 +12242,10 @@ async function sendFcmV1Batch(
 
   try {
     const sa = saEnvJson ? JSON.parse(saEnvJson) : JSON.parse(fs.readFileSync(saPath, 'utf8'));
-    const now = Math.floor(Date.now() / 1000);
-    const b64 = (obj: any) => Buffer.from(JSON.stringify(obj)).toString('base64url');
-    const unsignedJwt = `${b64({ alg: 'RS256', typ: 'JWT' })}.${b64({
-      iss: sa.client_email,
-      scope: 'https://www.googleapis.com/auth/firebase.messaging',
-      aud: 'https://oauth2.googleapis.com/token',
-      iat: now,
-      exp: now + 3600,
-    })}`;
-    const signer = crypto.createSign('RSA-SHA256');
-    signer.update(unsignedJwt);
-    const signature = signer.sign(sa.private_key, 'base64url');
-    const tokenResp = await fetch('https://oauth2.googleapis.com/token', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-      body: new URLSearchParams({
-        grant_type: 'urn:ietf:params:oauth:grant-type:jwt-bearer',
-        assertion: `${unsignedJwt}.${signature}`,
-      }),
-    });
-    const tokenData: any = await tokenResp.json().catch(() => ({}));
-    if (!tokenResp.ok || !tokenData.access_token || !sa.project_id) {
-      const oauthErr = tokenData?.error_description || tokenData?.error || `HTTP ${tokenResp.status}`;
-      console.warn(`[FCM v1] OAuth2 token error: ${oauthErr}`);
-      stats.failed = uniqueTargeted.length;
-      stats.errors.push(`OAuth2: ${oauthErr}`);
-      return stats;
+    if (!sa?.project_id) {
+      throw new Error('Service account Firebase invalide (project_id manquant)');
     }
+    let accessToken = await getFcmOAuthTokenV4(sa);
 
     const fcmEndpoint = `https://fcm.googleapis.com/v1/projects/${sa.project_id}/messages:send`;
     const deadTokens = new Set<string>();
@@ -12263,19 +12301,33 @@ async function sendFcmV1Batch(
             };
           }
 
-          const resp = await fetch(fcmEndpoint, {
+          const bodyJson = JSON.stringify({ message: messagePayload });
+          let resp = await httpsJsonRequestV4(fcmEndpoint, {
             method: 'POST',
             headers: {
-              Authorization: `Bearer ${tokenData.access_token}`,
+              Authorization: `Bearer ${accessToken}`,
               'Content-Type': 'application/json',
             },
-            body: JSON.stringify({ message: messagePayload }),
+            body: bodyJson,
+            timeoutMs: 15000,
+            maxRetries: 2,
           });
-          const rawText = await resp.text().catch(() => '');
-          let parsed: any = {};
-          try {
-            parsed = rawText ? JSON.parse(rawText) : {};
-          } catch {}
+
+          if (resp.status === 401) {
+            accessToken = await getFcmOAuthTokenV4(sa, true);
+            resp = await httpsJsonRequestV4(fcmEndpoint, {
+              method: 'POST',
+              headers: {
+                Authorization: `Bearer ${accessToken}`,
+                'Content-Type': 'application/json',
+              },
+              body: bodyJson,
+              timeoutMs: 15000,
+              maxRetries: 1,
+            });
+          }
+
+          const parsed: any = resp.json || {};
 
           if (resp.ok) {
             stats.sent++;
@@ -12303,7 +12355,7 @@ async function sendFcmV1Batch(
           }
         } catch (reqErr: any) {
           stats.failed++;
-          const summary = `Network: ${reqErr?.message || 'fetch error'}`.slice(0, 140);
+          const summary = `Network: ${reqErr?.message || 'IPv4 request error'}`.slice(0, 140);
           if (stats.errors.length < 5 && !stats.errors.includes(summary)) {
             stats.errors.push(summary);
           }
@@ -12331,12 +12383,12 @@ async function sendFcmV1Batch(
     }
 
     console.log(
-      `[FCM v1] ${payload.actionType} v${payload.targetVersion || '-'}: sent=${stats.sent}/${uniqueTargeted.length} (legacy=${stats.legacyNotifSent}), failed=${stats.failed}, prunedDead=${stats.prunedDeadTokens}, skippedUpToDate=${skippedUpToDate}` +
+      `[FCM v1 IPv4] ${payload.actionType} v${payload.targetVersion || '-'}: sent=${stats.sent}/${uniqueTargeted.length} (legacy=${stats.legacyNotifSent}), failed=${stats.failed}, prunedDead=${stats.prunedDeadTokens}, skippedUpToDate=${skippedUpToDate}` +
         (stats.errors.length > 0 ? ` | errors: ${stats.errors.join(' ; ')}` : '')
     );
     return stats;
   } catch (err: any) {
-    console.warn('[FCM v1] Batch exception:', err?.message || err);
+    console.warn('[FCM v1 IPv4] Batch exception:', err?.message || err);
     stats.failed = uniqueTargeted.length;
     stats.errors.push(String(err?.message || err));
     return stats;
@@ -12392,6 +12444,13 @@ async function dispatchSystemPushToMobiles(payload: {
       recipientsCount: 0,
       clickCount: 0,
     };
+
+    // Persist immediately into SQLite push_notifications so /api/announcements/push exposes it right away
+    try {
+      const history = readPushDb();
+      history.unshift(newPush);
+      writePushDb(history.slice(0, 100));
+    } catch {}
 
     broadcastMobileSync('push_notification', newPush);
 
@@ -12450,10 +12509,12 @@ async function dispatchSystemPushToMobiles(payload: {
     );
 
     try {
-      newPush.recipientsCount = stats.sent;
       const history = readPushDb();
-      history.unshift(newPush);
-      writePushDb(history.slice(0, 100));
+      const idx = history.findIndex((p: any) => p && p.id === pushId);
+      if (idx >= 0) {
+        history[idx] = { ...history[idx], recipientsCount: stats.sent };
+        writePushDb(history.slice(0, 100));
+      }
     } catch {}
 
     return stats;
@@ -17857,7 +17918,7 @@ app.post('/api/french-manga/batch-grab', async (req, res) => {
 });
 
 async function restoreStateFromFirestore() {
-  if (!firestoreDb) return;
+  if (!ENABLE_FIRESTORE_SYNC || !firestoreDb) return;
   try {
     console.log('[Firestore Restore] Vérification des données cloud au démarrage...');
     const localCatalog = readCatalogDb();
@@ -17879,35 +17940,30 @@ async function restoreStateFromFirestore() {
       });
       if (addedFromCloud > 0) {
         const merged = Array.from(localMap.values());
-        const jsonStr = JSON.stringify(merged, null, 2);
-        fs.writeFileSync(CATALOG_DB_PATH, jsonStr, 'utf8');
-        try { fs.writeFileSync(CATALOG_BACKUP_PATH, jsonStr, 'utf8'); } catch {}
+        dbReplaceCatalog(merged);
+        _catalogDbCache = merged;
+        invalidateResponseCachesOnly();
         console.log(`[Firestore Restore] +${addedFromCloud} média(s) restaurés depuis Firestore (Total: ${merged.length}).`);
       }
     }
 
-    // Restore push tokens if missing locally
-    if (!fs.existsSync(PUSH_TOKENS_PATH) || readPushTokens().length === 0) {
+    if (readPushTokens().length === 0) {
       const ptSnap = await getDoc(doc(firestoreDb, 'config', 'push_tokens'));
       if (ptSnap.exists() && Array.isArray(ptSnap.data()?.tokens)) {
-        fs.mkdirSync(path.dirname(PUSH_TOKENS_PATH), { recursive: true });
         writePushTokens(ptSnap.data().tokens);
       }
     }
 
-    // Restore app_config & ad_config if missing locally
-    if (!fs.existsSync(APP_CONFIG_FILE)) {
+    if (dbGetKv<any>('app_config', null) === null) {
       const appSnap = await getDoc(doc(firestoreDb, 'config', 'app'));
       if (appSnap.exists()) {
-        fs.mkdirSync(path.dirname(APP_CONFIG_FILE), { recursive: true });
-        fs.writeFileSync(APP_CONFIG_FILE, JSON.stringify(appSnap.data(), null, 2), 'utf-8');
+        writeAppConfig(appSnap.data());
       }
     }
-    if (!fs.existsSync(AD_CONFIG_FILE)) {
+    if (dbGetKv<any>('ad_config', null) === null) {
       const adSnap = await getDoc(doc(firestoreDb, 'config', 'ads'));
       if (adSnap.exists()) {
-        fs.mkdirSync(path.dirname(AD_CONFIG_FILE), { recursive: true });
-        fs.writeFileSync(AD_CONFIG_FILE, JSON.stringify(adSnap.data(), null, 2), 'utf-8');
+        writeAdConfig(adSnap.data());
       }
     }
   } catch (err: any) {
@@ -17916,384 +17972,18 @@ async function restoreStateFromFirestore() {
 }
 
 // ============================================================================
-// REAL COMMENTS DATABASE (WITH TIKTOK-STYLE REPLIES) & USER AUTH (48H VIP TRIAL)
+// MODULAR AUTH, ENTITLEMENTS, USERS, COMMENTS & SYSTEM STATS (SQLite WAL)
 // ============================================================================
-const COMMENTS_DB_FILE = path.resolve('comments_db.json');
-const USERS_DB_FILE = path.resolve('users_db.json');
-
-function readCommentsDb(): Record<string, any[]> {
-  try {
-    if (fs.existsSync(COMMENTS_DB_FILE)) {
-      const parsed = JSON.parse(fs.readFileSync(COMMENTS_DB_FILE, 'utf8'));
-      if (parsed && typeof parsed === 'object') return parsed;
+registerAuthAndUserRoutes(app, {
+  readCatalogDb,
+  readAppConfig,
+  broadcastMobileSync,
+  safeFirestoreSet,
+  onDeleteFirestoreUser: (id: string) => {
+    if (ENABLE_FIRESTORE_SYNC && firestoreDb && !firestoreQuotaExceeded && !isQuotaExceededToday()) {
+      deleteDoc(doc(firestoreDb, 'users', id)).catch(() => {});
     }
-  } catch {}
-  return {};
-}
-function writeCommentsDb(db: Record<string, any[]>) {
-  try {
-    fs.writeFileSync(COMMENTS_DB_FILE, JSON.stringify(db, null, 2), 'utf8');
-  } catch {}
-}
-
-function readUsersDb(): any[] {
-  try {
-    if (fs.existsSync(USERS_DB_FILE)) {
-      const parsed = JSON.parse(fs.readFileSync(USERS_DB_FILE, 'utf8'));
-      if (Array.isArray(parsed)) return parsed;
-    }
-  } catch {}
-  return [];
-}
-function writeUsersDb(users: any[]) {
-  try {
-    fs.writeFileSync(USERS_DB_FILE, JSON.stringify(users, null, 2), 'utf8');
-  } catch {}
-}
-
-function hashPassword(pw: string): string {
-  return crypto.createHash('sha256').update(String(pw) + '_koda_salt_2026').digest('hex');
-}
-
-function formatPublicUser(u: any) {
-  const now = Date.now();
-  const vipExpiresAt = Number(u.vipExpiresAt || 0);
-  const vipRemainingMs = Math.max(0, vipExpiresAt - now);
-  const status = u.status || 'active';
-  return {
-    id: u.id,
-    username: u.username,
-    email: u.email,
-    status,
-    banReason: u.banReason || '',
-    createdAt: u.createdAt,
-    lastLoginAt: u.lastLoginAt || u.createdAt,
-    vipExpiresAt,
-    vipActive: status === 'active' && vipRemainingMs > 0,
-    vipRemainingMs,
-  };
-}
-
-app.get('/api/comments/:mediaId', (req, res) => {
-  const mediaId = decodeURIComponent(req.params.mediaId || '');
-  const db = readCommentsDb();
-  const list = Array.isArray(db[mediaId]) ? db[mediaId] : [];
-  res.json({ success: true, comments: list });
-});
-
-app.post('/api/comments/:mediaId', (req, res) => {
-  const mediaId = decodeURIComponent(req.params.mediaId || '');
-  const { author, text, rating = 5, parentId } = req.body || {};
-  const cleanText = String(text || '').trim();
-  if (!mediaId || !cleanText) {
-    return res.status(400).json({ success: false, error: 'Commentaire vide.' });
-  }
-  const db = readCommentsDb();
-  const list = Array.isArray(db[mediaId]) ? db[mediaId] : [];
-  const cleanAuthor = String(author || 'Visiteur').trim().slice(0, 40) || 'Visiteur';
-  const entry = {
-    id: `cmt_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
-    author: cleanAuthor,
-    text: cleanText.slice(0, 800),
-    rating: Number(rating) || 5,
-    createdAt: new Date().toISOString(),
-    likes: 0,
-    replies: [] as any[],
-  };
-
-  if (parentId) {
-    const parent = list.find((c: any) => c.id === parentId);
-    if (parent) {
-      if (!Array.isArray(parent.replies)) parent.replies = [];
-      parent.replies.push({
-        id: entry.id,
-        author: entry.author,
-        text: entry.text,
-        createdAt: entry.createdAt,
-        likes: 0,
-      });
-    } else {
-      list.unshift(entry);
-    }
-  } else {
-    list.unshift(entry);
-  }
-
-  db[mediaId] = list;
-  writeCommentsDb(db);
-  res.json({ success: true, comments: list });
-});
-
-app.post('/api/comments/:mediaId/:commentId/like', (req, res) => {
-  const mediaId = decodeURIComponent(req.params.mediaId || '');
-  const commentId = req.params.commentId;
-  const db = readCommentsDb();
-  const list = Array.isArray(db[mediaId]) ? db[mediaId] : [];
-  for (const c of list) {
-    if (c.id === commentId) {
-      c.likes = (c.likes || 0) + 1;
-      break;
-    }
-    if (Array.isArray(c.replies)) {
-      const rep = c.replies.find((r: any) => r.id === commentId);
-      if (rep) {
-        rep.likes = (rep.likes || 0) + 1;
-        break;
-      }
-    }
-  }
-  db[mediaId] = list;
-  writeCommentsDb(db);
-  res.json({ success: true, comments: list });
-});
-
-app.post('/api/auth/register', (req, res) => {
-  const { username, email, password } = req.body || {};
-  const cleanName = String(username || '').trim();
-  const cleanEmail = String(email || '').trim().toLowerCase();
-  const cleanPass = String(password || '');
-  if (!cleanName || !cleanEmail || cleanPass.length < 4) {
-    return res.status(400).json({
-      success: false,
-      error: 'Nom d\'utilisateur, email et mot de passe (4+ caractères) requis.',
-    });
-  }
-  const users = readUsersDb();
-  if (users.some((u) => u.email === cleanEmail)) {
-    return res.status(409).json({
-      success: false,
-      error: 'Un compte existe déjà avec cet email. Connectez-vous.',
-    });
-  }
-  const now = Date.now();
-  const newUser = {
-    id: `usr_${now}_${Math.random().toString(36).slice(2, 7)}`,
-    username: cleanName,
-    email: cleanEmail,
-    passwordHash: hashPassword(cleanPass),
-    createdAt: new Date(now).toISOString(),
-    vipExpiresAt: now + 48 * 3600 * 1000, // 48 heures (2 jours) VIP gratuit dès l'inscription
-  };
-  users.push(newUser);
-  writeUsersDb(users);
-  safeFirestoreSet('users', newUser.id, { ...formatPublicUser(newUser), passwordHash: newUser.passwordHash });
-  console.log(`[Email VIP 48h] Envoyé à ${cleanEmail}: Votre mode VIP est activé pendant 48h dans votre application Koda.`);
-
-  // Optional external email webhook if configured on server
-  const emailWebhook = process.env.EMAIL_WEBHOOK_URL || '';
-  if (emailWebhook) {
-    fetch(emailWebhook, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        to: cleanEmail,
-        subject: 'Mode VIP Koda activé pendant 48h',
-        text: `Bienvenue ${cleanName} ! Votre mode VIP est activé pendant 48h dans votre application Koda.`,
-      }),
-    }).catch(() => {});
-  }
-
-  return res.json({
-    success: true,
-    message: `Bienvenue, ${newUser.username} ! Votre essai VIP de 48h est activé.`,
-    emailSent: true,
-    user: formatPublicUser(newUser),
-  });
-});
-
-app.post('/api/auth/vip', (req, res) => {
-  const { userId, active } = req.body || {};
-  if (!userId) return res.status(400).json({ success: false, error: 'userId requis' });
-  const users = readUsersDb();
-  const idx = users.findIndex((u) => u.id === userId);
-  if (idx === -1) return res.status(404).json({ success: false, error: 'Compte introuvable' });
-  users[idx].vipExpiresAt = active ? Date.now() + 48 * 3600 * 1000 : 0;
-  writeUsersDb(users);
-  safeFirestoreSet('users', users[idx].id, { ...formatPublicUser(users[idx]), passwordHash: users[idx].passwordHash });
-  return res.json({ success: true, user: formatPublicUser(users[idx]) });
-});
-
-app.post('/api/auth/login', async (req, res) => {
-  const { email, password } = req.body || {};
-  const cleanEmail = String(email || '').trim().toLowerCase();
-  const cleanPass = String(password || '');
-  const passHash = hashPassword(cleanPass);
-  const users = readUsersDb();
-  let user = users.find((u) => u.email === cleanEmail && u.passwordHash === passHash);
-
-  // Fallback: check Firestore 'users' if not found locally
-  if (!user && firestoreDb && !firestoreQuotaExceeded && !isQuotaExceededToday()) {
-    try {
-      const snap = await getDocs(collection(firestoreDb, 'users'));
-      snap.forEach((docSnap) => {
-        const d = docSnap.data();
-        if (d && d.email === cleanEmail && d.passwordHash === passHash) {
-          user = d;
-        }
-      });
-      if (user) {
-        users.push(user);
-        writeUsersDb(users);
-      }
-    } catch {}
-  }
-
-  if (!user) {
-    return res.status(401).json({ success: false, error: 'Email ou mot de passe incorrect.' });
-  }
-  if (user.status === 'banned') {
-    return res.status(403).json({
-      success: false,
-      banned: true,
-      error: `Votre compte a été banni${user.banReason ? ` : ${user.banReason}` : '.'}`,
-    });
-  }
-  if (user.status === 'suspended') {
-    return res.status(403).json({
-      success: false,
-      suspended: true,
-      error: `Votre compte est temporairement suspendu${user.banReason ? ` : ${user.banReason}` : '.'}`,
-    });
-  }
-  user.lastLoginAt = new Date().toISOString();
-  writeUsersDb(users);
-  return res.json({
-    success: true,
-    message: `Bienvenue, ${user.username} !`,
-    user: formatPublicUser(user),
-  });
-});
-
-app.get('/api/auth/me', (req, res) => {
-  const userId = String(req.query.userId || '').trim();
-  if (!userId) return res.status(400).json({ success: false, error: 'userId requis' });
-  const users = readUsersDb();
-  const user = users.find((u) => u.id === userId);
-  if (!user) return res.status(404).json({ success: false, error: 'Compte introuvable' });
-  return res.json({ success: true, user: formatPublicUser(user) });
-});
-
-// ADMIN: List, Update, Extend VIP, Suspend, Ban, Delete Users (Local + Firestore)
-app.get('/api/admin/users', async (req, res) => {
-  const users = readUsersDb();
-  const formatted = users.map(formatPublicUser).sort((a, b) =>
-    new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime()
-  );
-  res.json({
-    success: true,
-    total: formatted.length,
-    vipCount: formatted.filter((u) => u.vipActive).length,
-    bannedCount: formatted.filter((u) => u.status === 'banned').length,
-    users: formatted,
-  });
-});
-
-app.put('/api/admin/users/:id', (req, res) => {
-  const { id } = req.params;
-  const { username, email, status, banReason, vipHours, vipExpiresAt } = req.body || {};
-  const users = readUsersDb();
-  const idx = users.findIndex((u) => u.id === id);
-  if (idx === -1) return res.status(404).json({ success: false, error: 'Compte introuvable' });
-
-  const u = users[idx];
-  if (username !== undefined) u.username = String(username).trim() || u.username;
-  if (email !== undefined) u.email = String(email).trim().toLowerCase() || u.email;
-  if (status && ['active', 'suspended', 'banned'].includes(status)) u.status = status;
-  if (banReason !== undefined) u.banReason = String(banReason);
-  if (typeof vipHours === 'number') {
-    u.vipExpiresAt = vipHours <= 0 ? 0 : Math.max(Date.now(), Number(u.vipExpiresAt || 0)) + vipHours * 3600 * 1000;
-  } else if (vipExpiresAt !== undefined) {
-    u.vipExpiresAt = Number(vipExpiresAt) || 0;
-  }
-
-  users[idx] = u;
-  writeUsersDb(users);
-  safeFirestoreSet('users', u.id, { ...formatPublicUser(u), passwordHash: u.passwordHash });
-  broadcastMobileSync('user_status_updated', { userId: u.id, status: u.status, vipActive: formatPublicUser(u).vipActive });
-  res.json({ success: true, user: formatPublicUser(u) });
-});
-
-app.delete('/api/admin/users/:id', (req, res) => {
-  const { id } = req.params;
-  const users = readUsersDb();
-  const filtered = users.filter((u) => u.id !== id);
-  if (filtered.length === users.length) {
-    return res.status(404).json({ success: false, error: 'Compte introuvable' });
-  }
-  writeUsersDb(filtered);
-  if (firestoreDb && !firestoreQuotaExceeded && !isQuotaExceededToday()) {
-    deleteDoc(doc(firestoreDb, 'users', id)).catch(() => {});
-  }
-  res.json({ success: true });
-});
-
-// ADMIN: List, Edit & Delete Real Comments across all Media (Local + Firestore)
-app.get('/api/admin/comments', (req, res) => {
-  const db = readCommentsDb();
-  const catalog = readCatalogDb();
-  const titleMap = new Map<string, string>(catalog.map((m: any) => [String(m.id), String(m.title || m.id)]));
-  const all: any[] = [];
-  for (const [mediaId, list] of Object.entries(db)) {
-    if (!Array.isArray(list)) continue;
-    for (const c of list) {
-      all.push({
-        ...c,
-        mediaId,
-        mediaTitle: titleMap.get(mediaId) || mediaId,
-      });
-    }
-  }
-  all.sort((a, b) => new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime());
-  res.json({ success: true, total: all.length, comments: all });
-});
-
-app.put('/api/admin/comments/:mediaId/:commentId', (req, res) => {
-  const mediaId = decodeURIComponent(req.params.mediaId || '');
-  const { commentId } = req.params;
-  const { text } = req.body || {};
-  const cleanText = String(text || '').trim();
-  if (!cleanText) return res.status(400).json({ success: false, error: 'Texte requis' });
-
-  const db = readCommentsDb();
-  const list = Array.isArray(db[mediaId]) ? db[mediaId] : [];
-  let found = false;
-  for (const c of list) {
-    if (c.id === commentId) {
-      c.text = cleanText;
-      found = true;
-      break;
-    }
-    if (Array.isArray(c.replies)) {
-      const rep = c.replies.find((r: any) => r.id === commentId);
-      if (rep) {
-        rep.text = cleanText;
-        found = true;
-        break;
-      }
-    }
-  }
-  if (!found) return res.status(404).json({ success: false, error: 'Commentaire introuvable' });
-  db[mediaId] = list;
-  writeCommentsDb(db);
-  res.json({ success: true });
-});
-
-app.delete('/api/admin/comments/:mediaId/:commentId', (req, res) => {
-  const mediaId = decodeURIComponent(req.params.mediaId || '');
-  const { commentId } = req.params;
-  const db = readCommentsDb();
-  const list = Array.isArray(db[mediaId]) ? db[mediaId] : [];
-  const beforeLen = list.length;
-  let nextList = list.filter((c: any) => c.id !== commentId);
-  if (nextList.length === beforeLen) {
-    nextList = list.map((c: any) => ({
-      ...c,
-      replies: Array.isArray(c.replies) ? c.replies.filter((r: any) => r.id !== commentId) : [],
-    }));
-  }
-  db[mediaId] = nextList;
-  writeCommentsDb(db);
-  res.json({ success: true });
+  },
 });
 
 // =========================================================================
@@ -18451,36 +18141,60 @@ interface AdultConfigRecord {
 }
 
 function readAdultConfig(): AdultConfigRecord {
-  const cfg = readJsonFileSafe<Partial<AdultConfigRecord>>(ADULT_CONFIG_PATH, {});
-  const limitRaw = typeof cfg.freeVideoLimit === 'number' ? cfg.freeVideoLimit : 3;
+  const cfg = dbGetKv<Partial<AdultConfigRecord>>('adult_config', {});
   return {
     enabled: cfg.enabled !== false,
-    proOnly: cfg.proOnly === true,
-    freeVideoLimit: Math.max(0, Math.min(20, limitRaw)),
+    // Daily free video limit & hard paywall removed: AdultZone stays accessible in Free mode with ads, ad-free & unlimited in PRO
+    proOnly: false,
+    freeVideoLimit: 0,
     proTitle: cfg.proTitle || 'Passez à Koda PRO',
     proMessage:
       cfg.proMessage ||
-      'Vous avez atteint la limite de vidéos gratuites. Passez à Koda PRO pour un accès illimité à AdultZone en HD sans publicité.',
+      'Passez à Koda PRO pour profiter de la zone adulte sans aucune publicité et dans les meilleures résolutions.',
     updatedAt: cfg.updatedAt,
   };
 }
 
+function writeAdultConfig(cfg: AdultConfigRecord) {
+  dbSetKv('adult_config', cfg);
+}
+
 function readAdultCategories(): AdultCategoryRecord[] {
-  const saved = readJsonFileSafe<AdultCategoryRecord[]>(ADULT_CATEGORIES_PATH, []);
+  const saved = dbGetKv<AdultCategoryRecord[]>('adult_categories', []);
   const source = Array.isArray(saved) && saved.length > 0 ? saved : DEFAULT_ADULT_CATEGORIES;
   return source.filter((c) => c && c.slug && c.path && isSafeAdultText(`${c.slug} ${c.label} ${c.path}`));
 }
 
+function writeAdultCategories(cats: AdultCategoryRecord[]) {
+  dbSetKv('adult_categories', cats);
+}
+
 function readPornhubCategories(): AdultCategoryRecord[] {
-  const saved = readJsonFileSafe<AdultCategoryRecord[]>(PORNHUB_CATEGORIES_PATH, []);
+  const saved = dbGetKv<AdultCategoryRecord[]>('pornhub_categories', []);
   const source = Array.isArray(saved) && saved.length > 0 ? saved : DEFAULT_PORNHUB_CATEGORIES;
   return source.filter((c) => c && c.slug && c.path && isSafeAdultText(`${c.slug} ${c.label} ${c.path}`));
 }
 
+function writePornhubCategories(cats: AdultCategoryRecord[]) {
+  dbSetKv('pornhub_categories', cats);
+}
+
 function readAdultCatalog(): AdultVideoRecord[] {
-  const saved = readJsonFileSafe<AdultVideoRecord[]>(ADULT_CATALOG_PATH, []);
+  const saved = dbReadAdultVideos();
   if (!Array.isArray(saved)) return [];
   return saved.filter((v) => v && v.sourceUrl && isSafeAdultText(`${v.title} ${v.sourceUrl} ${v.categorySlug}`));
+}
+
+function writeAdultCatalog(videos: AdultVideoRecord[]) {
+  dbReplaceAdultVideos(videos);
+}
+
+function readAdultPins(): Record<string, { hash: string; createdAt?: string; updatedAt: string }> {
+  return dbGetKv<Record<string, { hash: string; createdAt?: string; updatedAt: string }>>('adult_pins', {});
+}
+
+function writeAdultPins(pins: Record<string, { hash: string; createdAt?: string; updatedAt: string }>) {
+  dbSetKv('adult_pins', pins);
 }
 
 function hashAdultPin(key: string, pin: string): string {
@@ -19147,7 +18861,7 @@ async function persistAdultThumbFromUrl(
 // --- AdultZone Mobile PIN Endpoints ---
 app.get('/api/adult/pin/status', (req, res) => {
   const key = String(req.query.key || 'default').trim();
-  const pins = readJsonFileSafe<Record<string, { hash: string; updatedAt: string }>>(ADULT_PINS_PATH, {});
+  const pins = readAdultPins();
   const cfg = readAdultConfig();
   res.json({
     success: true,
@@ -19166,20 +18880,20 @@ app.post('/api/adult/pin/create', (req, res) => {
   if (!/^\d{4,12}$/.test(pin)) {
     return res.status(400).json({ success: false, error: 'Le code PIN doit contenir au moins 4 chiffres.' });
   }
-  const pins = readJsonFileSafe<Record<string, { hash: string; createdAt?: string; updatedAt: string }>>(ADULT_PINS_PATH, {});
+  const pins = readAdultPins();
   pins[key] = {
     hash: hashAdultPin(key, pin),
     createdAt: pins[key]?.createdAt || new Date().toISOString(),
     updatedAt: new Date().toISOString(),
   };
-  writeJsonFileSafe(ADULT_PINS_PATH, pins);
+  writeAdultPins(pins);
   res.json({ success: true, hasPin: true });
 });
 
 app.post('/api/adult/pin/verify', (req, res) => {
   const key = String(req.body?.key || 'default').trim();
   const pin = String(req.body?.pin || '').trim();
-  const pins = readJsonFileSafe<Record<string, { hash: string }>>(ADULT_PINS_PATH, {});
+  const pins = readAdultPins();
   const entry = pins[key];
   if (!entry?.hash) {
     return res.status(404).json({ success: false, valid: false, hasPin: false, error: 'Aucun PIN configuré' });
@@ -19195,7 +18909,7 @@ app.post('/api/adult/pin/change', (req, res) => {
   if (!/^\d{4,12}$/.test(newPin)) {
     return res.status(400).json({ success: false, error: 'Le nouveau code PIN doit contenir au moins 4 chiffres.' });
   }
-  const pins = readJsonFileSafe<Record<string, { hash: string; createdAt?: string; updatedAt: string }>>(ADULT_PINS_PATH, {});
+  const pins = readAdultPins();
   const entry = pins[key];
   if (entry?.hash && entry.hash !== hashAdultPin(key, oldPin)) {
     return res.status(401).json({ success: false, error: 'Ancien code PIN incorrect.' });
@@ -19205,7 +18919,7 @@ app.post('/api/adult/pin/change', (req, res) => {
     createdAt: entry?.createdAt || new Date().toISOString(),
     updatedAt: new Date().toISOString(),
   };
-  writeJsonFileSafe(ADULT_PINS_PATH, pins);
+  writeAdultPins(pins);
   return res.json({ success: true, hasPin: true });
 });
 
@@ -19249,6 +18963,25 @@ app.get('/api/adult/categories', (req, res) => {
   });
 });
 
+function detectImageMimeFromFile(filePath: string): string {
+  try {
+    const fd = fs.openSync(filePath, 'r');
+    const buf = Buffer.alloc(16);
+    const bytesRead = fs.readSync(fd, buf, 0, 16, 0);
+    fs.closeSync(fd);
+    if (bytesRead >= 12 && buf.slice(0, 4).toString('ascii') === 'RIFF' && buf.slice(8, 12).toString('ascii') === 'WEBP') {
+      return 'image/webp';
+    }
+    if (bytesRead >= 8 && buf[0] === 0x89 && buf[1] === 0x50 && buf[2] === 0x4e && buf[3] === 0x47) {
+      return 'image/png';
+    }
+    if (bytesRead >= 4 && buf.slice(0, 4).toString('ascii') === 'GIF8') {
+      return 'image/gif';
+    }
+  } catch {}
+  return 'image/jpeg';
+}
+
 app.get('/api/adult/thumb/ph/:vkey', async (req, res) => {
   const vkey = String(req.params.vkey || '').trim();
   if (!/^[a-zA-Z0-9_-]{4,32}$/.test(vkey)) {
@@ -19260,7 +18993,7 @@ app.get('/api/adult/thumb/ph/:vkey', async (req, res) => {
       await persistPornhubThumb(vkey);
     }
     if (fs.existsSync(filePath) && fs.statSync(filePath).size > 1500) {
-      res.setHeader('Content-Type', 'image/jpeg');
+      res.setHeader('Content-Type', detectImageMimeFromFile(filePath));
       res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
       res.setHeader('Access-Control-Allow-Origin', '*');
       return res.sendFile(filePath);
@@ -19275,7 +19008,7 @@ app.get('/api/adult/thumb/cat/:slug', async (req, res) => {
   const filePath = path.join(ADULT_THUMBS_DIR, `cat-${slug}.jpg`);
   try {
     if (fs.existsSync(filePath) && fs.statSync(filePath).size > 1000) {
-      res.setHeader('Content-Type', 'image/jpeg');
+      res.setHeader('Content-Type', detectImageMimeFromFile(filePath));
       res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
       res.setHeader('Access-Control-Allow-Origin', '*');
       return res.sendFile(filePath);
@@ -19296,7 +19029,7 @@ app.get('/api/adult/thumb/xv/:vid', async (req, res) => {
       }
     }
     if (fs.existsSync(filePath) && fs.statSync(filePath).size > 1000) {
-      res.setHeader('Content-Type', 'image/jpeg');
+      res.setHeader('Content-Type', detectImageMimeFromFile(filePath));
       res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
       res.setHeader('Access-Control-Allow-Origin', '*');
       return res.sendFile(filePath);
@@ -19686,7 +19419,7 @@ app.post('/api/adult/admin/config', (req, res) => {
     proMessage,
     updatedAt: new Date().toISOString(),
   };
-  writeJsonFileSafe(ADULT_CONFIG_PATH, next);
+  writeAdultConfig(next);
   res.json({ success: true, config: next });
 });
 
@@ -19718,7 +19451,7 @@ app.post('/api/adult/admin/repair-thumbs', async (_req, res) => {
         return v;
       })
     );
-    writeJsonFileSafe(ADULT_CATALOG_PATH, nextVideos);
+    writeAdultCatalog(nextVideos);
 
     const cats = readAdultCategories();
     const videoThumbByCat = new Map<string, string>();
@@ -19779,7 +19512,7 @@ app.post('/api/adult/admin/repair-thumbs', async (_req, res) => {
         })
       );
     }
-    writeJsonFileSafe(ADULT_CATEGORIES_PATH, nextCats);
+    writeAdultCategories(nextCats);
 
     return res.json({
       success: true,
@@ -19839,7 +19572,7 @@ app.post('/api/adult/admin/scrape-categories', async (req, res) => {
       }
 
       const merged = Array.from(bySlug.values()).sort((a, b) => a.label.localeCompare(b.label, 'fr'));
-      writeJsonFileSafe(PORNHUB_CATEGORIES_PATH, merged);
+      writePornhubCategories(merged);
       return res.json({
         success: true,
         source: 'pornhub',
@@ -19880,7 +19613,7 @@ app.post('/api/adult/admin/scrape-categories', async (req, res) => {
     }
 
     const merged = Array.from(bySlug.values()).sort((a, b) => a.label.localeCompare(b.label, 'fr'));
-    writeJsonFileSafe(ADULT_CATEGORIES_PATH, merged);
+    writeAdultCategories(merged);
     res.json({ success: true, source: 'xvideos', categories: computeAdultCategoriesWithStats(), count: merged.length });
   } catch (err: any) {
     res.status(502).json({ success: false, error: err?.message || 'Impossible de charger les catégories XVideos' });
@@ -20046,7 +19779,7 @@ app.post('/api/adult/admin/scrape-videos', async (req, res) => {
         const idx = cats.findIndex((c) => c.slug.toLowerCase() === String(categorySlug).toLowerCase());
         if (idx >= 0 && !cats[idx].thumbnail) {
           cats[idx].thumbnail = firstThumb;
-          writeJsonFileSafe(ADULT_CATEGORIES_PATH, cats);
+          writeAdultCategories(cats);
         }
       }
     }
@@ -20213,14 +19946,14 @@ app.post('/api/adult/admin/import', async (req, res) => {
   const nextCatalog = Array.from(byUrl.values()).sort(
     (a, b) => new Date(b.addedAt || 0).getTime() - new Date(a.addedAt || 0).getTime()
   );
-  writeJsonFileSafe(ADULT_CATALOG_PATH, nextCatalog);
+  writeAdultCatalog(nextCatalog);
 
   const cats = readAdultCategories();
   const existingIdx = cats.findIndex((c) => c.slug.toLowerCase() === String(categorySlug).toLowerCase());
   if (existingIdx >= 0) {
     if (!cats[existingIdx].thumbnail && firstThumb) {
       cats[existingIdx].thumbnail = firstThumb;
-      writeJsonFileSafe(ADULT_CATEGORIES_PATH, cats);
+      writeAdultCategories(cats);
     }
   } else if (categorySlug && categoryPath && isSafeAdultText(`${categorySlug} ${categoryLabel}`)) {
     cats.push({
@@ -20229,7 +19962,7 @@ app.post('/api/adult/admin/import', async (req, res) => {
       path: String(categoryPath),
       thumbnail: firstThumb,
     });
-    writeJsonFileSafe(ADULT_CATEGORIES_PATH, cats);
+    writeAdultCategories(cats);
   }
 
   res.json({
@@ -20245,7 +19978,7 @@ app.delete('/api/adult/admin/videos/:id', (req, res) => {
   const targetId = String(req.params.id || '');
   const current = readAdultCatalog();
   const next = current.filter((v) => v.id !== targetId);
-  writeJsonFileSafe(ADULT_CATALOG_PATH, next);
+  writeAdultCatalog(next);
   res.json({ success: true, totalAdultVideos: next.length, categories: computeAdultCategoriesWithStats() });
 });
 
@@ -20254,22 +19987,24 @@ app.post('/api/adult/admin/videos/bulk-delete', (req, res) => {
   const delSet = new Set(ids);
   const current = readAdultCatalog();
   const next = current.filter((v) => !delSet.has(v.id));
-  writeJsonFileSafe(ADULT_CATALOG_PATH, next);
+  writeAdultCatalog(next);
   res.json({ success: true, deletedCount: current.length - next.length, totalAdultVideos: next.length, categories: computeAdultCategoriesWithStats() });
 });
 
 async function startServer() {
   const port = process.env.PORT ? parseInt(process.env.PORT, 10) : 3005;
 
-  await Promise.race([
-    restoreStateFromFirestore(),
-    new Promise<void>((resolve) =>
-      setTimeout(() => {
-        console.warn('[Firestore Restore] Timeout 6s — démarrage immédiat avec le catalogue local.');
-        resolve();
-      }, 6000)
-    ),
-  ]);
+  if (ENABLE_FIRESTORE_SYNC || dbGetCatalogCount() === 0) {
+    await Promise.race([
+      restoreStateFromFirestore(),
+      new Promise<void>((resolve) =>
+        setTimeout(() => {
+          console.warn('[Firestore Restore] Timeout 6s — démarrage immédiat avec le catalogue SQLite.');
+          resolve();
+        }, 6000)
+      ),
+    ]);
+  }
 
   // Run initial catalog genre normalization to ensure all categories (horror, sci-fi, action, etc.) are properly mapped
   try {
@@ -20287,13 +20022,13 @@ async function startServer() {
       if (changed) {
         writeCatalogDb(normalized);
         console.log(`[Auto-Classification] Genres normalisés pour l'ensemble du catalogue (${normalized.length} médias).`);
-      } else if (firestoreDb && !firestoreQuotaExceeded && !isQuotaExceededToday()) {
+      } else if (ENABLE_FIRESTORE_SYNC && firestoreDb && !firestoreQuotaExceeded && !isQuotaExceededToday()) {
         syncBatchToFirestore(rawCatalog);
       }
     }
 
-    // Sync remote config and ads to Firestore
-    if (firestoreDb && !firestoreQuotaExceeded && !isQuotaExceededToday()) {
+    // Sync remote config and ads to Firestore only when explicitly enabled
+    if (ENABLE_FIRESTORE_SYNC && firestoreDb && !firestoreQuotaExceeded && !isQuotaExceededToday()) {
       safeFirestoreSet('config', 'app', readAppConfig());
       safeFirestoreSet('config', 'ads', readAdConfig());
     }
@@ -20304,13 +20039,22 @@ async function startServer() {
   // Serve public Koda Mobile Web App at /app/
   const mobileWebDir = path.resolve('mobile-web');
   if (fs.existsSync(mobileWebDir)) {
+    app.use((req, res, next) => {
+      if (req.url === '/app' || req.url.startsWith('/app?')) {
+        return res.redirect(301, req.url.replace(/^\/app/, '/app/'));
+      }
+      next();
+    });
     app.use('/app', express.static(mobileWebDir));
-    app.get(['/app', '/app/*'], (_req, res) => {
+    app.get('/app/*', (req, res) => {
+      if (/\.(js|mjs|css|map|png|jpg|jpeg|webp|svg|ico|woff2?|json)$/i.test(req.path)) {
+        return res.status(404).end();
+      }
       res.sendFile(path.join(mobileWebDir, 'index.html'));
     });
   }
 
-  // Mount Vite middleware in development
+  // Mount Vite middleware ONLY in development (keeps production dist-server.cjs lean)
   const isProd = process.env.NODE_ENV === 'production';
   if (isProd) {
     app.use(express.static(path.resolve('dist')));
@@ -20318,6 +20062,7 @@ async function startServer() {
       res.sendFile(path.resolve('dist/index.html'));
     });
   } else {
+    const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
       server: { middlewareMode: true },
       appType: 'spa',

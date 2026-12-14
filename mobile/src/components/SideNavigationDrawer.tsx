@@ -2,6 +2,7 @@ import React from 'react';
 import {
   Clapperboard,
   Tv,
+  Radio,
   Layers,
   Sparkles,
   Flame,
@@ -14,6 +15,8 @@ import {
   Settings,
 } from 'lucide-react';
 import { AuthUser } from './AccountDrawer';
+import { AppLanguage } from '../services/userSettings';
+import { tr } from '../services/i18n';
 
 interface SideNavigationDrawerProps {
   isOpen: boolean;
@@ -24,11 +27,16 @@ interface SideNavigationDrawerProps {
   favoritesCount: number;
   unreadNotificationsCount: number;
   adultZoneEnabled: boolean;
-  onNavigateTab: (tab: 'home' | 'movies' | 'tvshows' | 'tv' | 'shorts' | 'downloads' | 'vip' | 'mylist') => void;
+  liveTvEnabled?: boolean;
+  liveTvStatus?: 'coming_soon' | 'live';
+  lang?: AppLanguage;
+  onNavigateTab: (tab: 'home' | 'movies' | 'tvshows' | 'tv' | 'animes' | 'livetv' | 'shorts' | 'downloads' | 'vip' | 'mylist' | 'settings') => void;
   onOpenAnimes: () => void;
+  onOpenLiveTv?: () => void;
   onOpenAdultZone: () => void;
   onOpenProfile: () => void;
   onOpenNotifications: () => void;
+  onOpenSettings: () => void;
 }
 
 export const SideNavigationDrawer: React.FC<SideNavigationDrawerProps> = ({
@@ -40,11 +48,16 @@ export const SideNavigationDrawer: React.FC<SideNavigationDrawerProps> = ({
   favoritesCount,
   unreadNotificationsCount,
   adultZoneEnabled,
+  liveTvEnabled = true,
+  liveTvStatus = 'coming_soon',
+  lang = 'fr',
   onNavigateTab,
   onOpenAnimes,
+  onOpenLiveTv,
   onOpenAdultZone,
   onOpenProfile,
   onOpenNotifications,
+  onOpenSettings,
 }) => {
   if (!isOpen) return null;
 
@@ -73,7 +86,7 @@ export const SideNavigationDrawer: React.FC<SideNavigationDrawerProps> = ({
           >
             <div className="flex items-center gap-4">
               <Clapperboard className="w-[18px] h-[18px] text-slate-300 stroke-[1.75]" />
-              <span>Films</span>
+              <span>{tr('drawer.movies', lang)}</span>
             </div>
           </button>
 
@@ -87,7 +100,7 @@ export const SideNavigationDrawer: React.FC<SideNavigationDrawerProps> = ({
           >
             <div className="flex items-center gap-4">
               <Tv className="w-[18px] h-[18px] text-slate-300 stroke-[1.75]" />
-              <span>TV Shows</span>
+              <span>{tr('drawer.tvshows', lang)}</span>
             </div>
           </button>
 
@@ -101,7 +114,7 @@ export const SideNavigationDrawer: React.FC<SideNavigationDrawerProps> = ({
           >
             <div className="flex items-center gap-4">
               <Layers className="w-[18px] h-[18px] text-slate-300 stroke-[1.75]" />
-              <span>Séries</span>
+              <span>{tr('drawer.series', lang)}</span>
             </div>
           </button>
 
@@ -115,7 +128,7 @@ export const SideNavigationDrawer: React.FC<SideNavigationDrawerProps> = ({
           >
             <div className="flex items-center gap-4">
               <Sparkles className="w-[18px] h-[18px] text-slate-300 stroke-[1.75]" />
-              <span>Animés</span>
+              <span>{tr('drawer.animes', lang)}</span>
             </div>
           </button>
 
@@ -129,9 +142,35 @@ export const SideNavigationDrawer: React.FC<SideNavigationDrawerProps> = ({
           >
             <div className="flex items-center gap-4">
               <Flame className="w-[18px] h-[18px] text-slate-300 stroke-[1.75]" />
-              <span>Drama</span>
+              <span>{tr('drawer.drama', lang)}</span>
             </div>
           </button>
+
+          {liveTvEnabled && (
+            <button
+              type="button"
+              onClick={() => {
+                onClose();
+                if (onOpenLiveTv) onOpenLiveTv();
+                else onNavigateTab('livetv');
+              }}
+              className={rowClass}
+            >
+              <div className="flex items-center gap-4">
+                <Radio className="w-[18px] h-[18px] text-emerald-400 stroke-[1.75]" />
+                <span>{tr('drawer.livetv', lang)}</span>
+              </div>
+              <span
+                className={`text-[9px] font-black px-1.5 py-0.5 rounded border ${
+                  liveTvStatus === 'live'
+                    ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/35'
+                    : 'bg-amber-500/20 text-amber-300 border-amber-500/35'
+                }`}
+              >
+                {liveTvStatus === 'live' ? 'LIVE' : lang === 'en' ? 'Soon' : 'Bientôt'}
+              </span>
+            </button>
+          )}
 
           {adultZoneEnabled && (
             <button
@@ -146,7 +185,7 @@ export const SideNavigationDrawer: React.FC<SideNavigationDrawerProps> = ({
                 <span className="w-[18px] h-[18px] rounded-[4px] border border-slate-300 flex items-center justify-center text-[10px] font-black text-slate-200 leading-none">
                   E
                 </span>
-                <span>Adult Zone</span>
+                <span>{tr('drawer.adult', lang)}</span>
               </div>
               <span className="text-[9px] font-black px-1.5 py-0.5 rounded bg-rose-500/20 text-rose-300 border border-rose-500/30">
                 18+
@@ -155,10 +194,10 @@ export const SideNavigationDrawer: React.FC<SideNavigationDrawerProps> = ({
           )}
         </div>
 
-        {/* Section: moi */}
+        {/* Section: moi / me */}
         <div className="pt-2.5 pb-2 border-b border-white/10">
           <div className="px-5 pb-1.5 text-[11px] font-semibold text-slate-400">
-            moi
+            {tr('drawer.me', lang)}
           </div>
 
           <button
@@ -174,7 +213,7 @@ export const SideNavigationDrawer: React.FC<SideNavigationDrawerProps> = ({
                 <User className="w-3 h-3 stroke-[2.2]" />
               </div>
               <span className="truncate">
-                {authUser ? authUser.username : 'Connexion / Profil'}
+                {authUser ? authUser.username : tr('drawer.loginProfile', lang)}
               </span>
             </div>
             {isVip && (
@@ -194,7 +233,7 @@ export const SideNavigationDrawer: React.FC<SideNavigationDrawerProps> = ({
           >
             <div className="flex items-center gap-4">
               <Crown className="w-[18px] h-[18px] text-amber-300 stroke-[1.75]" />
-              <span>Abonnement VIP</span>
+              <span>{tr('drawer.vip', lang)}</span>
             </div>
           </button>
 
@@ -208,7 +247,7 @@ export const SideNavigationDrawer: React.FC<SideNavigationDrawerProps> = ({
           >
             <div className="flex items-center gap-4">
               <Download className="w-[18px] h-[18px] text-slate-300 stroke-[1.75]" />
-              <span>Téléchargements</span>
+              <span>{tr('drawer.downloads', lang)}</span>
             </div>
             {downloadsCount > 0 && (
               <span className="px-1.5 py-0.5 rounded-full bg-emerald-400 text-black text-[10px] font-black">
@@ -227,7 +266,7 @@ export const SideNavigationDrawer: React.FC<SideNavigationDrawerProps> = ({
           >
             <div className="flex items-center gap-4">
               <History className="w-[18px] h-[18px] text-slate-300 stroke-[1.75]" />
-              <span>Historique</span>
+              <span>{tr('drawer.history', lang)}</span>
             </div>
           </button>
 
@@ -241,7 +280,7 @@ export const SideNavigationDrawer: React.FC<SideNavigationDrawerProps> = ({
           >
             <div className="flex items-center gap-4">
               <Heart className="w-[18px] h-[18px] text-slate-300 stroke-[1.75]" />
-              <span>Favoris</span>
+              <span>{tr('drawer.favorites', lang)}</span>
             </div>
             {favoritesCount > 0 && (
               <span className="text-[11px] font-bold text-slate-400">{favoritesCount}</span>
@@ -249,10 +288,10 @@ export const SideNavigationDrawer: React.FC<SideNavigationDrawerProps> = ({
           </button>
         </div>
 
-        {/* Section: divers */}
+        {/* Section: divers / more */}
         <div className="pt-2.5 pb-4">
           <div className="px-5 pb-1.5 text-[11px] font-semibold text-slate-400">
-            divers
+            {tr('drawer.misc', lang)}
           </div>
 
           <button
@@ -265,7 +304,7 @@ export const SideNavigationDrawer: React.FC<SideNavigationDrawerProps> = ({
           >
             <div className="flex items-center gap-4">
               <Bell className="w-[18px] h-[18px] text-slate-300 stroke-[1.75]" />
-              <span>Notifications</span>
+              <span>{tr('drawer.notifications', lang)}</span>
             </div>
             {unreadNotificationsCount > 0 && (
               <span className="px-1.5 py-0.5 rounded-full bg-rose-500 text-white text-[10px] font-black">
@@ -278,13 +317,13 @@ export const SideNavigationDrawer: React.FC<SideNavigationDrawerProps> = ({
             type="button"
             onClick={() => {
               onClose();
-              onOpenProfile();
+              onOpenSettings();
             }}
             className={rowClass}
           >
             <div className="flex items-center gap-4">
               <Settings className="w-[18px] h-[18px] text-slate-300 stroke-[1.75]" />
-              <span>Paramètres</span>
+              <span>{tr('drawer.settings', lang)}</span>
             </div>
           </button>
         </div>

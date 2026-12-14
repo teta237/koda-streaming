@@ -1,7 +1,22 @@
 import React from 'react';
 import { Home, Film, Tv, Flame, Download, Loader2 } from 'lucide-react';
+import { AppLanguage } from '../services/userSettings';
+import { tr } from '../services/i18n';
 
-export type TabType = 'home' | 'shorts' | 'movies' | 'tv' | 'tvshows' | 'downloads' | 'vip' | 'mylist' | 'adult';
+export type TabType =
+  | 'home'
+  | 'shorts'
+  | 'movies'
+  | 'tv'
+  | 'tvshows'
+  | 'animes'
+  | 'explore'
+  | 'livetv'
+  | 'downloads'
+  | 'vip'
+  | 'mylist'
+  | 'adult'
+  | 'settings';
 
 interface BottomNavBarProps {
   activeTab: TabType;
@@ -10,6 +25,7 @@ interface BottomNavBarProps {
   isVip: boolean;
   activeDownloadsCount?: number;
   downloadsCount?: number;
+  lang?: AppLanguage;
 }
 
 export const BottomNavBar: React.FC<BottomNavBarProps> = ({
@@ -17,13 +33,12 @@ export const BottomNavBar: React.FC<BottomNavBarProps> = ({
   onTabChange,
   activeDownloadsCount = 0,
   downloadsCount = 0,
+  lang = 'fr',
 }) => {
   return (
     <nav className="fixed bottom-0 inset-x-0 sm:absolute z-50 w-full max-w-[430px] mx-auto bg-black/95 backdrop-blur-xl select-none border-t border-white/10 pb-[env(safe-area-inset-bottom)]">
       <div className="w-full px-2 pt-1.5 pb-2">
-        {/* 5 Icons (SANS BORDURE, 100% EN FRANÇAIS, AVEC ONGLET SHORTS DÉDIÉ) */}
         <div className="flex items-center justify-around">
-          {/* Accueil */}
           <button
             onClick={() => onTabChange('home')}
             className={`flex flex-col items-center gap-1 py-1 px-2.5 transition-colors active:scale-95 ${
@@ -31,10 +46,9 @@ export const BottomNavBar: React.FC<BottomNavBarProps> = ({
             }`}
           >
             <Home className="w-5 h-5" />
-            <span className="text-[10px]">Accueil</span>
+            <span className="text-[10px]">{tr('nav.home', lang)}</span>
           </button>
 
-          {/* Shorts (Dramas Shorts verticaux DramaBox / DramaWave) */}
           <button
             onClick={() => onTabChange('shorts')}
             className={`flex flex-col items-center gap-1 py-1 px-2.5 transition-colors active:scale-95 relative ${
@@ -47,10 +61,9 @@ export const BottomNavBar: React.FC<BottomNavBarProps> = ({
                 HOT
               </span>
             </div>
-            <span className="text-[10px]">Drama</span>
+            <span className="text-[10px]">{tr('nav.drama', lang)}</span>
           </button>
 
-          {/* Films */}
           <button
             onClick={() => onTabChange('movies')}
             className={`flex flex-col items-center gap-1 py-1 px-2.5 transition-colors active:scale-95 ${
@@ -58,10 +71,9 @@ export const BottomNavBar: React.FC<BottomNavBarProps> = ({
             }`}
           >
             <Film className="w-5 h-5" />
-            <span className="text-[10px]">Films</span>
+            <span className="text-[10px]">{tr('nav.movies', lang)}</span>
           </button>
 
-          {/* Séries */}
           <button
             onClick={() => onTabChange('tv')}
             className={`flex flex-col items-center gap-1 py-1 px-2.5 transition-colors active:scale-95 ${
@@ -69,10 +81,9 @@ export const BottomNavBar: React.FC<BottomNavBarProps> = ({
             }`}
           >
             <Tv className="w-5 h-5" />
-            <span className="text-[10px]">Séries</span>
+            <span className="text-[10px]">{tr('nav.series', lang)}</span>
           </button>
 
-          {/* Téléchargements */}
           <button
             onClick={() => onTabChange('downloads')}
             className={`flex flex-col items-center gap-1 py-1 px-2.5 transition-colors active:scale-95 relative ${
@@ -99,7 +110,7 @@ export const BottomNavBar: React.FC<BottomNavBarProps> = ({
                 </span>
               )}
             </div>
-            <span className="text-[10px]">Téléch.</span>
+            <span className="text-[10px]">{tr('nav.downloads', lang)}</span>
           </button>
         </div>
       </div>

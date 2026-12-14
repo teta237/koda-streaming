@@ -11,6 +11,7 @@ import {
   RealComment,
 } from '../services/api';
 import { setNativeOrientation } from '../services/otaUpdate';
+import { getUserSettings, resolveMaxHlsHeightCap } from '../services/userSettings';
 import { extractStreamLocally } from '../services/nativeStreamExtractor';
 import {
   registerNativeStreamHeaders,
@@ -730,16 +731,18 @@ export const MediaDetailScreen: React.FC<MediaDetailScreenProps> = ({
         if (hlsRef.current) hlsRef.current.destroy();
         let hlsRetryCount = 0;
         const MAX_HLS_RETRIES = 2;
+        const uSettings = getUserSettings();
+        const heightCap = resolveMaxHlsHeightCap(uSettings);
         const hls = new Hls({
           enableWorker: true,
           lowLatencyMode: false,
           startLevel: 0,
-          abrEwmaDefaultEstimate: 600000,
-          startFragPrefetch: true,
+          abrEwmaDefaultEstimate: uSettings.dataSaver ? 400000 : 600000,
+          startFragPrefetch: !uSettings.dataSaver,
           manifestLoadingTimeOut: 8000,
           fragLoadingTimeOut: 10000,
-          maxBufferLength: 15,
-          maxMaxBufferLength: 30,
+          maxBufferLength: uSettings.dataSaver ? 10 : 15,
+          maxMaxBufferLength: uSettings.dataSaver ? 20 : 30,
           fragLoadingMaxRetry: 2,
           manifestLoadingMaxRetry: 2,
           levelLoadingMaxRetry: 2,
@@ -748,6 +751,15 @@ export const MediaDetailScreen: React.FC<MediaDetailScreenProps> = ({
         hls.attachMedia(video);
         hls.on(Hls.Events.MANIFEST_PARSED, () => {
           hlsRetryCount = 0;
+          if (heightCap && Array.isArray(hls.levels) && hls.levels.length > 1) {
+            let targetIdx = 0;
+            for (let li = 0; li < hls.levels.length; li++) {
+              const h = Number(hls.levels[li]?.height || 0);
+              if (h > 0 && h <= heightCap) targetIdx = li;
+            }
+            hls.autoLevelCapping = targetIdx;
+            hls.currentLevel = targetIdx;
+          }
           if (hasStartedRef.current && !isAdActiveRef.current && !isUserPausedRef.current) {
             setIsBuffering(true);
             video.play().then(() => {

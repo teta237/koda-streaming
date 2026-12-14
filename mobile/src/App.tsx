@@ -6,17 +6,30 @@ import {
   subscribeToLiveCatalog,
   getEmbeddedSeedCatalog,
   fetchSubscriptionPlans,
+  fetchRemoteCommercialConfig,
+  DEFAULT_COMMERCIAL_CONFIG,
+  RemoteCommercialConfig,
   pingBackOffice,
   fetchLiveAdConfig,
   getCachedAdConfig,
   subscribeToLiveAnnouncements,
   fetchActiveInAppAnnouncements,
+  fetchLatestPushNotifications,
   DEFAULT_VIP_PLANS,
   getAdultPinKey,
   fetchAdultPinStatus,
   AdultVideoItem,
-  AdultPinStatusResponse
+  AdultPinStatusResponse,
+  getAuthToken,
+  setAuthToken,
 } from './services/api';
+import { getUserSettings, subscribeUserSettings, AppLanguage } from './services/userSettings';
+import {
+  isAnimeSamaItem,
+  isClassicMovie,
+  isClassicSeries,
+  normalizeCategoryKey,
+} from './utils/mediaClassification';
 import { initNativePushNotifications } from './services/pushNotifications';
 import {
   checkOtaUpdate,
@@ -62,6 +75,8 @@ const NativeMovieBoxPlayer = lazy(() => import('./components/NativeMovieBoxPlaye
 const TvShowsScreen = lazy(() => import('./screens/TvShowsScreen').then((m) => ({ default: m.TvShowsScreen })));
 const AdultZoneScreen = lazy(() => import('./screens/AdultZoneScreen').then((m) => ({ default: m.AdultZoneScreen })));
 const AdultVideoDetailScreen = lazy(() => import('./screens/AdultVideoDetailScreen').then((m) => ({ default: m.AdultVideoDetailScreen })));
+const SettingsScreen = lazy(() => import('./screens/SettingsScreen').then((m) => ({ default: m.SettingsScreen })));
+const LiveTvScreen = lazy(() => import('./screens/LiveTvScreen').then((m) => ({ default: m.LiveTvScreen })));
 
 const LazyRouteFallback: React.FC = () => (
   <div className="w-full h-full min-h-[50vh] flex items-center justify-center bg-black">
@@ -178,6 +193,7 @@ export const App: React.FC = () => {
   // Data State (initialized immediately from embedded lightweight seed so app never starts blank)
   const [catalog, setCatalog] = useState<MediaItem[]>(() => getEmbeddedSeedCatalog());
   const [vipPlans, setVipPlans] = useState<SubscriptionPlan[]>(DEFAULT_VIP_PLANS);
+  const [commercialConfig, setCommercialConfig] = useState<RemoteCommercialConfig>(DEFAULT_COMMERCIAL_CONFIG);
   const [serverStatus, setServerStatus] = useState<{ ok: boolean; message: string; latencyMs: number }>({
     ok: false,
     message: 'Connecting...',
@@ -206,7 +222,7 @@ export const App: React.FC = () => {
     }
   });
 
-  const pushAppNotification = (item: Omit<AppNotificationItem, 'id' | 'createdAt' | 'read'> & { id?: string }) => {
+  const pushAppNotification = (item: Omit<AppNotificationItem, 'id' | 'createdAt' | 'read'> & { id?: string; createdAt?: string }) => {
     setNotifications((prev) => {
       const id = item.id || `notif_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
       if (prev.some((n) => n.id === id)) return prev;
@@ -216,7 +232,12 @@ export const App: React.FC = () => {
           title: item.title,
           body: item.body,
           type: item.type,
-          createdAt: new Date().toISOString(),
+          imageUrl: item.imageUrl,
+          actionType: item.actionType,
+          targetMediaId: item.targetMediaId,
+          targetUrl: item.targetUrl,
+          targetTab: item.targetTab,
+          createdAt: item.createdAt || new Date().toISOString(),
           read: false,
         },
         ...prev,
@@ -229,14 +250,66 @@ export const App: React.FC = () => {
   };
   const unreadNotificationsCount = notifications.filter((n) => !n.read).length;
 
-  const [isVipManual, setIsVipManual] = useState<boolean>(() => {
+  const syncServerNotificationsHistory = useCallback(async () => {
     try {
-      return localStorage.getItem('swimbox_is_vip') === 'true';
-    } catch {
-      return false;
+      const serverPushes = await fetchLatestPushNotifications();
+      if (!Array.isArray(serverPushes) || serverPushes.length === 0) return;
+      const relevant = serverPushes
+        .filter((p) => p && p.id && p.title && p.actionType !== 'apk_update' && p.actionType !== 'ota_update')
+        .slice(0, 25);
+      if (relevant.length === 0) return;
+
+      setNotifications((prev) => {
+        const byId = new Map<string, AppNotificationItem>();
+        for (const existing of prev) {
+          if (existing?.id) byId.set(existing.id, existing);
+        }
+        let changed = false;
+        for (const p of relevant) {
+          const id = String(p.id);
+          if (byId.has(id)) continue;
+          changed = true;
+          byId.set(id, {
+            id,
+            title: String(p.title || 'Koda'),
+            body: String(p.body || ''),
+            type: p.targetMediaId ? 'media' : p.targetTab === 'vip' ? 'vip' : 'info',
+            imageUrl: p.imageUrl ? String(p.imageUrl) : undefined,
+            actionType: p.actionType || (p.targetMediaId ? 'media' : p.targetTab ? 'tab' : 'none'),
+            targetMediaId: p.targetMediaId ? String(p.targetMediaId) : undefined,
+            targetUrl: p.targetUrl ? String(p.targetUrl) : undefined,
+            targetTab: p.targetTab ? String(p.targetTab) : undefined,
+            createdAt: String(p.sentAt || new Date().toISOString()),
+            read: false,
+          });
+        }
+        if (!changed) return prev;
+        const merged = Array.from(byId.values())
+          .sort((a, b) => new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime())
+          .slice(0, 50);
+        try {
+          localStorage.setItem('koda_notifications', JSON.stringify(merged));
+        } catch {}
+        return merged;
+      });
+    } catch {}
+  }, []);
+
+  useEffect(() => {
+    if (isNotificationsOpen) {
+      syncServerNotificationsHistory();
     }
-  });
-  const isVip = Boolean(authUser?.vipActive) || isVipManual;
+  }, [isNotificationsOpen, syncServerNotificationsHistory]);
+
+  const [appLang, setAppLang] = useState<AppLanguage>(() => getUserSettings().language);
+  useEffect(() => {
+    try {
+      localStorage.removeItem('swimbox_is_vip');
+    } catch {}
+    return subscribeUserSettings((s) => setAppLang(s.language));
+  }, []);
+
+  const isVip = Boolean(authUser?.vipActive || authUser?.entitlements?.vipActive);
   const adultPinKey = getAdultPinKey(authUser?.id);
 
   useEffect(() => {
@@ -268,11 +341,15 @@ export const App: React.FC = () => {
     }
     const syncAccount = () => {
       const base = getBaseApiUrl();
-      fetch(`${base}/api/auth/me?userId=${encodeURIComponent(authUser.id)}`)
+      const token = getAuthToken();
+      fetch(`${base}/api/auth/me?userId=${encodeURIComponent(authUser.id)}`, {
+        headers: token ? { Authorization: `Bearer ${token}` } : undefined,
+      })
         .then(async (r) => {
           if (r.status === 404) {
             setAuthUser(null);
             setBannedInfo(null);
+            setAuthToken(null);
             try {
               localStorage.removeItem('koda_auth_user');
             } catch {}
@@ -317,16 +394,6 @@ export const App: React.FC = () => {
     }, 40000);
     return () => clearTimeout(t);
   }, [authUser, showOnboarding]);
-
-  const setIsVip = setIsVipManual;
-
-  const toggleVip = () => {
-    setIsVip((prev) => {
-      const next = !prev;
-      localStorage.setItem('swimbox_is_vip', String(next));
-      return next;
-    });
-  };
 
   // Local Storage: Favorites & History
   const [favorites, setFavorites] = useState<MediaItem[]>(() => {
@@ -644,8 +711,11 @@ export const App: React.FC = () => {
       }
     }).catch(() => {});
 
-    // 3. Fetch VIP plans and live ad configuration from back-office
-    fetchSubscriptionPlans().then((plans) => setVipPlans(plans));
+    // 3. Fetch dynamic commercial config (plans, Free/PRO modes, Live TV) and live ad configuration from back-office
+    fetchRemoteCommercialConfig().then((cfg) => {
+      setCommercialConfig(cfg);
+      setVipPlans(cfg.plans);
+    });
     fetchLiveAdConfig().then((cfg) => {
       if (cfg) setServerAdConfig(cfg);
     });
@@ -656,12 +726,15 @@ export const App: React.FC = () => {
       setApkUpdate(info);
     });
     pingBackOffice().then((status) => setServerStatus((prev) => (prev.ok ? prev : status)));
+    syncServerNotificationsHistory();
 
     const handleAppResume = () => {
       if (document.visibilityState === 'visible' || !document.hidden) {
         fetchLiveAdConfig().then((cfg) => { if (cfg) setServerAdConfig(cfg); }).catch(() => {});
+        fetchRemoteCommercialConfig().then((cfg) => { setCommercialConfig(cfg); setVipPlans(cfg.plans); }).catch(() => {});
         checkApkUpdate().then((info) => setApkUpdate(info)).catch(() => {});
         checkOtaUpdate().then((info) => setOtaUpdate(info)).catch(() => {});
+        syncServerNotificationsHistory();
       }
     };
     document.addEventListener('visibilitychange', handleAppResume);
@@ -828,6 +901,10 @@ export const App: React.FC = () => {
         setSelectedPlatformId(null);
         return true;
       }
+      if (activeTab === 'settings') {
+        setActiveTab(previousTab === 'settings' ? 'home' : previousTab);
+        return true;
+      }
       if (activeTab !== 'home') {
         setActiveTab('home');
         return true;
@@ -837,7 +914,7 @@ export const App: React.FC = () => {
     return () => {
       delete (window as any).__kodaHandleBack;
     };
-  }, [adultGateStep, isSideMenuOpen, isAccountDrawerOpen, playingMedia, selectedAdultVideo, selectedShortDrama, selectedShortDetail, selectedMediaDetail, overviewMedia, selectedPlatformId, activeTab]);
+  }, [adultGateStep, isSideMenuOpen, isAccountDrawerOpen, playingMedia, selectedAdultVideo, selectedShortDrama, selectedShortDetail, selectedMediaDetail, overviewMedia, selectedPlatformId, activeTab, previousTab]);
 
   // Always scroll to top when opening any movie, series, short, or switching tabs
   useEffect(() => {
@@ -1101,8 +1178,24 @@ export const App: React.FC = () => {
             onOpenVip={() => setActiveTab('vip')}
             onSelectPlatform={(pid) => setSelectedPlatformId(pid)}
             onSeeAllCategory={(catName) => {
-              setSelectedCategoryFilter(catName);
-              setActiveTab('movies');
+              const key = normalizeCategoryKey(catName);
+              setPreviousTab('home');
+              if (key === 'movies') {
+                setSelectedCategoryFilter('all');
+                setActiveTab('movies');
+              } else if (key === 'series') {
+                setSelectedCategoryFilter('all');
+                setActiveTab('tv');
+              } else if (key === 'drama-short') {
+                setSelectedShortDrama(null);
+                setActiveTab('shorts');
+              } else if (key === 'animation') {
+                setSelectedCategoryFilter('all');
+                setActiveTab('animes');
+              } else {
+                setSelectedCategoryFilter(key);
+                setActiveTab('explore');
+              }
             }}
             onOpenSearch={() => {}}
             onOpenAccount={() => setIsSideMenuOpen(true)}
@@ -1158,7 +1251,7 @@ export const App: React.FC = () => {
       case 'movies':
         return (
           <ExploreScreen
-            catalog={catalog.filter((m) => m.type === 'movie' && !isDramaShort(m))}
+            catalog={catalog.filter((m) => isClassicMovie(m))}
             onSelectMedia={openMediaOverview}
             onPlayDirect={(item) => setSelectedMediaDetail(item)}
             onOpenVip={() => {
@@ -1178,7 +1271,7 @@ export const App: React.FC = () => {
       case 'tv':
         return (
           <ExploreScreen
-            catalog={catalog.filter((m) => m.type === 'series' && !isDramaShort(m))}
+            catalog={catalog.filter((m) => isClassicSeries(m))}
             onSelectMedia={openMediaOverview}
             onPlayDirect={(item) => setSelectedMediaDetail(item)}
             onOpenVip={() => {
@@ -1190,7 +1283,60 @@ export const App: React.FC = () => {
             onOpenNotifications={() => setIsNotificationsOpen(true)}
             unreadNotificationsCount={unreadNotificationsCount}
             isVip={isVip}
+            initialCategory="all"
             defaultType="series"
+          />
+        );
+
+      case 'animes':
+        return (
+          <ExploreScreen
+            catalog={catalog.filter((m) => isAnimeSamaItem(m))}
+            onSelectMedia={openMediaOverview}
+            onPlayDirect={(item) => setSelectedMediaDetail(item)}
+            onOpenVip={() => {
+              setPreviousTab(activeTab);
+              setActiveTab('vip');
+            }}
+            onOpenSearch={() => setActiveTab('animes')}
+            onOpenAccount={() => setIsSideMenuOpen(true)}
+            onOpenNotifications={() => setIsNotificationsOpen(true)}
+            onBack={() => setActiveTab('home')}
+            unreadNotificationsCount={unreadNotificationsCount}
+            isVip={isVip}
+            initialCategory="all"
+            defaultType="anime"
+            pageTitle="Animés & Mangas"
+          />
+        );
+
+      case 'explore':
+        return (
+          <ExploreScreen
+            catalog={catalog.filter((m) => !isDramaShort(m))}
+            onSelectMedia={openMediaOverview}
+            onPlayDirect={(item) => setSelectedMediaDetail(item)}
+            onOpenVip={() => {
+              setPreviousTab(activeTab);
+              setActiveTab('vip');
+            }}
+            onOpenSearch={() => setActiveTab('explore')}
+            onOpenAccount={() => setIsSideMenuOpen(true)}
+            onOpenNotifications={() => setIsNotificationsOpen(true)}
+            onBack={() => setActiveTab('home')}
+            unreadNotificationsCount={unreadNotificationsCount}
+            isVip={isVip}
+            initialCategory={selectedCategoryFilter}
+            defaultType="all"
+          />
+        );
+
+      case 'livetv':
+        return (
+          <LiveTvScreen
+            config={commercialConfig.liveTvConfig}
+            lang={appLang}
+            onBack={() => setActiveTab(previousTab === 'livetv' ? 'home' : previousTab)}
           />
         );
 
@@ -1203,15 +1349,23 @@ export const App: React.FC = () => {
           />
         );
 
-      case 'adult':
+      case 'adult': {
         if (!isAdultUnlocked) return null;
+        const adultAdsActive =
+          !isVip &&
+          Boolean(effectiveAdConfig?.enabled) &&
+          commercialConfig.freeMode.adultZoneAdsEnabled !== false;
+        const effectiveAdultAdConfig: AdConfig = {
+          ...effectiveAdConfig,
+          enabled: adultAdsActive,
+        };
         if (selectedAdultVideo) {
           return (
             <AdultVideoDetailScreen
               video={selectedAdultVideo}
               fallbackVideos={adultSimilarFallback}
               isVip={isVip}
-              adConfig={effectiveAdConfig}
+              adConfig={effectiveAdultAdConfig}
               adultProConfig={adultPinStatus}
               onBack={() => setSelectedAdultVideo(null)}
               onSelectVideo={(nextVid) => setSelectedAdultVideo(nextVid)}
@@ -1227,6 +1381,7 @@ export const App: React.FC = () => {
           <AdultZoneScreen
             pinKey={adultPinKey}
             isVip={isVip}
+            adConfig={effectiveAdultAdConfig}
             adultProConfig={adultPinStatus}
             onExit={() => {
               setSelectedAdultVideo(null);
@@ -1248,6 +1403,7 @@ export const App: React.FC = () => {
             }}
           />
         );
+      }
 
       case 'downloads':
         return (
@@ -1269,37 +1425,69 @@ export const App: React.FC = () => {
           <SubscriptionsScreen
             plans={vipPlans}
             isVip={isVip}
-            onToggleVip={() => {
-              const next = !isVip;
-              toggleVip();
-              if (authUser?.id) {
-                const base = getBaseApiUrl();
-                fetch(`${base}/api/auth/vip`, {
-                  method: 'POST',
-                  headers: { 'Content-Type': 'application/json' },
-                  body: JSON.stringify({ userId: authUser.id, active: next }),
-                })
-                  .then((r) => r.json())
-                  .then((d) => {
-                    if (d?.success && d.user) {
-                      setAuthUser(d.user);
-                      try {
-                        localStorage.setItem('koda_auth_user', JSON.stringify(d.user));
-                      } catch {}
-                      pushAppNotification({
-                        id: `vip_toggle_${Date.now()}`,
-                        title: next ? 'Mode VIP activé' : 'Retour au mode Gratuit',
-                        body: next
-                          ? 'Votre mode VIP est activé (4K Ultra HD & Zéro pub).'
-                          : 'Vous êtes revenu en mode Gratuit (720p & Publicités actives).',
-                        type: 'vip',
-                      });
-                    }
-                  })
-                  .catch(() => {});
-              }
-            }}
+            authUser={authUser}
+            commercializationEnabled={commercialConfig.commercializationEnabled}
+            freeMode={commercialConfig.freeMode}
+            proMode={commercialConfig.proMode}
+            onRequireAuth={() => setIsAccountDrawerOpen(true)}
             onBack={() => setActiveTab(previousTab === 'vip' ? 'home' : previousTab)}
+          />
+        );
+
+      case 'settings':
+        return (
+          <SettingsScreen
+            onBack={() => setActiveTab(previousTab === 'settings' ? 'home' : previousTab)}
+            isVip={isVip}
+            authUser={authUser}
+            pinKey={adultPinKey}
+            hasAdultPin={adultPinStatus.hasPin}
+            isAdultUnlocked={isAdultUnlocked}
+            downloadsCount={completedDownloadsCount}
+            historyCount={history.length}
+            onPinUpdated={() => {
+              fetchAdultPinStatus(adultPinKey)
+                .then((st) => setAdultPinStatus(st))
+                .catch(() => {});
+            }}
+            onLockAdultZone={() => {
+              setSelectedAdultVideo(null);
+              setIsAdultUnlocked(false);
+            }}
+            onClearHistory={() => {
+              setHistory([]);
+              try {
+                localStorage.removeItem('swimbox_history');
+              } catch {}
+            }}
+            onCheckUpdates={() => {
+              checkApkUpdate(true)
+                .then((info) => {
+                  if (info) {
+                    setApkUpdate(info);
+                  } else {
+                    pushAppNotification({
+                      id: `upd_ok_${Date.now()}`,
+                      title: 'Application à jour',
+                      body: `Vous utilisez déjà la dernière version de Koda (v${CURRENT_APK_VERSION}).`,
+                      type: 'info',
+                    });
+                  }
+                })
+                .catch(() => {});
+              checkOtaUpdate()
+                .then((info) => {
+                  if (info) setOtaUpdate(info);
+                })
+                .catch(() => {});
+            }}
+            onRefreshCatalog={() => {
+              fetchAllCatalog()
+                .then((items) => {
+                  if (items.length > 0) setCatalog(items);
+                })
+                .catch(() => {});
+            }}
           />
         );
 
@@ -1326,8 +1514,8 @@ export const App: React.FC = () => {
     <div className="h-[100dvh] max-h-[100dvh] w-full bg-black flex items-center justify-center p-0 overflow-hidden">
       {/* PHONE SIMULATOR: TRUE DEEP BLACK #000000, NO BORDER */}
       <div className="w-full max-w-[430px] h-full sm:h-[900px] relative bg-black overflow-hidden flex flex-col sm:shadow-2xl">
-        {/* Top Header for non-home screens (Home, Shorts, Movies, Series, TVShows, Adult & Downloads embed their own header) */}
-        {activeTab !== 'home' && !selectedPlatformId && !overviewMedia && activeTab !== 'shorts' && activeTab !== 'movies' && activeTab !== 'tv' && activeTab !== 'tvshows' && activeTab !== 'adult' && activeTab !== 'downloads' && !selectedMediaDetail && (
+        {/* Top Header for non-home screens (Home, Shorts, Movies, Series, TVShows, Adult, Downloads & Settings embed their own header) */}
+        {activeTab !== 'home' && !selectedPlatformId && !overviewMedia && activeTab !== 'shorts' && activeTab !== 'movies' && activeTab !== 'tv' && activeTab !== 'animes' && activeTab !== 'explore' && activeTab !== 'livetv' && activeTab !== 'tvshows' && activeTab !== 'adult' && activeTab !== 'downloads' && activeTab !== 'settings' && !selectedMediaDetail && (
           <Header
             showSearch={false}
             onOpenSearch={() => {}}
@@ -1355,7 +1543,7 @@ export const App: React.FC = () => {
               setSelectedAdultVideo(null);
               setOverviewMedia(null);
               setSelectedPlatformId(null);
-              if ((tab === 'vip' || tab === 'downloads') && activeTab !== tab) {
+              if ((tab === 'vip' || tab === 'downloads' || tab === 'settings') && activeTab !== tab) {
                 setPreviousTab(activeTab);
               }
               if (tab === 'shorts') {
@@ -1367,6 +1555,7 @@ export const App: React.FC = () => {
             isVip={isVip}
             activeDownloadsCount={activeDownloadsCount}
             downloadsCount={completedDownloadsCount}
+            lang={appLang}
           />
         )}
 
@@ -1425,24 +1614,46 @@ export const App: React.FC = () => {
           favoritesCount={favorites.length}
           unreadNotificationsCount={unreadNotificationsCount}
           adultZoneEnabled={adultPinStatus.adultZoneEnabled}
+          liveTvEnabled={commercialConfig.liveTvConfig.enabled}
+          liveTvStatus={commercialConfig.liveTvConfig.status}
+          lang={appLang}
           onNavigateTab={(tab) => {
             setSelectedMediaDetail(null);
             setOverviewMedia(null);
             setSelectedPlatformId(null);
             if (tab === 'shorts') setSelectedShortDrama(null);
-            if (tab === 'movies') setSelectedCategoryFilter('all');
+            if (tab === 'movies' || tab === 'tv' || tab === 'animes') setSelectedCategoryFilter('all');
+            if ((tab === 'vip' || tab === 'downloads' || tab === 'settings' || tab === 'livetv') && activeTab !== tab) {
+              setPreviousTab(activeTab);
+            }
             setActiveTab(tab);
           }}
           onOpenAnimes={() => {
             setSelectedMediaDetail(null);
             setOverviewMedia(null);
             setSelectedPlatformId(null);
-            setSelectedCategoryFilter('animation');
-            setActiveTab('movies');
+            setSelectedCategoryFilter('all');
+            setPreviousTab(activeTab);
+            setActiveTab('animes');
+          }}
+          onOpenLiveTv={() => {
+            setSelectedMediaDetail(null);
+            setOverviewMedia(null);
+            setSelectedPlatformId(null);
+            if (activeTab !== 'livetv') setPreviousTab(activeTab);
+            setActiveTab('livetv');
           }}
           onOpenAdultZone={openAdultZoneFlow}
           onOpenProfile={() => setIsAccountDrawerOpen(true)}
           onOpenNotifications={() => setIsNotificationsOpen(true)}
+          onOpenSettings={() => {
+            setSelectedMediaDetail(null);
+            setSelectedAdultVideo(null);
+            setOverviewMedia(null);
+            setSelectedPlatformId(null);
+            if (activeTab !== 'settings') setPreviousTab(activeTab);
+            setActiveTab('settings');
+          }}
         />
 
         {/* 🔐 PORTAIL SÉCURITÉ ADULT ZONE (PIN 4+ CHIFFRES & CONFIRMATION 18+) */}
@@ -1471,8 +1682,9 @@ export const App: React.FC = () => {
           onClose={() => setIsAccountDrawerOpen(false)}
           isVip={isVip}
           authUser={authUser}
-          onAuthSuccess={(user) => {
+          onAuthSuccess={(user, token) => {
             setAuthUser(user);
+            if (token) setAuthToken(token);
             try {
               localStorage.setItem('koda_auth_user', JSON.stringify(user));
             } catch {}
@@ -1487,7 +1699,7 @@ export const App: React.FC = () => {
           }}
           onLogout={() => {
             setAuthUser(null);
-            setIsVipManual(false);
+            setAuthToken(null);
             try {
               localStorage.removeItem('koda_auth_user');
               localStorage.removeItem('swimbox_is_vip');

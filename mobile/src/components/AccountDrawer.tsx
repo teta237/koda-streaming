@@ -22,9 +22,24 @@ export interface AuthUser {
   username: string;
   email: string;
   createdAt?: string;
+  vipTier?: string;
   vipExpiresAt: number;
   vipActive: boolean;
   vipRemainingMs: number;
+  entitlements?: {
+    tier: string;
+    vipActive: boolean;
+    vipExpiresAt: number;
+    vipRemainingMs: number;
+    noAds: boolean;
+    hd4K: boolean;
+    unlimitedDownloads: boolean;
+    dailyDownloadsLimit: number;
+    adultZoneUnlimited: boolean;
+    pipMode: boolean;
+    paymentProvider: string;
+    paymentConfigured: boolean;
+  };
 }
 
 interface AccountDrawerProps {
@@ -32,7 +47,7 @@ interface AccountDrawerProps {
   onClose: () => void;
   isVip: boolean;
   authUser: AuthUser | null;
-  onAuthSuccess: (user: AuthUser) => void;
+  onAuthSuccess: (user: AuthUser, token?: string) => void;
   onLogout: () => void;
   onOpenSubscriptions: () => void;
   onOpenDownloads?: () => void;
@@ -86,7 +101,7 @@ export const AccountDrawer: React.FC<AccountDrawerProps> = ({
         setAuthError(data?.error || 'Erreur lors de la connexion.');
         return;
       }
-      onAuthSuccess(data.user);
+      onAuthSuccess(data.user, data.token);
       setWelcomeMsg(data.message || `Bienvenue, ${data.user.username} !`);
       setTimeout(() => setWelcomeMsg(null), 4000);
       setAuthMode(null);

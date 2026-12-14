@@ -2,4 +2,11 @@ node_modules/
 dist/
 firebase-service-account.json
 .firestore_quota_marker.json
+.env
+.env.*
+!.env.example
+data/koda.db*
+*.db
+*.db-wal
+*.db-shm
 *.log

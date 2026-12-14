@@ -96,7 +96,7 @@ export const OnboardingScreen: React.FC<OnboardingScreenProps> = ({ onFinish }) 
       <div className="relative z-20 flex items-center justify-between px-5 pt-5">
         <div className="flex items-center gap-2.5">
           <img
-            src="/assets/koda-icon.png"
+            src="./assets/koda-icon.png"
             alt="Koda"
             className="w-8 h-8 rounded-xl object-cover border border-amber-400/40 shadow-lg shadow-amber-500/20"
           />
