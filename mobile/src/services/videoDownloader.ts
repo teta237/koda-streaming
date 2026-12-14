@@ -67,23 +67,36 @@ export async function resolveDownloadableStream(
     if (!rawCandidate) continue;
     try {
       const localRes = await extractStreamLocally(rawCandidate).catch(() => null);
-      if (
-        localRes?.streamUrl &&
-        !localRes.streamUrl.includes('/sample.mp4') &&
-        !localRes.streamUrl.includes('BigBuckBunny')
-      ) {
-        return unwrapProxyStreamUrl(localRes.streamUrl, localRes.headers);
+      if (localRes) {
+        const bestLocal =
+          localRes.fallbackUrl &&
+          !localRes.fallbackUrl.includes('/sample.mp4') &&
+          !localRes.fallbackUrl.includes('BigBuckBunny')
+            ? localRes.fallbackUrl
+            : localRes.streamUrl;
+        if (bestLocal && !bestLocal.includes('/sample.mp4') && !bestLocal.includes('BigBuckBunny')) {
+          return unwrapProxyStreamUrl(bestLocal, localRes.headers);
+        }
       }
 
-      const resp = await fetch(`${apiBaseUrl}/api/stream-url?url=${encodeURIComponent(rawCandidate)}`);
+      const cleanTarget = rawCandidate.includes('/api/proxy-stream')
+        ? unwrapProxyStreamUrl(rawCandidate).url
+        : rawCandidate;
+      const isDirectAlready = /\.(mp4|m3u8|ts|webm)(\?|$)/i.test(cleanTarget);
+      if (isDirectAlready && !cleanTarget.includes('/sample.mp4')) {
+        return unwrapProxyStreamUrl(cleanTarget);
+      }
+
+      const resp = await fetch(`${apiBaseUrl}/api/stream-url?url=${encodeURIComponent(cleanTarget)}`);
       const data = await resp.json();
+      const chosenApiUrl = data?.mp4Url || data?.streamUrl;
       if (
         data?.success &&
-        data?.streamUrl &&
-        !data.streamUrl.includes('/sample.mp4') &&
-        !data.streamUrl.includes('BigBuckBunny')
+        chosenApiUrl &&
+        !chosenApiUrl.includes('/sample.mp4') &&
+        !chosenApiUrl.includes('BigBuckBunny')
       ) {
-        return unwrapProxyStreamUrl(data.streamUrl);
+        return unwrapProxyStreamUrl(chosenApiUrl, data?.headers);
       }
     } catch {
       // try next server
@@ -97,6 +110,7 @@ export async function startVideoDownload(options: {
   streamUrl: string;
   fileName: string;
   headers?: Record<string, string>;
+  apiBaseUrl?: string;
   onProgress?: (pct: number) => void;
 }): Promise<NativeDownloadResult> {
   const { url, headers } = unwrapProxyStreamUrl(options.streamUrl, options.headers);
@@ -125,33 +139,40 @@ export async function startVideoDownload(options: {
     }
   }
 
-  // Web browser fallback for direct MP4
+  // Web browser fallback for direct MP4 / WebM via proxy download attachment (bypasses CORS cleanly)
   if (url.toLowerCase().includes('.m3u8')) {
     throw new Error('Le téléchargement hors-ligne des flux HLS (.m3u8) nécessite l’application Android.');
   }
 
-  options.onProgress?.(15);
-  const resp = await fetch(url);
-  if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
-  const blob = await resp.blob();
-  options.onProgress?.(95);
-  const blobUrl = URL.createObjectURL(blob);
+  const dlFileName = options.fileName.endsWith('.mp4') ? options.fileName : `${options.fileName}.mp4`;
+  const proxyDownloadUrl = options.apiBaseUrl
+    ? `${options.apiBaseUrl}/api/proxy-stream?url=${encodeURIComponent(url)}${
+        referer ? `&referer=${encodeURIComponent(referer)}` : ''
+      }&download=1&filename=${encodeURIComponent(dlFileName)}`
+    : url;
+
+  options.onProgress?.(20);
+  const probe = await fetch(proxyDownloadUrl, { headers: { Range: 'bytes=0-1023' } }).catch(() => null);
+  if (probe && !probe.ok && probe.status !== 206) {
+    throw new Error(`HTTP ${probe.status}`);
+  }
+  options.onProgress?.(85);
   const a = document.createElement('a');
-  a.href = blobUrl;
-  a.download = options.fileName.endsWith('.mp4') ? options.fileName : `${options.fileName}.mp4`;
+  a.href = proxyDownloadUrl;
+  a.download = dlFileName;
+  a.rel = 'noopener noreferrer';
   document.body.appendChild(a);
   a.click();
   a.remove();
-  setTimeout(() => URL.revokeObjectURL(blobUrl), 10000);
   options.onProgress?.(100);
 
   return {
     downloadId: options.downloadId,
-    fileName: a.download,
+    fileName: dlFileName,
     filePath: '',
     localUri: url,
-    publicUri: '',
-    sizeBytes: blob.size,
+    publicUri: proxyDownloadUrl,
+    sizeBytes: 0,
   };
 }
 
@@ -264,6 +285,7 @@ export async function enqueueVideoDownload(params: {
       streamUrl: target.url,
       fileName: params.fileName,
       headers: target.headers,
+      apiBaseUrl: params.apiBaseUrl,
       onProgress: (pct) => {
         const entry = activeDownloadsMap.get(params.id);
         if (entry) {

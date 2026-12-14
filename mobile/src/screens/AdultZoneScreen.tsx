@@ -19,22 +19,20 @@ import {
   changeAdultPin,
   getAdultEmbedUrl,
   resolveAdultThumbUrl,
+  getBaseApiUrl,
   recordAdultWatchedId,
   hasExceededAdultFreeQuota,
 } from '../services/api';
-import { prefetchAdultStream } from '../services/nativeStreamExtractor';
+import {
+  prefetchAdultStream,
+  resolveAdultPreview,
+  ResolvedAdultPreview,
+} from '../services/nativeStreamExtractor';
 import { MediaItem } from '../types';
 import { ProgressiveImage } from '../components/ProgressiveImage';
 
 export function getAdultEmbedFrameUrl(v: AdultVideoItem): string {
   return getAdultEmbedUrl(v);
-}
-
-function isPreviewUrlFresh(previewUrl?: string): boolean {
-  if (!previewUrl) return false;
-  const m = previewUrl.match(/[?&](?:validto|exp)=(\d+)/i);
-  if (!m) return true;
-  return Number(m[1]) > Math.floor(Date.now() / 1000) + 15;
 }
 
 export function adultVideoToMediaItem(video: AdultVideoItem): MediaItem {
@@ -64,7 +62,7 @@ export function adultVideoToMediaItem(video: AdultVideoItem): MediaItem {
     servers: [
       {
         id: isPh ? `${video.id}-ph` : `${video.id}-xv`,
-        name: isPh ? `Serveur 1 [Pornhub ${video.quality || 'HD'}]` : `Serveur 1 [XVideos ${video.quality || 'HD'}]`,
+        name: `Serveur 1 [18+ ${video.quality || 'HD'}]`,
         host: isPh ? 'pornhub' : 'xvideos',
         quality: (video.quality as any) || '1080p FHD',
         embedUrl: iframeUrl,
@@ -119,8 +117,13 @@ export const AdultZoneScreen: React.FC<AdultZoneScreenProps> = ({
   const [newPin, setNewPin] = useState<string>('');
   const [pinMsg, setPinMsg] = useState<string | null>(null);
   const [activePreviewId, setActivePreviewId] = useState<string | null>(null);
+  const [activePreviewData, setActivePreviewData] = useState<(ResolvedAdultPreview & { id: string }) | null>(null);
+  const [previewPlayingId, setPreviewPlayingId] = useState<string | null>(null);
   const previewTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const scrollPreviewDebounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const touchStartRef = useRef<{ x: number; y: number } | null>(null);
+  const cardRefsMap = useRef<Map<string, HTMLDivElement>>(new Map());
+  const visibleRatiosRef = useRef<Map<string, number>>(new Map());
 
   const clearPreviewTimer = () => {
     if (previewTimerRef.current) {
@@ -130,7 +133,10 @@ export const AdultZoneScreen: React.FC<AdultZoneScreenProps> = ({
   };
 
   useEffect(() => {
-    return () => clearPreviewTimer();
+    return () => {
+      clearPreviewTimer();
+      if (scrollPreviewDebounceRef.current) clearTimeout(scrollPreviewDebounceRef.current);
+    };
   }, []);
 
   const [adultFavorites, setAdultFavorites] = useState<AdultVideoItem[]>(() => {
@@ -274,6 +280,91 @@ export const AdultZoneScreen: React.FC<AdultZoneScreenProps> = ({
       : viewMode === 'history'
         ? adultHistory
         : videos;
+
+  // Scroll-driven viewport IntersectionObserver: auto-preview best centered visible card during scrolling
+  useEffect(() => {
+    if (viewMode === 'categories' || displayedVideos.length === 0) {
+      setActivePreviewId(null);
+      visibleRatiosRef.current.clear();
+      return;
+    }
+    if (typeof IntersectionObserver === 'undefined') return;
+
+    const pickCenteredCard = () => {
+      const vpCenterY = window.innerHeight * 0.48;
+      let bestId: string | null = null;
+      let bestScore = -1;
+      for (const [id, ratio] of visibleRatiosRef.current.entries()) {
+        if (ratio < 0.45) continue;
+        const el = cardRefsMap.current.get(id);
+        if (!el) continue;
+        const rect = el.getBoundingClientRect();
+        const cardCenter = rect.top + rect.height / 2;
+        const dist = Math.abs(cardCenter - vpCenterY);
+        const score = ratio * 100 - dist * 0.12;
+        if (score > bestScore) {
+          bestScore = score;
+          bestId = id;
+        }
+      }
+      if (bestId) {
+        setActivePreviewId(bestId);
+      }
+    };
+
+    const observer = new IntersectionObserver(
+      (entries) => {
+        for (const entry of entries) {
+          const id = (entry.target as HTMLElement).dataset.adultId;
+          if (!id) continue;
+          if (entry.isIntersecting && entry.intersectionRatio > 0.25) {
+            visibleRatiosRef.current.set(id, entry.intersectionRatio);
+          } else {
+            visibleRatiosRef.current.delete(id);
+          }
+        }
+        if (scrollPreviewDebounceRef.current) clearTimeout(scrollPreviewDebounceRef.current);
+        scrollPreviewDebounceRef.current = setTimeout(pickCenteredCard, 240);
+      },
+      { threshold: [0.3, 0.55, 0.85], rootMargin: '-12% 0px -18% 0px' }
+    );
+
+    cardRefsMap.current.forEach((el) => observer.observe(el));
+    return () => {
+      observer.disconnect();
+      if (scrollPreviewDebounceRef.current) clearTimeout(scrollPreviewDebounceRef.current);
+    };
+  }, [viewMode, displayedVideos]);
+
+  // Resolve real distant preview URL when activePreviewId changes
+  useEffect(() => {
+    setPreviewPlayingId(null);
+    if (!activePreviewId) {
+      setActivePreviewData(null);
+      return;
+    }
+    const target = displayedVideos.find((x) => x.id === activePreviewId);
+    if (!target) {
+      setActivePreviewData(null);
+      return;
+    }
+    let cancelled = false;
+    resolveAdultPreview(target, getBaseApiUrl())
+      .then((res) => {
+        if (cancelled) return;
+        if (res?.url) {
+          setActivePreviewData({ id: target.id, ...res });
+        } else {
+          setActivePreviewData(null);
+        }
+      })
+      .catch(() => {
+        if (!cancelled) setActivePreviewData(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [activePreviewId, displayedVideos]);
 
   return (
     <div className="w-full min-h-screen bg-black text-white pb-16 max-w-md mx-auto select-none">
@@ -442,14 +533,19 @@ export const AdultZoneScreen: React.FC<AdultZoneScreenProps> = ({
               {displayedVideos.map((v, idx) => {
                 const fav = isAdultFav(v.id);
                 const videoThumb = resolveAdultThumbUrl(v.thumbnail);
-                const previewAvailable = isPreviewUrlFresh(v.previewMp4);
-                const isPreviewActive = activePreviewId === v.id && previewAvailable;
+                const isPreviewActive = activePreviewData?.id === v.id;
+                const isPreviewVisible = isPreviewActive && previewPlayingId === v.id;
                 return (
                   <div
                     key={v.id}
+                    data-adult-id={v.id}
+                    ref={(el) => {
+                      if (el) cardRefsMap.current.set(v.id, el);
+                      else cardRefsMap.current.delete(v.id);
+                    }}
                     onMouseEnter={() => {
                       prefetchAdultStream(getAdultEmbedFrameUrl(v));
-                      if (previewAvailable) setActivePreviewId(v.id);
+                      setActivePreviewId(v.id);
                     }}
                     onMouseLeave={() => {
                       clearPreviewTimer();
@@ -460,11 +556,9 @@ export const AdultZoneScreen: React.FC<AdultZoneScreenProps> = ({
                       const touch = e.touches?.[0];
                       touchStartRef.current = touch ? { x: touch.clientX, y: touch.clientY } : null;
                       clearPreviewTimer();
-                      if (previewAvailable) {
-                        previewTimerRef.current = setTimeout(() => {
-                          setActivePreviewId(v.id);
-                        }, 120);
-                      }
+                      previewTimerRef.current = setTimeout(() => {
+                        setActivePreviewId(v.id);
+                      }, 120);
                     }}
                     onTouchMove={(e) => {
                       const touch = e.touches?.[0];
@@ -495,17 +589,40 @@ export const AdultZoneScreen: React.FC<AdultZoneScreenProps> = ({
                         }
                       />
 
-                      {isPreviewActive && v.previewMp4 && (
+                      {isPreviewActive && activePreviewData?.url && (
                         <video
-                          key={`${v.id}-preview`}
-                          src={v.previewMp4}
+                          key={`${v.id}-${activePreviewData.url}`}
+                          src={activePreviewData.url}
                           autoPlay
                           muted
-                          loop
+                          loop={activePreviewData.isClip}
                           playsInline
                           preload="metadata"
-                          onError={() => setActivePreviewId((cur) => (cur === v.id ? null : cur))}
-                          className="absolute inset-0 w-full h-full object-cover z-[1] pointer-events-none"
+                          onLoadedMetadata={(e) => {
+                            const vidEl = e.currentTarget;
+                            if (activePreviewData.startSec > 0 && Number.isFinite(vidEl.duration) && vidEl.duration > activePreviewData.startSec + 2) {
+                              try { vidEl.currentTime = activePreviewData.startSec; } catch {}
+                            }
+                          }}
+                          onPlaying={() => setPreviewPlayingId(v.id)}
+                          onTimeUpdate={(e) => {
+                            if (!activePreviewData.isClip && activePreviewData.endSec > 0) {
+                              const vidEl = e.currentTarget;
+                              if (vidEl.currentTime >= activePreviewData.endSec) {
+                                try {
+                                  vidEl.currentTime = activePreviewData.startSec;
+                                  vidEl.play().catch(() => {});
+                                } catch {}
+                              }
+                            }
+                          }}
+                          onError={() => {
+                            setPreviewPlayingId((cur) => (cur === v.id ? null : cur));
+                            setActivePreviewData((cur) => (cur?.id === v.id ? null : cur));
+                          }}
+                          className={`absolute inset-0 w-full h-full object-cover z-[1] pointer-events-none transition-opacity duration-200 ${
+                            isPreviewVisible ? 'opacity-100' : 'opacity-0'
+                          }`}
                         />
                       )}
 
@@ -527,14 +644,10 @@ export const AdultZoneScreen: React.FC<AdultZoneScreenProps> = ({
                       </button>
 
                       {/* Bottom-right live preview indicator */}
-                      {isPreviewActive ? (
+                      {isPreviewVisible ? (
                         <span className="absolute bottom-1.5 right-1.5 z-10 inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-rose-600/90 text-white text-[8.5px] font-black uppercase tracking-wider shadow">
                           <Play className="w-2 h-2 fill-current" />
                           Aperçu
-                        </span>
-                      ) : previewAvailable ? (
-                        <span className="hidden group-hover:inline-flex absolute bottom-1.5 right-1.5 z-10 px-1.5 py-0.5 rounded bg-black/65 text-white/80 text-[8.5px] font-bold">
-                          MP4
                         </span>
                       ) : null}
                     </div>

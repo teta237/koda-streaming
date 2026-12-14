@@ -81,6 +81,10 @@ export const NativeMovieBoxPlayer: React.FC<NativeMovieBoxPlayerProps> = ({
   const isXvideosVideo =
     media.id.startsWith('xv-') ||
     /xvideos\.com/i.test(media.directVideoUrl || media.servers?.[0]?.embedUrl || '');
+  const isPornhubVideo =
+    media.id.startsWith('ph-') ||
+    /pornhub\.com/i.test(media.directVideoUrl || media.servers?.[0]?.embedUrl || '');
+  const appliedStartOffsetRef = useRef<boolean>(false);
   const [fallbackAdultSimilar, setFallbackAdultSimilar] = useState<MediaItem[]>([]);
   const usedProxyFallbackRef = useRef<boolean>(false);
   const triedNativeExoRef = useRef<boolean>(false);
@@ -183,7 +187,7 @@ export const NativeMovieBoxPlayer: React.FC<NativeMovieBoxPlayerProps> = ({
     setCurrentServer(
       nextServers[0] || {
         id: `${media.id}-default`,
-        name: isAdultVideo ? (isXvideosVideo ? 'Serveur 1 [XVideos HD]' : 'Serveur 1 [Pornhub HD]') : 'Serveur 1 [VIDZY VF]',
+        name: isAdultVideo ? 'Serveur 1 [18+ HD]' : 'Serveur 1 [VIDZY VF]',
         host: isAdultVideo ? (isXvideosVideo ? 'xvideos' : 'pornhub') : 'vidzy',
         quality: '1080p FHD',
         embedUrl: episode?.directVideoUrl || media.directVideoUrl || '',
@@ -191,6 +195,7 @@ export const NativeMovieBoxPlayer: React.FC<NativeMovieBoxPlayerProps> = ({
       }
     );
     setResolvedStreamUrl(null);
+    appliedStartOffsetRef.current = false;
     setCurrentTime(0);
     setDuration(0);
     setBufferedTime(0);
@@ -233,7 +238,7 @@ export const NativeMovieBoxPlayer: React.FC<NativeMovieBoxPlayerProps> = ({
             servers: [
               {
                 id: isPh ? `${v.id}-ph` : `${v.id}-xv`,
-                name: isPh ? `Serveur 1 [Pornhub ${v.quality || 'HD'}]` : `Serveur 1 [XVideos ${v.quality || 'HD'}]`,
+                name: `Serveur 1 [18+ ${v.quality || 'HD'}]`,
                 host: isPh ? 'pornhub' : 'xvideos',
                 quality: (v.quality as any) || '1080p FHD',
                 embedUrl: iframeUrl,
@@ -471,7 +476,10 @@ export const NativeMovieBoxPlayer: React.FC<NativeMovieBoxPlayerProps> = ({
           title: media.title,
           subtitle: episode?.title || '',
           headers: streamHeaders,
-          startPositionSec: videoRef.current?.currentTime || 0,
+          startPositionSec:
+            isPornhubVideo && (videoRef.current?.currentTime || 0) < 4.5
+              ? 5
+              : videoRef.current?.currentTime || 0,
         });
         if (res && !res.error) {
           if (videoRef.current && res.positionSec > 0) {
@@ -518,6 +526,7 @@ export const NativeMovieBoxPlayer: React.FC<NativeMovieBoxPlayerProps> = ({
         const hls = new Hls({
           enableWorker: true,
           lowLatencyMode: false,
+          startPosition: isPornhubVideo ? 5 : -1,
           startLevel: -1,
           capLevelToPlayerSize: true,
           maxBufferLength: 20,
@@ -568,8 +577,14 @@ export const NativeMovieBoxPlayer: React.FC<NativeMovieBoxPlayerProps> = ({
   const handleTimeUpdate = () => {
     const video = videoRef.current;
     if (!video) return;
-    setCurrentTime(video.currentTime);
     const dur = video.duration || 0;
+    if (isPornhubVideo && !appliedStartOffsetRef.current && Number.isFinite(dur) && dur > 7) {
+      if (video.currentTime < 4.5) {
+        try { video.currentTime = 5; } catch {}
+      }
+      appliedStartOffsetRef.current = true;
+    }
+    setCurrentTime(video.currentTime);
     setDuration(dur);
 
     if (video.buffered.length > 0) {
@@ -776,7 +791,33 @@ export const NativeMovieBoxPlayer: React.FC<NativeMovieBoxPlayerProps> = ({
           playsInline
           onTimeUpdate={handleTimeUpdate}
           onWaiting={() => setIsBuffering(true)}
-          onCanPlay={() => setIsBuffering(false)}
+          onLoadedMetadata={() => {
+            const vid = videoRef.current;
+            if (vid && isPornhubVideo && !appliedStartOffsetRef.current) {
+              const dur = vid.duration;
+              if (Number.isFinite(dur) && dur > 7) {
+                if (vid.currentTime < 4.5) {
+                  try { vid.currentTime = 5; } catch {}
+                }
+                appliedStartOffsetRef.current = true;
+              } else if (Number.isFinite(dur) && dur > 0) {
+                appliedStartOffsetRef.current = true;
+              }
+            }
+          }}
+          onCanPlay={() => {
+            setIsBuffering(false);
+            const vid = videoRef.current;
+            if (vid && isPornhubVideo && !appliedStartOffsetRef.current) {
+              const dur = vid.duration;
+              if (Number.isFinite(dur) && dur > 7) {
+                if (vid.currentTime < 4.5) {
+                  try { vid.currentTime = 5; } catch {}
+                }
+                appliedStartOffsetRef.current = true;
+              }
+            }
+          }}
           onLoadedData={() => setIsBuffering(false)}
           onPlaying={() => setIsBuffering(false)}
           onEnded={() => {

@@ -201,7 +201,7 @@ export const DownloadsScreen: React.FC<DownloadsScreenProps> = ({
       {/* Statut Hors-ligne */}
       <div className="p-3 rounded-xl bg-emerald-500/10 border border-emerald-500/20 text-emerald-300 text-xs font-bold flex items-center gap-2 mb-3">
         <CheckCircle2 className="w-4 h-4 flex-shrink-0" />
-        <span>Mode Hors-ligne • Lecture uniquement dans l’application</span>
+        <span>Mode Hors-ligne • Enregistré dans Téléchargements/Koda</span>
       </div>
 
       {/* Liste des vidéos téléchargées */}
@@ -234,7 +234,7 @@ export const DownloadsScreen: React.FC<DownloadsScreenProps> = ({
                   {dl.episodeTitle ? ` (${dl.episodeTitle})` : ''}
                 </h4>
                 <p className="text-[10px] text-slate-400 mt-0.5 truncate">
-                  Fichier local • {formatFileSize(dl.sizeBytes)}
+                  {dl.publicUri ? 'Téléchargements/Koda' : 'Fichier local'} • {formatFileSize(dl.sizeBytes)}
                 </p>
               </div>
               <button

@@ -73,7 +73,7 @@ public class NativeDownloaderPlugin extends Plugin {
                     baseDir.mkdirs();
                 }
 
-                boolean isHls = streamUrl.toLowerCase().contains(".m3u8");
+                boolean isHls = streamUrl.toLowerCase().contains(".m3u8") || streamUrl.toLowerCase().contains("type=hls");
                 if (!isHls) {
                     String sniffedType = headContentType(streamUrl, finalReferer, finalUa);
                     if (sniffedType != null && sniffedType.toLowerCase().contains("mpegurl")) {
@@ -109,12 +109,19 @@ public class NativeDownloaderPlugin extends Plugin {
                     return;
                 }
 
+                String publicUri = exportToPublicDownloads(
+                    ctx,
+                    outFile,
+                    finalFileName,
+                    isHls ? "video/mp2t" : "video/mp4"
+                );
+
                 JSObject res = new JSObject();
                 res.put("downloadId", downloadId);
                 res.put("fileName", finalFileName);
                 res.put("filePath", outFile.getAbsolutePath());
                 res.put("localUri", Uri.fromFile(outFile).toString());
-                res.put("publicUri", "");
+                res.put("publicUri", publicUri != null ? publicUri : "");
                 res.put("sizeBytes", outFile.length());
                 emitProgress(downloadId, 100, outFile.length(), outFile.length(), "completed");
                 call.resolve(res);
@@ -182,8 +189,13 @@ public class NativeDownloaderPlugin extends Plugin {
             conn.setConnectTimeout(15000);
             conn.setReadTimeout(30000);
             conn.setRequestProperty("User-Agent", userAgent);
+            conn.setRequestProperty("Accept", "*/*");
             if (referer != null && !referer.isEmpty()) {
                 conn.setRequestProperty("Referer", referer);
+                try {
+                    URL refUrl = new URL(referer);
+                    conn.setRequestProperty("Origin", refUrl.getProtocol() + "://" + refUrl.getHost());
+                } catch (Exception ignored) {}
             }
             int code = conn.getResponseCode();
             if (code == HttpURLConnection.HTTP_MOVED_PERM ||
@@ -215,8 +227,13 @@ public class NativeDownloaderPlugin extends Plugin {
             conn.setConnectTimeout(6000);
             conn.setReadTimeout(6000);
             conn.setRequestProperty("User-Agent", userAgent);
+            conn.setRequestProperty("Accept", "*/*");
             if (referer != null && !referer.isEmpty()) {
                 conn.setRequestProperty("Referer", referer);
+                try {
+                    URL refUrl = new URL(referer);
+                    conn.setRequestProperty("Origin", refUrl.getProtocol() + "://" + refUrl.getHost());
+                } catch (Exception ignored) {}
             }
             return conn.getContentType();
         } catch (Exception ignored) {
@@ -256,7 +273,9 @@ public class NativeDownloaderPlugin extends Plugin {
                 }
                 out.write(buf, 0, n);
                 downloaded += n;
-                int pct = totalBytes > 0 ? (int) ((downloaded * 99L) / totalBytes) : 50;
+                int pct = totalBytes > 0
+                    ? (int) ((downloaded * 99L) / totalBytes)
+                    : Math.min(95, Math.max(5, (int) ((downloaded * 4L) / (1024L * 1024L))));
                 if (pct != lastPct) {
                     lastPct = pct;
                     emitProgress(downloadId, pct, downloaded, totalBytes, "downloading");
@@ -359,7 +378,23 @@ public class NativeDownloaderPlugin extends Plugin {
                 if (Boolean.TRUE.equals(cancelledDownloads.get(downloadId))) {
                     return;
                 }
-                byte[] segBytes = fetchBytes(segmentUrls.get(i), referer, userAgent);
+                byte[] segBytes = null;
+                Exception lastSegErr = null;
+                for (int attempt = 0; attempt < 2; attempt++) {
+                    try {
+                        segBytes = fetchBytes(segmentUrls.get(i), referer, userAgent);
+                        lastSegErr = null;
+                        break;
+                    } catch (Exception segErr) {
+                        lastSegErr = segErr;
+                        if (attempt == 0) {
+                            try { Thread.sleep(450); } catch (InterruptedException ignored) {}
+                        }
+                    }
+                }
+                if (segBytes == null) {
+                    throw lastSegErr != null ? lastSegErr : new Exception("Échec téléchargement segment HLS " + i);
+                }
                 if (aesKey != null && aesKey.length == 16) {
                     byte[] iv = aesIv != null ? aesIv : sequenceIv(mediaSequence + i);
                     Cipher cipher = Cipher.getInstance("AES/CBC/PKCS5Padding");

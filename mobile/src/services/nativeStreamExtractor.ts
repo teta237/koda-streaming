@@ -3,6 +3,7 @@ import { Capacitor, CapacitorHttp } from '@capacitor/core';
 export interface ExtractedStreamResult {
   streamUrl: string;
   fallbackUrl?: string;
+  lowestMp4Url?: string;
   type: 'hls' | 'mp4';
   host: string;
   headers?: Record<string, string>;
@@ -362,6 +363,9 @@ async function extractStreamLocallyUncached(embedUrl: string): Promise<Extracted
             remote?: boolean;
           }> = JSON.parse(arrJson);
 
+          const qVal = (d: { quality?: string | number | any[]; height?: number }) =>
+            parseInt(String(Array.isArray(d.quality) ? d.height || '0' : d.quality || d.height || '0'), 10) || 0;
+
           const hlsList = defs.filter(
             (d) =>
               d &&
@@ -372,8 +376,6 @@ async function extractStreamLocallyUncached(embedUrl: string): Promise<Extracted
           );
           let chosenHls = '';
           if (hlsList.length > 0) {
-            const qVal = (d: (typeof hlsList)[number]) =>
-              parseInt(String(Array.isArray(d.quality) ? d.height || '0' : d.quality || d.height || '0'), 10) || 0;
             const picked =
               hlsList.find((d) => d.defaultQuality && qVal(d) >= 480) ||
               hlsList.filter((d) => qVal(d) <= 720).sort((a, b) => qVal(b) - qVal(a))[0] ||
@@ -381,10 +383,17 @@ async function extractStreamLocallyUncached(embedUrl: string): Promise<Extracted
             chosenHls = picked?.videoUrl || '';
           }
 
-          let chosenMp4 =
-            defs.find(
+          const directMp4List = defs
+            .filter(
               (d) => d && !d.remote && d.format === 'mp4' && typeof d.videoUrl === 'string' && d.videoUrl.startsWith('http')
-            )?.videoUrl || '';
+            )
+            .sort((a, b) => qVal(a) - qVal(b));
+          let lowestMp4 = directMp4List[0]?.videoUrl || '';
+          let chosenMp4 =
+            directMp4List.find((d) => d.defaultQuality && qVal(d) >= 480)?.videoUrl ||
+            directMp4List.filter((d) => qVal(d) <= 720).slice(-1)[0]?.videoUrl ||
+            directMp4List[directMp4List.length - 1]?.videoUrl ||
+            '';
 
           if (!chosenMp4) {
             const remoteDef = defs.find(
@@ -395,10 +404,17 @@ async function extractStreamLocallyUncached(embedUrl: string): Promise<Extracted
                 const rawJson = await nativeGetText(remoteDef.videoUrl, { ...phHeaders, Referer: candidate }, 6000);
                 const rArr = JSON.parse(rawJson);
                 if (Array.isArray(rArr) && rArr.length > 0) {
-                  const mp4Item =
-                    rArr.find((x: any) => x?.defaultQuality && x?.videoUrl) ||
-                    rArr.find((x: any) => typeof x?.videoUrl === 'string' && x.videoUrl.startsWith('http'));
-                  if (mp4Item?.videoUrl) chosenMp4 = mp4Item.videoUrl;
+                  const validMp4s = rArr
+                    .filter((x: any) => typeof x?.videoUrl === 'string' && x.videoUrl.startsWith('http'))
+                    .sort((a: any, b: any) => qVal(a) - qVal(b));
+                  if (validMp4s.length > 0) {
+                    lowestMp4 = validMp4s[0].videoUrl || '';
+                    chosenMp4 =
+                      validMp4s.find((x: any) => x?.defaultQuality && qVal(x) >= 480)?.videoUrl ||
+                      validMp4s.filter((x: any) => qVal(x) <= 720).slice(-1)[0]?.videoUrl ||
+                      validMp4s[validMp4s.length - 1].videoUrl ||
+                      '';
+                  }
                 }
               } catch {}
             }
@@ -408,7 +424,8 @@ async function extractStreamLocallyUncached(embedUrl: string): Promise<Extracted
           if (chosen) {
             const result: ExtractedStreamResult = {
               streamUrl: chosen,
-              fallbackUrl: chosenHls && chosenMp4 ? chosenMp4 : undefined,
+              fallbackUrl: chosenMp4 || undefined,
+              lowestMp4Url: lowestMp4 || chosenMp4 || undefined,
               type: chosenHls && chosen === chosenHls ? 'hls' : 'mp4',
               host: 'pornhub',
               headers: {
@@ -924,5 +941,107 @@ async function extractStreamLocallyUncached(embedUrl: string): Promise<Extracted
     }
   }
 
+  return null;
+}
+
+export interface ResolvedAdultPreview {
+  url: string;
+  startSec: number;
+  endSec: number;
+  isClip: boolean;
+}
+
+const adultPreviewCache = new Map<string, { data: ResolvedAdultPreview; expiresAt: number }>();
+
+function isAdultPreviewSignatureFresh(rawUrl?: string): boolean {
+  const clean = String(rawUrl || '').trim();
+  if (!clean) return false;
+  const m = clean.match(/[?&](?:validto|exp)=(\d+)/i);
+  if (!m?.[1]) return true;
+  return Number(m[1]) > Math.floor(Date.now() / 1000) + 30;
+}
+
+export async function resolveAdultPreview(
+  video: {
+    id: string;
+    source?: string;
+    sourceId?: string;
+    previewMp4?: string;
+    sourceUrl?: string;
+    embedUrl?: string;
+  },
+  apiBaseUrl: string
+): Promise<ResolvedAdultPreview | null> {
+  if (!video?.id) return null;
+  const now = Date.now();
+  const cached = adultPreviewCache.get(video.id);
+  if (cached && cached.expiresAt > now) {
+    return cached.data;
+  }
+
+  const isPh =
+    video.source === 'pornhub' ||
+    video.id.startsWith('ph-') ||
+    /pornhub\.com/i.test(video.sourceUrl || video.embedUrl || '');
+
+  if (!isPh) {
+    if (!video.previewMp4) return null;
+    const data: ResolvedAdultPreview = { url: video.previewMp4, startSec: 0, endSec: 0, isClip: true };
+    adultPreviewCache.set(video.id, { data, expiresAt: now + 900000 });
+    return data;
+  }
+
+  const cleanBase = String(apiBaseUrl || '').replace(/\/+$/, '');
+  if (video.previewMp4 && isAdultPreviewSignatureFresh(video.previewMp4)) {
+    const url = Capacitor.isNativePlatform()
+      ? video.previewMp4
+      : `${cleanBase}/api/adult/preview/${encodeURIComponent(video.id)}?stream=1`;
+    const data: ResolvedAdultPreview = { url, startSec: 0, endSec: 0, isClip: true };
+    adultPreviewCache.set(video.id, { data, expiresAt: now + 600000 });
+    return data;
+  }
+
+  if (Capacitor.isNativePlatform()) {
+    const targetUrl =
+      video.embedUrl ||
+      (video.sourceId ? `https://www.pornhub.com/embed/${video.sourceId}` : video.sourceUrl) ||
+      '';
+    if (targetUrl) {
+      const localRes = await extractStreamLocally(targetUrl).catch(() => null);
+      const mp4Candidate = localRes?.lowestMp4Url || localRes?.fallbackUrl;
+      if (mp4Candidate) {
+        const data: ResolvedAdultPreview = { url: mp4Candidate, startSec: 5, endSec: 15, isClip: false };
+        adultPreviewCache.set(video.id, { data, expiresAt: now + 900000 });
+        return data;
+      }
+    }
+  }
+
+  try {
+    const resp = await fetch(`${cleanBase}/api/adult/preview/${encodeURIComponent(video.id)}`);
+    if (resp.ok) {
+      const d = await resp.json();
+      if (d?.success) {
+        const remoteStream = d.previewUrl
+          ? String(d.previewUrl).startsWith('http')
+            ? String(d.previewUrl)
+            : `${cleanBase}${d.previewUrl}`
+          : '';
+        const chosenUrl = Capacitor.isNativePlatform() ? String(d.directUrl || remoteStream) : remoteStream;
+        if (chosenUrl) {
+          const data: ResolvedAdultPreview = {
+            url: chosenUrl,
+            startSec: typeof d.startSec === 'number' ? d.startSec : 5,
+            endSec: typeof d.endSec === 'number' ? d.endSec : 15,
+            isClip: Boolean(d.isClip),
+          };
+          adultPreviewCache.set(video.id, { data, expiresAt: now + 900000 });
+          return data;
+        }
+      }
+    }
+  } catch {
+    // ignore preview error
+  }
   return null;
 }

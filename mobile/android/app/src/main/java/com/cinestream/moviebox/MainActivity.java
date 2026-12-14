@@ -278,6 +278,8 @@ public class MainActivity extends BridgeActivity {
                     mimeType = "video/mp2t";
                 } else if (url.toLowerCase().contains(".mp4")) {
                     mimeType = "video/mp4";
+                } else if (url.toLowerCase().contains(".webm")) {
+                    mimeType = "video/webm";
                 }
 
                 Map<String, String> respHeaders = new HashMap<>();

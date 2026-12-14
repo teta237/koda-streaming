@@ -14054,6 +14054,7 @@ app.get(['/api/proxy-stream', '/proxy-stream'], async (req, res) => {
     const responseHeaders: Record<string, any> = {
       'Access-Control-Allow-Origin': '*',
       'Access-Control-Allow-Headers': '*',
+      'Access-Control-Expose-Headers': 'Content-Disposition, Content-Length, Content-Range, Accept-Ranges',
       'Accept-Ranges': 'bytes'
     };
 
@@ -14063,6 +14064,13 @@ app.get(['/api/proxy-stream', '/proxy-stream'], async (req, res) => {
     if (ct) responseHeaders['Content-Type'] = ct;
     if (cl) responseHeaders['Content-Length'] = cl;
     if (cr) responseHeaders['Content-Range'] = cr;
+    if (req.query.download === '1') {
+      const rawName = String(req.query.filename || 'koda_video.mp4').replace(/["\\\r\n/]+/g, '_').trim();
+      const safeName = rawName.endsWith('.mp4') || rawName.endsWith('.webm') || rawName.endsWith('.ts')
+        ? rawName
+        : `${rawName || 'koda_video'}.mp4`;
+      responseHeaders['Content-Disposition'] = `attachment; filename="${safeName}"`;
+    }
 
     res.writeHead(proxyRes.status || 200, responseHeaders);
     if (proxyRes.body) {
@@ -18757,6 +18765,27 @@ function formatDurationSeconds(secStr?: string): string {
   return `${m}:${String(s).padStart(2, '0')}`;
 }
 
+const pornhubMediabookCache = new Map<string, { url: string; expiresAt: number }>();
+
+function extractUrlExpTimestampMs(rawUrl?: string): number {
+  const m = String(rawUrl || '').match(/[?&](?:validto|exp)=(\d+)/i);
+  if (m?.[1]) {
+    const expSec = Number(m[1]);
+    if (Number.isFinite(expSec) && expSec > 1000000000) {
+      return Math.max(Date.now(), (expSec - 60) * 1000);
+    }
+  }
+  return Date.now() + 30 * 60 * 1000;
+}
+
+function isAdultUrlSignatureFresh(rawUrl?: string): boolean {
+  const clean = String(rawUrl || '').trim();
+  if (!clean) return false;
+  const m = clean.match(/[?&](?:validto|exp)=(\d+)/i);
+  if (!m?.[1]) return true;
+  return Number(m[1]) > Math.floor(Date.now() / 1000) + 45;
+}
+
 function parsePornhubCardsFromHtml(
   html: string,
   categorySlug: string,
@@ -18799,6 +18828,9 @@ function parsePornhubCardsFromHtml(
 
     const previewMp4Raw = block.match(/data-mediabook=["'](https?:\/\/[^"']+)["']/i)?.[1] || '';
     const previewMp4 = previewMp4Raw ? decodeHtmlEntities(previewMp4Raw) : undefined;
+    if (previewMp4 && vkey) {
+      pornhubMediabookCache.set(vkey, { url: previewMp4, expiresAt: extractUrlExpTimestampMs(previewMp4) });
+    }
     const duration =
       decodeHtmlEntities(block.match(/<var[^>]*class=["'][^"']*duration[^"']*["'][^>]*>([^<]+)<\/var>/i)?.[1] || '').trim() ||
       '10:00';
@@ -18839,6 +18871,7 @@ const pornhubStreamCache = new Map<
   {
     streamUrl: string;
     mp4Url?: string;
+    lowestMp4Url?: string;
     type: 'hls' | 'mp4';
     headers: Record<string, string>;
     proxyUrl: string;
@@ -18869,6 +18902,7 @@ async function extractPornhubDirectStream(videoUrl: string) {
 
   let chosenHls = '';
   let chosenMp4 = '';
+  let lowestMp4 = '';
   let title: string | undefined;
   let thumbnail: string | undefined;
   let duration: string | undefined;
@@ -18905,8 +18939,8 @@ async function extractPornhubDirectStream(videoUrl: string) {
         mdMarker >= 0
           ? mdMarker + '"mediaDefinitions":'.length
           : (() => {
-              const idx = html.indexOf('mediaDefinitions');
-              return idx >= 0 ? html.indexOf('[', idx) : -1;
+              const i2 = html.indexOf('mediaDefinitions');
+              return i2 >= 0 ? html.indexOf('[', i2) : -1;
             })();
       const arrJson = arrStart >= 0 ? extractBalancedJsonArray(html, arrStart) : null;
       if (!arrJson) continue;
@@ -18920,6 +18954,9 @@ async function extractPornhubDirectStream(videoUrl: string) {
         remote?: boolean;
       }> = JSON.parse(arrJson);
 
+      const qVal = (d: { quality?: string | number | any[]; height?: number }) =>
+        parseInt(String(Array.isArray(d.quality) ? d.height || '0' : d.quality || d.height || '0'), 10) || 0;
+
       const hlsCandidates = defs.filter(
         (d) =>
           d &&
@@ -18930,8 +18967,6 @@ async function extractPornhubDirectStream(videoUrl: string) {
       );
 
       if (hlsCandidates.length > 0) {
-        const qVal = (d: (typeof hlsCandidates)[number]) =>
-          parseInt(String(Array.isArray(d.quality) ? d.height || '0' : d.quality || d.height || '0'), 10) || 0;
         const picked =
           hlsCandidates.find((d) => d.defaultQuality && qVal(d) >= 480) ||
           hlsCandidates.filter((d) => qVal(d) <= 720).sort((a, b) => qVal(b) - qVal(a))[0] ||
@@ -18941,11 +18976,16 @@ async function extractPornhubDirectStream(videoUrl: string) {
         }
       }
 
-      const directMp4 = defs.find(
-        (d) => d && !d.remote && d.format === 'mp4' && typeof d.videoUrl === 'string' && d.videoUrl.startsWith('http')
-      );
-      if (directMp4?.videoUrl) {
-        chosenMp4 = directMp4.videoUrl;
+      const directMp4List = defs
+        .filter((d) => d && !d.remote && d.format === 'mp4' && typeof d.videoUrl === 'string' && d.videoUrl.startsWith('http'))
+        .sort((a, b) => qVal(a) - qVal(b));
+      if (directMp4List.length > 0) {
+        lowestMp4 = directMp4List[0].videoUrl || '';
+        chosenMp4 =
+          directMp4List.find((d) => d.defaultQuality && qVal(d) >= 480)?.videoUrl ||
+          directMp4List.filter((d) => qVal(d) <= 720).slice(-1)[0]?.videoUrl ||
+          directMp4List[directMp4List.length - 1].videoUrl ||
+          '';
       } else {
         const remoteDef = defs.find((d) => d && d.remote && typeof d.videoUrl === 'string' && d.videoUrl.startsWith('http'));
         if (remoteDef?.videoUrl) {
@@ -18957,10 +18997,17 @@ async function extractPornhubDirectStream(videoUrl: string) {
             if (rr.ok) {
               const rArr = await rr.json().catch(() => []);
               if (Array.isArray(rArr) && rArr.length > 0) {
-                const mp4Item =
-                  rArr.find((x: any) => x?.defaultQuality && x?.videoUrl) ||
-                  rArr.find((x: any) => typeof x?.videoUrl === 'string' && x.videoUrl.startsWith('http'));
-                if (mp4Item?.videoUrl) chosenMp4 = mp4Item.videoUrl;
+                const validMp4s = rArr
+                  .filter((x: any) => typeof x?.videoUrl === 'string' && x.videoUrl.startsWith('http'))
+                  .sort((a: any, b: any) => qVal(a) - qVal(b));
+                if (validMp4s.length > 0) {
+                  lowestMp4 = validMp4s[0].videoUrl || '';
+                  chosenMp4 =
+                    validMp4s.find((x: any) => x?.defaultQuality && qVal(x) >= 480)?.videoUrl ||
+                    validMp4s.filter((x: any) => qVal(x) <= 720).slice(-1)[0]?.videoUrl ||
+                    validMp4s[validMp4s.length - 1].videoUrl ||
+                    '';
+                }
               }
             }
           } catch {}
@@ -18980,6 +19027,7 @@ async function extractPornhubDirectStream(videoUrl: string) {
   const result = {
     streamUrl,
     mp4Url: chosenMp4 || undefined,
+    lowestMp4Url: lowestMp4 || chosenMp4 || undefined,
     type,
     headers: {
       Referer: 'https://www.pornhub.com/',
@@ -19455,6 +19503,143 @@ app.get('/api/adult/stream-url', async (req, res) => {
     });
   } catch (err: any) {
     return res.status(502).json({ success: false, error: err?.message || 'Extraction échouée' });
+  }
+});
+
+// Prévisualisation directe distante (mediabook webm / extrait mp4 léger) pour défilement fluide AdultZone
+app.get('/api/adult/preview/:id', async (req, res) => {
+  const cfg = readAdultConfig();
+  if (!cfg.enabled) {
+    return res.status(403).json({ success: false, error: 'Module désactivé' });
+  }
+  const id = String(req.params.id || '').trim();
+  const list = readAdultCatalog();
+  const v = list.find((item) => item.id === id);
+  if (!v) {
+    return res.status(404).json({ success: false, error: 'Vidéo introuvable' });
+  }
+
+  const isPh = v.source === 'pornhub' || v.id.startsWith('ph-') || /pornhub\.com/i.test(v.sourceUrl || '');
+  const wantsStream = req.query.stream === '1';
+
+  if (!isPh) {
+    if (!v.previewMp4) {
+      return res.status(404).json({ success: false, error: 'Aucune prévisualisation disponible' });
+    }
+    if (wantsStream) {
+      return res.redirect(302, v.previewMp4);
+    }
+    return res.json({
+      success: true,
+      previewUrl: v.previewMp4,
+      directUrl: v.previewMp4,
+      requiresReferer: false,
+      startSec: 0,
+      endSec: 0,
+      isClip: true,
+    });
+  }
+
+  try {
+    const vkey = v.sourceId || extractPornhubViewkey(v.sourceUrl);
+    let targetUrl = '';
+    let isClip = false;
+    let startSec = 5;
+    let endSec = 15;
+
+    if (v.previewMp4 && isAdultUrlSignatureFresh(v.previewMp4)) {
+      targetUrl = v.previewMp4;
+      isClip = true;
+      startSec = 0;
+      endSec = 0;
+    } else if (vkey) {
+      const cachedMb = pornhubMediabookCache.get(vkey);
+      if (cachedMb && cachedMb.expiresAt > Date.now()) {
+        targetUrl = cachedMb.url;
+        isClip = true;
+        startSec = 0;
+        endSec = 0;
+      }
+    }
+
+    if (!targetUrl) {
+      const info = await extractPornhubDirectStream(v.sourceUrl);
+      targetUrl = info.lowestMp4Url || info.mp4Url || '';
+      isClip = false;
+      startSec = 5;
+      endSec = 15;
+    }
+
+    if (!targetUrl) {
+      return res.status(404).json({ success: false, error: 'Prévisualisation introuvable' });
+    }
+
+    if (!wantsStream) {
+      return res.json({
+        success: true,
+        previewUrl: `/api/adult/preview/${encodeURIComponent(v.id)}?stream=1`,
+        directUrl: targetUrl,
+        requiresReferer: true,
+        startSec,
+        endSec,
+        isClip,
+      });
+    }
+
+    const fwdHeaders: Record<string, string> = {
+      'User-Agent': XV_UA,
+      Referer: 'https://www.pornhub.com/',
+      Origin: 'https://www.pornhub.com',
+      Accept: '*/*',
+    };
+    if (req.headers.range) {
+      fwdHeaders['Range'] = req.headers.range;
+    }
+
+    const controller = new AbortController();
+    res.on('close', () => {
+      if (!res.writableFinished) controller.abort();
+    });
+
+    const upRes = await fetch(targetUrl, {
+      method: 'GET',
+      headers: fwdHeaders,
+      redirect: 'follow',
+      signal: controller.signal,
+    });
+
+    if (!upRes.ok && upRes.status !== 206) {
+      return res.status(upRes.status).json({ success: false, error: `HTTP ${upRes.status}` });
+    }
+
+    const respHeaders: Record<string, string> = {
+      'Access-Control-Allow-Origin': '*',
+      'Access-Control-Allow-Headers': '*',
+      'Accept-Ranges': 'bytes',
+      'Cache-Control': 'public, max-age=300',
+    };
+    const ct = upRes.headers.get('content-type') || (targetUrl.includes('.webm') ? 'video/webm' : 'video/mp4');
+    const cl = upRes.headers.get('content-length');
+    const cr = upRes.headers.get('content-range');
+    if (ct) respHeaders['Content-Type'] = ct;
+    if (cl) respHeaders['Content-Length'] = cl;
+    if (cr) respHeaders['Content-Range'] = cr;
+
+    res.writeHead(upRes.status, respHeaders);
+    if (upRes.body) {
+      const { Readable } = await import('stream');
+      const nodeStream = Readable.fromWeb(upRes.body as any);
+      nodeStream.on('error', () => {
+        if (!res.writableEnded) res.end();
+      });
+      nodeStream.pipe(res);
+    } else {
+      res.end();
+    }
+  } catch (err: any) {
+    if (!res.headersSent) {
+      return res.status(502).json({ success: false, error: err?.message || 'Erreur prévisualisation' });
+    }
   }
 });
 

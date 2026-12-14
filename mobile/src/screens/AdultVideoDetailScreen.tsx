@@ -42,9 +42,14 @@ import { extractStreamLocally } from '../services/nativeStreamExtractor';
 import {
   registerNativeStreamHeaders,
   clearNativeStreamHeaders,
+  playWithNativeExoPlayer,
 } from '../services/nativeVideoPlayer';
 import { setNativeOrientation } from '../services/otaUpdate';
-import { enqueueVideoDownload, subscribeActiveDownloads } from '../services/videoDownloader';
+import {
+  enqueueVideoDownload,
+  subscribeActiveDownloads,
+  cancelActiveDownload,
+} from '../services/videoDownloader';
 import { getOfflineDownloadById } from '../services/downloadsDb';
 import { ProgressiveImage } from '../components/ProgressiveImage';
 import { AdConfig } from '../types';
@@ -96,6 +101,15 @@ export const AdultVideoDetailScreen: React.FC<AdultVideoDetailScreenProps> = ({
   const commentSectionRef = useRef<HTMLDivElement>(null);
   const commentInputRef = useRef<HTMLInputElement>(null);
   const usedProxyRef = useRef<boolean>(false);
+  const appliedStartOffsetRef = useRef<boolean>(false);
+
+  const isPornhubSource = useMemo(
+    () =>
+      video.source === 'pornhub' ||
+      video.id.startsWith('ph-') ||
+      /pornhub\.com/i.test(video.sourceUrl || video.embedUrl || ''),
+    [video]
+  );
 
   const [resolvedStreamUrl, setResolvedStreamUrl] = useState<string>('');
   const [proxyFallbackUrl, setProxyFallbackUrl] = useState<string>('');
@@ -153,6 +167,7 @@ export const AdultVideoDetailScreen: React.FC<AdultVideoDetailScreenProps> = ({
     setCurrentTime(0);
     setDuration(0);
     setStreamError(null);
+    appliedStartOffsetRef.current = false;
     setHasStarted(true);
     setIsPlaying(false);
     setShowControls(true);
@@ -382,6 +397,7 @@ export const AdultVideoDetailScreen: React.FC<AdultVideoDetailScreenProps> = ({
         enableWorker: true,
         lowLatencyMode: false,
         startFragPrefetch: true,
+        startPosition: isPornhubSource ? 5 : -1,
         maxBufferLength: 30,
         maxMaxBufferLength: 60,
         manifestLoadingTimeOut: 9000,
@@ -509,20 +525,33 @@ export const AdultVideoDetailScreen: React.FC<AdultVideoDetailScreenProps> = ({
     }
   };
 
-  const handleDownload = () => {
+  const handleDownload = async () => {
     if (downloadProgress !== null) {
       showToast(`Téléchargement en cours (${downloadProgress}%)...`);
       return;
     }
-    if (isDownloaded) {
-      showToast('Vidéo déjà téléchargée dans Téléchargements');
+    const existing = getOfflineDownloadById(downloadKey);
+    if (isDownloaded && existing) {
+      if (Capacitor.isNativePlatform() && existing.localUri) {
+        showToast('Ouverture du fichier téléchargé...');
+        await playWithNativeExoPlayer({
+          url: existing.localUri,
+          title: existing.title,
+          startPositionSec: isPornhubSource ? 5 : 0,
+        }).catch(() => {});
+      } else {
+        showToast('Vidéo déjà enregistrée dans Téléchargements / Koda');
+      }
       return;
     }
-    const dlUrl = mp4FallbackUrl || resolvedStreamUrl || embedUrl;
+    const dlUrl = mp4FallbackUrl || resolvedStreamUrl || embedUrl || video.sourceUrl;
     if (!dlUrl) {
       showToast('Flux téléchargeable en cours de préparation...');
       return;
     }
+    const effectiveHeaders =
+      streamHeaders ||
+      (isPornhubSource ? { Referer: 'https://www.pornhub.com/' } : undefined);
     showToast(`⏳ Téléchargement démarré : ${video.title}`);
     enqueueVideoDownload({
       id: downloadKey,
@@ -533,10 +562,10 @@ export const AdultVideoDetailScreen: React.FC<AdultVideoDetailScreenProps> = ({
       backdrop: thumbUrl,
       fileName: video.title,
       resolvedStreamUrl: dlUrl,
-      streamHeaders,
-      candidateUrls: [mp4FallbackUrl, resolvedStreamUrl, embedUrl].filter(Boolean),
+      streamHeaders: effectiveHeaders,
+      candidateUrls: [mp4FallbackUrl, resolvedStreamUrl, embedUrl, video.sourceUrl].filter(Boolean),
       apiBaseUrl: getBaseApiUrl(),
-      onSuccess: () => showToast('✅ Vidéo prête dans Téléchargements !'),
+      onSuccess: () => showToast('✅ Vidéo enregistrée dans Téléchargements / Koda !'),
       onError: (msg) => showToast(`Échec : ${msg}`),
     });
   };
@@ -611,8 +640,45 @@ export const AdultVideoDetailScreen: React.FC<AdultVideoDetailScreenProps> = ({
           poster={thumbUrl}
           playsInline
           muted={isMuted}
+          onLoadedMetadata={() => {
+            const vid = videoRef.current;
+            if (vid && isPornhubSource && !appliedStartOffsetRef.current) {
+              const dur = vid.duration;
+              if (Number.isFinite(dur) && dur > 7) {
+                if (vid.currentTime < 4.5) {
+                  try { vid.currentTime = 5; } catch {}
+                }
+                appliedStartOffsetRef.current = true;
+              } else if (Number.isFinite(dur) && dur > 0) {
+                appliedStartOffsetRef.current = true;
+              }
+            }
+          }}
+          onCanPlay={() => {
+            setIsBuffering(false);
+            const vid = videoRef.current;
+            if (vid && isPornhubSource && !appliedStartOffsetRef.current) {
+              const dur = vid.duration;
+              if (Number.isFinite(dur) && dur > 7) {
+                if (vid.currentTime < 4.5) {
+                  try { vid.currentTime = 5; } catch {}
+                }
+                appliedStartOffsetRef.current = true;
+              }
+            }
+          }}
           onTimeUpdate={() => setCurrentTime(videoRef.current?.currentTime || 0)}
-          onDurationChange={() => setDuration(videoRef.current?.duration || 0)}
+          onDurationChange={() => {
+            const vid = videoRef.current;
+            const dur = vid?.duration || 0;
+            setDuration(dur);
+            if (vid && isPornhubSource && !appliedStartOffsetRef.current && Number.isFinite(dur) && dur > 7) {
+              if (vid.currentTime < 4.5) {
+                try { vid.currentTime = 5; } catch {}
+              }
+              appliedStartOffsetRef.current = true;
+            }
+          }}
           onWaiting={() => setIsBuffering(true)}
           onPlaying={() => {
             setIsBuffering(false);
@@ -707,7 +773,7 @@ export const AdultVideoDetailScreen: React.FC<AdultVideoDetailScreenProps> = ({
               <ArrowLeft className="w-4 h-4" />
             </button>
             <span className="px-2 py-0.5 rounded bg-rose-600/85 text-[10px] font-black uppercase tracking-wider">
-              {video.source === 'pornhub' ? 'Pornhub' : '18+ HD'}
+              18+ HD
             </span>
           </div>
 
@@ -855,6 +921,28 @@ export const AdultVideoDetailScreen: React.FC<AdultVideoDetailScreenProps> = ({
             <span>{comments.length}</span>
           </button>
         </div>
+
+        {/* Inline Download Progress Indicator */}
+        {downloadProgress !== null && (
+          <div className="p-2.5 rounded-xl bg-[#141a26] border border-amber-400/30 space-y-1.5">
+            <div className="flex items-center justify-between text-[11px] font-bold">
+              <span className="text-amber-300">Téléchargement en cours... ({downloadProgress}%)</span>
+              <button
+                type="button"
+                onClick={() => cancelActiveDownload(downloadKey)}
+                className="text-rose-400 hover:text-rose-300 text-[10px] font-black cursor-pointer"
+              >
+                Annuler
+              </button>
+            </div>
+            <div className="w-full h-1.5 rounded-full bg-white/10 overflow-hidden">
+              <div
+                className="h-full bg-gradient-to-r from-amber-400 to-emerald-400 transition-all duration-300"
+                style={{ width: `${Math.max(4, downloadProgress)}%` }}
+              />
+            </div>
+          </div>
+        )}
 
         {/* 3. SIMILAR VIDEOS SECTION (2D 2-COLUMN GRID, >= 9 DIVERSIFIED RECOMMENDATIONS) */}
         <div className="pt-3 border-t border-white/10 space-y-2.5">

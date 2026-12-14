@@ -34,12 +34,7 @@ public class NativeVideoPlayerPlugin extends Plugin {
     private static volatile StreamRule activeStreamRule = null;
 
     public static StreamRule getRuleForUrl(String url) {
-        StreamRule rule = activeStreamRule;
-        if (rule == null || url == null) return null;
-        if (System.currentTimeMillis() > rule.expiresAt) {
-            activeStreamRule = null;
-            return null;
-        }
+        if (url == null) return null;
         try {
             Uri uri = Uri.parse(url);
             String reqHost = uri.getHost();
@@ -49,6 +44,16 @@ public class NativeVideoPlayerPlugin extends Plugin {
                 return null;
             }
             String lower = url.toLowerCase();
+            if ((reqHost.equals("phncdn.com") || reqHost.endsWith(".phncdn.com"))
+                && (lower.contains(".webm") || lower.contains(".mp4") || lower.contains(".m3u8") || lower.contains(".ts"))) {
+                return new StreamRule(reqHost, "https://www.pornhub.com/", DEFAULT_UA);
+            }
+            StreamRule rule = activeStreamRule;
+            if (rule == null) return null;
+            if (System.currentTimeMillis() > rule.expiresAt) {
+                activeStreamRule = null;
+                return null;
+            }
             boolean isMediaChunk =
                 lower.contains(".m3u8") ||
                 lower.contains(".ts") ||
@@ -56,6 +61,7 @@ public class NativeVideoPlayerPlugin extends Plugin {
                 lower.contains(".aac") ||
                 lower.contains(".key") ||
                 lower.contains(".mp4") ||
+                lower.contains(".webm") ||
                 lower.contains("/hls2/") ||
                 lower.contains("/hls/");
             if (reqHost.equals(rule.host) || isMediaChunk) {
