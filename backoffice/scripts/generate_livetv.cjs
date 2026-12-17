@@ -20,7 +20,7 @@ const COUNTRY_SOURCES = [
   'ci', 'sn', 'cm', 'ml', 'bf', 'bj', 'tg', 'ga', 'cg', 'cd', 'mg', 'ne', 'gn', 'mr', 'dz', 'ma', 'tn',
   'gb', 'us', 'de', 'es', 'it', 'pt', 'nl', 'qa', 'ae', 'sa', 'jp', 'kr', 'au', 'br', 'mx', 'tr', 'in',
 ];
-const CATEGORY_SOURCES = ['news', 'sports', 'movies', 'entertainment', 'documentary', 'music', 'series', 'kids'];
+const CATEGORY_SOURCES = ['news', 'sports', 'movies', 'entertainment', 'documentary', 'music', 'series', 'kids', 'animation'];
 const AFRICA = new Set(['ci', 'sn', 'cm', 'ml', 'bf', 'bj', 'tg', 'ga', 'cg', 'cd', 'mg', 'ne', 'gn', 'mr', 'dz', 'ma', 'tn', 'eg', 'ng', 'ke', 'za', 'gh', 'rw', 'tz', 'ug', 'ao', 'mz', 'sn', 'so', 'et', 'sd', 'ly', 'dj', 'bi']);
 const FRANCOPHONE = new Set(['fr', 'be', 'ch', 'ca', 'lu', 'mc', 'ci', 'sn', 'cm', 'ml', 'bf', 'bj', 'tg', 'ga', 'cg', 'cd', 'mg', 'ne', 'gn', 'mr', 'dz', 'ma', 'tn']);
 const COUNTRY_NAMES = {
@@ -110,6 +110,7 @@ function classify(ch) {
   if (ch.srcCats.includes('news') || /info|news|journal/i.test(hay)) cats.add('Infos');
   if (ch.srcCats.includes('sports') || /sport/i.test(hay)) cats.add('Sport');
   if (ch.srcCats.includes('movies') || ch.srcCats.includes('series') || /cin[eé]ma|movie/i.test(hay)) cats.add('Cinéma & Séries');
+  if (ch.srcCats.includes('animation') || /anime|manga|anim[eé]|cartoon/i.test(hay)) cats.add('Animés & Mangas');
   if (ch.srcCats.includes('music')) cats.add('Musique');
   if (ch.srcCats.includes('documentary')) cats.add('Documentaire');
   for (const [cat, re] of CAT_KEYWORDS) if (re.test(hay)) cats.add(cat);
@@ -127,7 +128,7 @@ function classify(ch) {
   const addEntries = (entries, countryCode, srcCat) => {
     for (const e of entries) {
       if (!/^https?:\/\//i.test(e.url)) continue;
-      if (PAY_BRANDS.test(e.name) || ADULT.test(`${e.name} ${e.group}`)) continue;
+      if ((PAY_BRANDS.test(e.name) && !/bein sports news/i.test(e.name)) || ADULT.test(`${e.name} ${e.group}`)) continue;
       const key = e.url;
       const prev = byUrl.get(key);
       if (prev) {
@@ -169,11 +170,12 @@ function classify(ch) {
     if (ch.srcCats.includes('news')) score -= 250;
     if (ch.srcCats.includes('sports')) score -= 300;
     if (ch.srcCats.includes('movies')) score -= 100;
+    if (ch.srcCats.includes('animation')) score -= 150;
     return score;
   };
   candidates.sort((a, b) => prio(a) - prio(b));
   // Sélection équilibrée : quotas par catégorie source, puis remplissage par priorité
-  const QUOTAS = { sports: 200, news: 200, movies: 180, entertainment: 220, music: 180, documentary: 120, series: 120, kids: 80 };
+  const QUOTAS = { sports: 200, news: 200, movies: 180, entertainment: 160, music: 180, documentary: 120, series: 120, kids: 80, animation: 140 };
   const selected = new Set();
   const counts = {};
   for (const [cat, quota] of Object.entries(QUOTAS)) {

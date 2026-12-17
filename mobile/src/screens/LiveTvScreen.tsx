@@ -234,7 +234,7 @@ interface LiveChannel {
 
 const LIVETV_FAVS_KEY = 'koda_livetv_favs_v1';
 const LIVETV_CATS = [
-  'Tout', 'Populaires', 'Infos', 'Sport', 'Cinéma & Séries',
+  'Tout', 'Populaires', 'Infos', 'Sport', 'Cinéma & Séries', 'Animés & Mangas',
   'Divertissement', 'Musique', 'Documentaire', 'Jeunesse', 'Francophonie', 'Monde & Afrique',
 ];
 
@@ -259,16 +259,26 @@ const LiveTvFull: React.FC<{ lang: AppLanguage; onBack: () => void }> = ({ lang,
   const [playerLoading, setPlayerLoading] = useState(false);
   const [playerError, setPlayerError] = useState('');
   const [isPlayingUI, setIsPlayingUI] = useState(false);
+  const [theatre, setTheatre] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
     (async () => {
       try {
+        try {
+          const cached = JSON.parse(localStorage.getItem('koda_livetv_cache_v1') || 'null');
+          if (cached?.at && Date.now() - cached.at < 3600000 && Array.isArray(cached.channels) && cached.channels.length) {
+            if (!cancelled) { setChannels(cached.channels); setLoading(false); }
+            return;
+          }
+        } catch {}
         const base = getBaseApiUrl();
         const res = await fetch(`${base}/api/livetv/channels`);
         const data = await res.json().catch(() => ({}));
         if (!res.ok || !data?.success) throw new Error(data?.error || (en ? 'Invalid server response' : 'Réponse invalide du serveur'));
-        if (!cancelled) setChannels(Array.isArray(data.channels) ? data.channels : []);
+        const list = Array.isArray(data.channels) ? data.channels : [];
+        if (!cancelled) setChannels(list);
+        try { localStorage.setItem('koda_livetv_cache_v1', JSON.stringify({ at: Date.now(), channels: list })); } catch {}
       } catch (e: any) {
         if (!cancelled) setError(e?.message || 'Erreur de chargement');
       } finally {
@@ -283,6 +293,7 @@ const LiveTvFull: React.FC<{ lang: AppLanguage; onBack: () => void }> = ({ lang,
     setPlayerError('');
     setPlayerLoading(true);
     setUseProxy(false);
+    setTheatre(false);
   }, [playing?.id]);
 
   useEffect(() => {
@@ -341,6 +352,19 @@ const LiveTvFull: React.FC<{ lang: AppLanguage; onBack: () => void }> = ({ lang,
       return true;
     });
   }, [channels, query, cat, favOnly, favs]);
+
+  const goFullscreen = async () => {
+    if (theatre) {
+      setTheatre(false);
+      if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+      return;
+    }
+    try {
+      const el = videoRef.current || playerBoxRef.current;
+      if (el?.requestFullscreen) await el.requestFullscreen();
+    } catch {}
+    setTimeout(() => { if (!document.fullscreenElement) setTheatre(true); }, 350);
+  };
 
   const togglePlay = () => {
     const v = videoRef.current;
@@ -492,10 +516,10 @@ const LiveTvFull: React.FC<{ lang: AppLanguage; onBack: () => void }> = ({ lang,
 
       {playing && (
         <div ref={playerBoxRef} className="fixed inset-0 z-[120] bg-black flex flex-col">
-          <div className="flex items-center gap-3 px-4 py-3 shrink-0">
+          {!theatre && (<div className="flex items-center gap-3 px-4 py-3 shrink-0">
             <button
               type="button"
-              onClick={() => setPlaying(null)}
+              onClick={() => { setPlaying(null); setTheatre(false); }}
               className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white/10 text-white text-xs font-bold active:scale-95 transition-transform cursor-pointer"
             >
               <X className="w-4 h-4" />
@@ -510,12 +534,12 @@ const LiveTvFull: React.FC<{ lang: AppLanguage; onBack: () => void }> = ({ lang,
             <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-rose-600/25 border border-rose-400/40 text-rose-300 text-[10px] font-black">
               <span className="w-1.5 h-1.5 rounded-full bg-rose-500 animate-pulse" /> LIVE
             </span>
-          </div>
+          </div>)}
 
           <div className="flex-1 flex items-center justify-center relative bg-black min-h-0">
             <video
               ref={videoRef}
-              className="w-full max-h-full"
+              className={theatre ? 'h-full w-full object-contain' : 'w-full max-h-full'}
               playsInline
               onClick={togglePlay}
               onPlaying={() => { setPlayerLoading(false); setIsPlayingUI(true); setPlayerError(''); }}
@@ -523,6 +547,21 @@ const LiveTvFull: React.FC<{ lang: AppLanguage; onBack: () => void }> = ({ lang,
               onWaiting={() => setPlayerLoading(true)}
               onCanPlay={() => setPlayerLoading(false)}
             />
+            {theatre && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => setTheatre(false)}
+                  className="absolute top-3 right-3 z-10 w-10 h-10 rounded-full bg-black/60 text-white flex items-center justify-center active:scale-95 transition-transform cursor-pointer"
+                  aria-label={en ? 'Exit fullscreen' : 'Quitter le plein écran'}
+                >
+                  <X className="w-5 h-5" />
+                </button>
+                <div className="absolute bottom-4 inset-x-0 text-center text-[11px] text-slate-400 hidden [@media(orientation:portrait)]:block pointer-events-none">
+                  {en ? 'Rotate your phone for fullscreen' : 'Tournez votre téléphone pour le plein écran'}
+                </div>
+              </>
+            )}
             {playerLoading && !playerError && (
               <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 pointer-events-none">
                 <Loader2 className="w-10 h-10 animate-spin text-cyan-400" />
@@ -544,7 +583,7 @@ const LiveTvFull: React.FC<{ lang: AppLanguage; onBack: () => void }> = ({ lang,
             )}
           </div>
 
-          <div className="flex items-center gap-3 px-4 py-3 shrink-0">
+          {!theatre && (<div className="flex items-center gap-3 px-4 py-3 shrink-0">
             <button
               type="button"
               onClick={togglePlay}
@@ -555,7 +594,7 @@ const LiveTvFull: React.FC<{ lang: AppLanguage; onBack: () => void }> = ({ lang,
             </button>
             <button
               type="button"
-              onClick={() => { (playerBoxRef.current || videoRef.current)?.requestFullscreen?.().catch(() => {}); }}
+              onClick={goFullscreen}
               className="w-11 h-11 rounded-full bg-white/10 text-white flex items-center justify-center active:scale-95 transition-transform cursor-pointer"
               aria-label={en ? 'Fullscreen' : 'Plein écran'}
             >
@@ -571,7 +610,7 @@ const LiveTvFull: React.FC<{ lang: AppLanguage; onBack: () => void }> = ({ lang,
             >
               <Star className={`w-5 h-5 ${favs.includes(playing.id) ? 'text-amber-400 fill-amber-400' : 'text-white'}`} />
             </button>
-          </div>
+          </div>)}
         </div>
       )}
     </div>
