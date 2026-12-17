@@ -13953,9 +13953,9 @@ function getDefaultAppConfig() {
     },
     liveTvConfig: {
       enabled: true,
-      status: "coming_soon",
-      title: "La t\xE9l\xE9vision en direct arrive bient\xF4t !",
-      message: "Pr\xE9parez-vous \xE0 d\xE9couvrir des milliers de cha\xEEnes du monde entier : actualit\xE9s, divertissement, sport, cin\xE9ma et bien plus encore, dans plusieurs langues."
+      status: "live",
+      title: "TV en Direct",
+      message: "Des milliers de cha\xEEnes du monde entier : actualit\xE9s, divertissement, sport, cin\xE9ma et bien plus encore, dans plusieurs langues."
     },
     subscriptionConfig: {
       enabled: true,
@@ -14086,6 +14086,19 @@ app.post("/api/app-config", (req, res) => {
     res.json({ success: true, config: updated });
   } catch (err) {
     res.status(500).json({ success: false, error: err.message });
+  }
+});
+var livetvCache = null;
+app.get("/api/livetv/channels", (req, res) => {
+  try {
+    if (!livetvCache) {
+      const raw = import_fs2.default.readFileSync(import_path2.default.resolve("livetv_channels.json"), "utf-8");
+      livetvCache = JSON.parse(raw);
+    }
+    res.set("Cache-Control", "public, max-age=3600");
+    res.json({ success: true, total: livetvCache.channels.length, generatedAt: livetvCache.generatedAt, categories: livetvCache.categories, channels: livetvCache.channels });
+  } catch (err) {
+    res.status(503).json({ success: false, error: "Catalogue TV indisponible", detail: err.message });
   }
 });
 app.get(["/api/firebase-config", "/firebase-config"], (req, res) => {

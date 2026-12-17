@@ -10955,10 +10955,10 @@ function getDefaultAppConfig() {
     },
     liveTvConfig: {
       enabled: true,
-      status: 'coming_soon',
-      title: 'La télévision en direct arrive bientôt !',
+      status: 'live',
+      title: 'TV en Direct',
       message:
-        'Préparez-vous à découvrir des milliers de chaînes du monde entier : actualités, divertissement, sport, cinéma et bien plus encore, dans plusieurs langues.',
+        'Des milliers de chaînes du monde entier : actualités, divertissement, sport, cinéma et bien plus encore, dans plusieurs langues.',
     },
     subscriptionConfig: {
       enabled: true,
@@ -11097,6 +11097,21 @@ app.post('/api/app-config', (req, res) => {
     res.json({ success: true, config: updated });
   } catch (err: any) {
     res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+// 5a-bis. Live TV — catalogue de chaînes FTA (généré par scripts/generate_livetv.cjs)
+let livetvCache: any = null;
+app.get('/api/livetv/channels', (req, res) => {
+  try {
+    if (!livetvCache) {
+      const raw = fs.readFileSync(path.resolve('livetv_channels.json'), 'utf-8');
+      livetvCache = JSON.parse(raw);
+    }
+    res.set('Cache-Control', 'public, max-age=3600');
+    res.json({ success: true, total: livetvCache.channels.length, generatedAt: livetvCache.generatedAt, categories: livetvCache.categories, channels: livetvCache.channels });
+  } catch (err: any) {
+    res.status(503).json({ success: false, error: 'Catalogue TV indisponible', detail: err.message });
   }
 });
 
