@@ -19,6 +19,8 @@ const COUNTRY_SOURCES = [
   'fr', 'be', 'ch', 'ca', 'lu',
   'ci', 'sn', 'cm', 'ml', 'bf', 'bj', 'tg', 'ga', 'cg', 'cd', 'mg', 'ne', 'gn', 'mr', 'dz', 'ma', 'tn',
   'gb', 'us', 'de', 'es', 'it', 'pt', 'nl', 'qa', 'ae', 'sa', 'jp', 'kr', 'au', 'br', 'mx', 'tr', 'in',
+  'za', 'ng', 'ke', 'eg', 'gh', 'rw', 'tz', 'ug', 'ao', 'mz', 'et', 'sd', 'ly', 'zm', 'zw', 'mw',
+  'na', 'bw', 'so', 'dj', 'bi', 'gm', 'sl', 'lr', 'td', 'cf', 'ss', 'er', 'km', 'mu', 'gw', 'st', 'cv',
 ];
 const CATEGORY_SOURCES = ['news', 'sports', 'movies', 'entertainment', 'documentary', 'music', 'series', 'kids', 'animation'];
 const AFRICA = new Set(['ci', 'sn', 'cm', 'ml', 'bf', 'bj', 'tg', 'ga', 'cg', 'cd', 'mg', 'ne', 'gn', 'mr', 'dz', 'ma', 'tn', 'eg', 'ng', 'ke', 'za', 'gh', 'rw', 'tz', 'ug', 'ao', 'mz', 'sn', 'so', 'et', 'sd', 'ly', 'dj', 'bi']);
@@ -31,6 +33,12 @@ const COUNTRY_NAMES = {
   gb: 'Royaume-Uni', us: 'États-Unis', de: 'Allemagne', es: 'Espagne', it: 'Italie',
   pt: 'Portugal', nl: 'Pays-Bas', qa: 'Qatar', ae: 'Émirats arabes', sa: 'Arabie saoudite',
   jp: 'Japon', kr: 'Corée du Sud', au: 'Australie', br: 'Brésil', mx: 'Mexique', tr: 'Turquie', in: 'Inde',
+  za: 'Afrique du Sud', ng: 'Nigeria', ke: 'Kenya', eg: 'Égypte', gh: 'Ghana', rw: 'Rwanda',
+  tz: 'Tanzanie', ug: 'Ouganda', ao: 'Angola', mz: 'Mozambique', et: 'Éthiopie', sd: 'Soudan',
+  ly: 'Libye', zm: 'Zambie', zw: 'Zimbabwe', mw: 'Malawi', na: 'Namibie', bw: 'Botswana',
+  so: 'Somalie', dj: 'Djibouti', bi: 'Burundi', gm: 'Gambie', sl: 'Sierra Leone', lr: 'Liberia',
+  td: 'Tchad', cf: 'Centrafrique', ss: 'Soudan du Sud', er: 'Érythrée', km: 'Comores', mu: 'Maurice',
+  gw: 'Guinée-Bissau', st: 'Sao Tomé', cv: 'Cap-Vert',
 };
 const PAY_BRANDS = /canal\s*\+|beIN|sky\s+sports|rmc\s+sport|eurosport|dazn|\bhbo\b|showtime|starz|movistar|osn\s+sports|ssc\s+sports|arena\s+sport/i;
 const ADULT = /xxx|porn|adulte|\b18\+/i;
@@ -215,6 +223,7 @@ function classify(ch) {
       country: ch.country ? (COUNTRY_NAMES[ch.country] || ch.country.toUpperCase()) : '',
       countryCode: ch.country || '',
       categories: classify(ch),
+      tvgId: ch.tvgId || '',
       url: ch.url,
     };
   }).sort((a, b) => {

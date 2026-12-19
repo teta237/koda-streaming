@@ -14089,14 +14089,50 @@ app.post("/api/app-config", (req, res) => {
   }
 });
 var livetvCache = null;
+var livetvCacheMtime = 0;
+var livetvRefreshing = false;
+function loadLivetvCache() {
+  const fp = import_path2.default.resolve("livetv_channels.json");
+  const st = import_fs2.default.statSync(fp);
+  if (!livetvCache || st.mtimeMs !== livetvCacheMtime) {
+    livetvCache = JSON.parse(import_fs2.default.readFileSync(fp, "utf-8"));
+    livetvCacheMtime = st.mtimeMs;
+  }
+  return livetvCache;
+}
+async function refreshLivetvCatalogue() {
+  if (livetvRefreshing) return;
+  livetvRefreshing = true;
+  try {
+    const { execFile } = await import("child_process");
+    await new Promise((resolve, reject) => {
+      execFile(process.execPath, [import_path2.default.resolve("scripts/generate_livetv.cjs")], { cwd: import_path2.default.resolve("."), timeout: 15 * 60 * 1e3, maxBuffer: 4 * 1024 * 1024 }, (err, stdout) => {
+        if (err) return reject(err);
+        console.log("[LiveTV] catalogue r\xE9g\xE9n\xE9r\xE9:", String(stdout).split("\n").slice(-3).join(" | "));
+        livetvCache = null;
+        resolve();
+      });
+    });
+  } catch (e) {
+    console.error("[LiveTV] \xE9chec r\xE9g\xE9n\xE9ration catalogue:", e.message);
+  } finally {
+    livetvRefreshing = false;
+  }
+}
+function maybeRefreshLivetvCatalogue() {
+  try {
+    const st = import_fs2.default.statSync(import_path2.default.resolve("livetv_channels.json"));
+    if ((Date.now() - st.mtimeMs) / 36e5 > 20) void refreshLivetvCatalogue();
+  } catch {
+  }
+}
+setInterval(maybeRefreshLivetvCatalogue, 30 * 60 * 1e3);
+setTimeout(maybeRefreshLivetvCatalogue, 60 * 1e3);
 app.get("/api/livetv/channels", (req, res) => {
   try {
-    if (!livetvCache) {
-      const raw = import_fs2.default.readFileSync(import_path2.default.resolve("livetv_channels.json"), "utf-8");
-      livetvCache = JSON.parse(raw);
-    }
+    const data = loadLivetvCache();
     res.set("Cache-Control", "public, max-age=3600");
-    res.json({ success: true, total: livetvCache.channels.length, generatedAt: livetvCache.generatedAt, categories: livetvCache.categories, channels: livetvCache.channels });
+    res.json({ success: true, total: data.channels.length, generatedAt: data.generatedAt, categories: data.categories, channels: data.channels });
   } catch (err) {
     res.status(503).json({ success: false, error: "Catalogue TV indisponible", detail: err.message });
   }

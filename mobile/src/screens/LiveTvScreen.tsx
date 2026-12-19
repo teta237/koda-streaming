@@ -233,6 +233,7 @@ interface LiveChannel {
 }
 
 const LIVETV_FAVS_KEY = 'koda_livetv_favs_v1';
+const LIVETV_BAD_KEY = 'koda_livetv_bad_v1';
 const LIVETV_CATS = [
   'Tout', 'Populaires', 'Infos', 'Sport', 'Cinéma & Séries', 'Animés & Mangas',
   'Divertissement', 'Musique', 'Documentaire', 'Jeunesse', 'Francophonie', 'Monde & Afrique',
@@ -260,6 +261,17 @@ const LiveTvFull: React.FC<{ lang: AppLanguage; onBack: () => void }> = ({ lang,
   const [playerError, setPlayerError] = useState('');
   const [isPlayingUI, setIsPlayingUI] = useState(false);
   const [theatre, setTheatre] = useState(false);
+  const [badMap, setBadMap] = useState<Record<string, number>>(() => {
+    try { return JSON.parse(localStorage.getItem(LIVETV_BAD_KEY) || '{}'); } catch { return {}; }
+  });
+  const markBad = (id: string) => {
+    setBadMap((prev) => {
+      const next = { ...prev, [id]: Date.now() };
+      try { localStorage.setItem(LIVETV_BAD_KEY, JSON.stringify(next)); } catch {}
+      return next;
+    });
+  };
+  const isBad = (id: string) => Boolean(badMap[id] && Date.now() - badMap[id] < 7 * 86400000);
 
   useEffect(() => {
     let cancelled = false;
@@ -309,7 +321,7 @@ const LiveTvFull: React.FC<{ lang: AppLanguage; onBack: () => void }> = ({ lang,
     const onFail = () => {
       if (cancelled) return;
       if (!useProxy) setUseProxy(true);
-      else { setPlayerError(en ? 'Stream unavailable — try another channel.' : 'Flux indisponible — essayez une autre chaîne.'); setPlayerLoading(false); }
+      else { setPlayerError(en ? 'Stream unavailable — try another channel.' : 'Flux indisponible — essayez une autre chaîne.'); setPlayerLoading(false); markBad(playing.id); }
     };
     video.onerror = onFail;
     if (src.toLowerCase().includes('.m3u8') && Hls.isSupported()) {
@@ -372,6 +384,16 @@ const LiveTvFull: React.FC<{ lang: AppLanguage; onBack: () => void }> = ({ lang,
     if (v.paused) v.play().catch(() => {});
     else v.pause();
   };
+
+  const nextChannel: LiveChannel | null = (() => {
+    if (!playing) return null;
+    const idx = filtered.findIndex((c) => c.id === playing.id);
+    for (let i = 1; i <= filtered.length; i++) {
+      const cand = filtered[(idx + i) % filtered.length];
+      if (cand && cand.id !== playing.id && !isBad(cand.id)) return cand;
+    }
+    return null;
+  })();
 
   return (
     <div className="w-full min-h-screen bg-[#070a11] text-white px-4 pt-4 pb-28 max-w-md mx-auto select-none">
@@ -497,9 +519,15 @@ const LiveTvFull: React.FC<{ lang: AppLanguage; onBack: () => void }> = ({ lang,
                   <p className="text-[10px] text-slate-400 truncate mt-0.5">
                     {[ch.country, (ch.categories || [])[0]].filter(Boolean).join(' • ')}
                   </p>
-                  <span className="inline-flex items-center gap-1 mt-1.5 text-[9px] font-black tracking-wider text-rose-300">
-                    <span className="w-1.5 h-1.5 rounded-full bg-rose-500 animate-pulse" /> LIVE
-                  </span>
+                  {isBad(ch.id) ? (
+                    <span className="inline-flex items-center gap-1 mt-1.5 text-[9px] font-black tracking-wider text-slate-500">
+                      <span className="w-1.5 h-1.5 rounded-full bg-slate-500" /> {en ? 'OFFLINE' : 'HORS LIGNE'}
+                    </span>
+                  ) : (
+                    <span className="inline-flex items-center gap-1 mt-1.5 text-[9px] font-black tracking-wider text-rose-300">
+                      <span className="w-1.5 h-1.5 rounded-full bg-rose-500 animate-pulse" /> LIVE
+                    </span>
+                  )}
                 </div>
               );
             })}
@@ -542,7 +570,17 @@ const LiveTvFull: React.FC<{ lang: AppLanguage; onBack: () => void }> = ({ lang,
               className={theatre ? 'h-full w-full object-contain' : 'w-full max-h-full'}
               playsInline
               onClick={togglePlay}
-              onPlaying={() => { setPlayerLoading(false); setIsPlayingUI(true); setPlayerError(''); }}
+              onPlaying={() => {
+                setPlayerLoading(false); setIsPlayingUI(true); setPlayerError('');
+                if (playing && badMap[playing.id]) {
+                  setBadMap((prev) => {
+                    const next = { ...prev };
+                    delete next[playing.id];
+                    try { localStorage.setItem(LIVETV_BAD_KEY, JSON.stringify(next)); } catch {}
+                    return next;
+                  });
+                }
+              }}
               onPause={() => setIsPlayingUI(false)}
               onWaiting={() => setPlayerLoading(true)}
               onCanPlay={() => setPlayerLoading(false)}
@@ -579,6 +617,16 @@ const LiveTvFull: React.FC<{ lang: AppLanguage; onBack: () => void }> = ({ lang,
                   <RefreshCw className="w-3.5 h-3.5" />
                   {en ? 'Retry' : 'Réessayer'}
                 </button>
+                {nextChannel && (
+                  <button
+                    type="button"
+                    onClick={() => setPlaying(nextChannel)}
+                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-white/10 border border-white/15 text-white text-xs font-bold active:scale-95 transition-transform cursor-pointer max-w-full"
+                  >
+                    <Play className="w-3.5 h-3.5 shrink-0" />
+                    <span className="truncate">{en ? 'Next channel: ' : 'Chaîne suivante : '}{nextChannel.name}</span>
+                  </button>
+                )}
               </div>
             )}
           </div>
