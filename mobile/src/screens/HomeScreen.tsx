@@ -1,6 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import { MediaItem } from '../types';
-import { HeroBanner } from '../components/HeroBanner';
+import { HeroBanner, AppHeader } from '../components/HeroBanner';
 import { PlatformLogoStrip, PlatformMiniBadge } from '../components/PlatformLogoStrip';
 import { MediaRow } from '../components/MediaRow';
 import { Play, Search, X } from 'lucide-react';
@@ -245,21 +245,21 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
       ) : (
         <>
       {/* 1. HERO TOP BANNER (HAUTEUR COMPACTE 330px, FOND TOTALEMENT VISIBLE) */}
-      <HeroBanner
-        items={homeHeroItems.length > 0 ? homeHeroItems : catalog.slice(0, 6)}
-        onPlay={onPlayDirect}
-        onOpenDetail={onSelectMedia}
-        onOpenVip={onOpenVip}
+      <AppHeader
+        onOpenAccount={onOpenAccount}
         onOpenSearch={() => {
           setIsSearchActive(true);
           onOpenSearch();
         }}
-        onOpenAccount={onOpenAccount}
         onOpenNotifications={onOpenNotifications}
         unreadNotificationsCount={unreadNotificationsCount}
         searchQuery={searchQuery}
         onSearchChange={onSearchChange}
-        isVip={isVip}
+      />
+      <HeroBanner
+        items={homeHeroItems.length > 0 ? homeHeroItems : catalog.slice(0, 6)}
+        onPlay={onPlayDirect}
+        onOpenDetail={onSelectMedia}
       />
 
       {/* 2. BLOCS PLATEFORMES STREAMING EN FOND BLANC (NETFLIX, DISNEY+, PRIME VIDEO, APPLE TV+...) */}

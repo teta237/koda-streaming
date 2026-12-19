@@ -424,11 +424,27 @@ export const MediaDetailScreen: React.FC<MediaDetailScreenProps> = ({
     const base = getBaseApiUrl();
 
     // Collect ALL available servers for this media/episode separated strictly by selectedLanguage
+    // Correctif épisodes doublés : les URLs "série" (souvent l'épisode 1) ne doivent jamais
+    // prendre la place de l'épisode courant (course de résolution parallèle + cache serveur chaud).
+    // On priorise les URLs de L'ÉPISODE (directVideoUrl/embedUrl/servers[]) et on ne garde des
+    // serveurs série que s'ils sont agnostiques d'épisode ou portent le numéro courant.
+    const epNumForFilter = selectedEpisode?.episodeNumber || 1;
+    const hasEpisodeMarker = (u: string) => /(?:[?&](?:ep|no|episode)=|[/._-]ep\d|episode[-_ ]?\d)/i.test(u || '');
+    const episodeMarkerRe = (ep: number) => new RegExp(`(?:[?&](?:ep|no|episode)=${ep}(?![0-9])|[/._-]ep${ep}(?![0-9])|episode[-_ ]?${ep}(?![0-9]))`, 'i');
+    const urlMatchesEpisode = (u: string, ep: number) => !hasEpisodeMarker(u) || episodeMarkerRe(ep).test(u || '');
     const epServers = selectedEpisode?.servers || [];
+    const epLevelServers: any[] = [
+      ...(selectedEpisode?.directVideoUrl ? [{ directUrl: selectedEpisode.directVideoUrl, embedUrl: selectedEpisode.embedUrl, name: /vostfr/i.test(selectedEpisode.directVideoUrl) ? 'VOSTFR' : 'VF' }] : []),
+      ...(selectedEpisode?.embedUrl && selectedEpisode.embedUrl !== selectedEpisode?.directVideoUrl ? [{ embedUrl: selectedEpisode.embedUrl, name: /vostfr/i.test(selectedEpisode.embedUrl) ? 'VOSTFR' : 'VF' }] : []),
+      ...epServers,
+    ];
     const mediaServers = activeMedia.servers || [];
     const allServers = [
-      ...epServers,
-      ...mediaServers.filter((ms) => !epServers.some((es) => (es.embedUrl || es.directUrl) === (ms.embedUrl || ms.directUrl))),
+      ...epLevelServers,
+      ...mediaServers.filter((ms) => {
+        const mu = ms.embedUrl || ms.directUrl || '';
+        return urlMatchesEpisode(mu, epNumForFilter) && !epLevelServers.some((es) => (es.embedUrl || es.directUrl) === mu);
+      }),
     ];
 
     const primaryLangServers = allServers.filter((s) => detectServerLanguage(s) === selectedLanguage);
@@ -463,7 +479,7 @@ export const MediaDetailScreen: React.FC<MediaDetailScreenProps> = ({
     const fallbackLangUrls = extractUniqueUrls(fallbackLangServers);
 
     // Push episode/media directVideoUrl only into the matching language bucket (and after better Anime-Sama hosts)
-    const directFallbackUrl = selectedEpisode?.directVideoUrl || activeMedia.directVideoUrl || '';
+    const directFallbackUrl = selectedEpisode?.directVideoUrl || (urlMatchesEpisode(activeMedia.directVideoUrl || '', epNumForFilter) ? (activeMedia.directVideoUrl || '') : '');
     if (directFallbackUrl && directFallbackUrl.startsWith('http') && !directFallbackUrl.includes('/sample.mp4')) {
       const directIsVost = /vostfr/i.test(directFallbackUrl);
       const belongsToPrimary =
@@ -479,7 +495,7 @@ export const MediaDetailScreen: React.FC<MediaDetailScreenProps> = ({
 
     // DramaFren / FlexTV fallback if no HTTP links were present
     if (primaryLangUrls.length === 0 && fallbackLangUrls.length === 0) {
-      const epNum = selectedEpisode?.episodeNumber || 1;
+      const epNum = epNumForFilter;
       const dramafrenPlatforms = ['dramawave', 'dramapops', 'reelshort', 'shortmax', 'goodshort', 'moboreels', 'dramabite', 'kalostv', 'shotshort', 'microdrama', 'tvseries', 'idrama', 'flickreels'];
       const matchedPrefix = dramafrenPlatforms.find((p) => media.id?.startsWith(`${p}-`));
       const detectedPlatform =

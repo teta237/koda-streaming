@@ -239,6 +239,19 @@ const LIVETV_CATS = [
   'Divertissement', 'Musique', 'Documentaire', 'Jeunesse', 'Francophonie', 'Monde & Afrique',
 ];
 
+const TILE_GRADS = [
+  'from-violet-700 via-purple-700 to-indigo-900',
+  'from-sky-600 via-blue-700 to-indigo-900',
+  'from-rose-700 via-red-700 to-red-900',
+  'from-emerald-600 via-teal-700 to-emerald-900',
+  'from-amber-500 via-orange-600 to-red-800',
+  'from-pink-600 via-rose-700 to-rose-900',
+  'from-cyan-600 via-sky-700 to-blue-900',
+  'from-slate-700 via-slate-800 to-slate-900',
+];
+const gradForName = (name: string) =>
+  TILE_GRADS[[...name].reduce((a, c) => a + c.charCodeAt(0), 0) % TILE_GRADS.length];
+
 const LiveTvFull: React.FC<{ lang: AppLanguage; onBack: () => void }> = ({ lang, onBack }) => {
   const en = lang === 'en';
   const [channels, setChannels] = useState<LiveChannel[]>([]);
@@ -492,42 +505,44 @@ const LiveTvFull: React.FC<{ lang: AppLanguage; onBack: () => void }> = ({ lang,
                 <div
                   key={ch.id}
                   onClick={() => setPlaying(ch)}
-                  className="relative rounded-2xl bg-[#101522] border border-white/8 p-3 cursor-pointer active:scale-[0.98] transition-transform"
+                  className={`relative aspect-[4/3] rounded-2xl overflow-hidden border border-white/10 cursor-pointer active:scale-[0.98] transition-transform bg-gradient-to-br ${gradForName(ch.name)} ${isBad(ch.id) ? 'opacity-60' : ''}`}
                 >
                   <button
                     type="button"
                     aria-label={en ? 'Favorite' : 'Favori'}
                     onClick={(e) => { e.stopPropagation(); toggleFav(ch.id); }}
-                    className="absolute top-2 right-2 z-10 p-1 rounded-lg bg-black/40 cursor-pointer"
+                    className="absolute top-2 left-2 z-10 p-1.5 rounded-lg bg-black/45 backdrop-blur-sm cursor-pointer"
                   >
-                    <Star className={`w-4 h-4 ${isFav ? 'text-amber-400 fill-amber-400' : 'text-slate-300'}`} />
+                    <Star className={`w-4 h-4 ${isFav ? 'text-amber-400 fill-amber-400' : 'text-white'}`} />
                   </button>
-                  <div className="h-12 flex items-center justify-center rounded-xl bg-white/5 px-2 mb-2 overflow-hidden">
+                  {isBad(ch.id) ? (
+                    <span className="absolute top-2 right-2 z-10 inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-slate-700/90 text-white text-[9px] font-black tracking-wider">
+                      <span className="w-1.5 h-1.5 rounded-full bg-slate-400" /> {en ? 'OFFLINE' : 'HORS LIGNE'}
+                    </span>
+                  ) : (
+                    <span className="absolute top-2 right-2 z-10 inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-rose-600 text-white text-[9px] font-black tracking-wider shadow">
+                      <span className="w-1.5 h-1.5 rounded-full bg-white animate-pulse" /> LIVE
+                    </span>
+                  )}
+                  <div className="absolute inset-0 flex items-center justify-center px-3 pt-2 pb-12">
                     {ch.logo && !badLogos.has(ch.id) ? (
                       <img
                         src={ch.logo}
                         alt={ch.name}
                         loading="lazy"
-                        className="max-h-10 max-w-full object-contain"
+                        className="max-h-14 max-w-full object-contain drop-shadow-[0_2px_10px_rgba(0,0,0,0.65)]"
                         onError={() => setBadLogos((s) => new Set(s).add(ch.id))}
                       />
                     ) : (
-                      <span className="text-lg font-black text-slate-300">{ch.name.slice(0, 2).toUpperCase()}</span>
+                      <span className="text-2xl font-black text-white/90 drop-shadow-[0_2px_10px_rgba(0,0,0,0.65)]">{ch.name.slice(0, 2).toUpperCase()}</span>
                     )}
                   </div>
-                  <p className="text-xs font-extrabold leading-tight line-clamp-2 min-h-[2em]">{ch.name}</p>
-                  <p className="text-[10px] text-slate-400 truncate mt-0.5">
-                    {[ch.country, (ch.categories || [])[0]].filter(Boolean).join(' • ')}
-                  </p>
-                  {isBad(ch.id) ? (
-                    <span className="inline-flex items-center gap-1 mt-1.5 text-[9px] font-black tracking-wider text-slate-500">
-                      <span className="w-1.5 h-1.5 rounded-full bg-slate-500" /> {en ? 'OFFLINE' : 'HORS LIGNE'}
-                    </span>
-                  ) : (
-                    <span className="inline-flex items-center gap-1 mt-1.5 text-[9px] font-black tracking-wider text-rose-300">
-                      <span className="w-1.5 h-1.5 rounded-full bg-rose-500 animate-pulse" /> LIVE
-                    </span>
-                  )}
+                  <div className="absolute bottom-0 inset-x-0 bg-gradient-to-t from-black/85 via-black/45 to-transparent px-3 pt-7 pb-2.5">
+                    <p className="text-[13px] font-extrabold leading-tight line-clamp-2 text-white">{ch.name}</p>
+                    <p className="text-[10px] text-slate-300 truncate mt-0.5">
+                      {[ch.country, (ch.categories || [])[0]].filter(Boolean).join(' • ')}
+                    </p>
+                  </div>
                 </div>
               );
             })}

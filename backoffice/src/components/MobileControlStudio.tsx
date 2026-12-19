@@ -1446,6 +1446,23 @@ export const MobileControlStudio: React.FC<MobileControlStudioProps> = ({ showTo
                   </label>
                 </div>
 
+                <div className="pt-3 border-t border-zinc-800/80">
+                  <label className="block text-[11px] font-bold text-zinc-300 mb-1">
+                    Premium gratuit à l'inscription (jours d'essai)
+                  </label>
+                  <p className="text-[11px] text-zinc-400 mb-2">
+                    0 = tout compte créé passe immédiatement en PRO gratuit, sans paiement. 30 = 1 mois gratuit, puis abonnement requis.
+                  </p>
+                  <input
+                    type="number"
+                    min="0"
+                    step="1"
+                    value={typeof sub.trialDays === 'number' ? sub.trialDays : 0}
+                    onChange={(e) => updateSub({ trialDays: Math.max(0, parseInt(e.target.value) || 0) })}
+                    className="w-full sm:w-40 px-3 py-2 rounded-lg bg-zinc-900 border border-zinc-700 text-sm text-white font-mono"
+                  />
+                </div>
+
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-3 border-t border-zinc-800/80">
                   <div>
                     <label className="block text-[11px] font-bold text-zinc-300 mb-1">

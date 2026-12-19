@@ -7,28 +7,22 @@ interface HeroBannerProps {
   items: MediaItem[];
   onPlay: (item: MediaItem) => void;
   onOpenDetail: (item: MediaItem) => void;
-  onOpenVip: () => void;
-  onOpenSearch: () => void;
+  isVip?: boolean;
+}
+
+export interface AppHeaderProps {
   onOpenAccount: () => void;
+  onOpenSearch: () => void;
   onOpenNotifications?: () => void;
   unreadNotificationsCount?: number;
   searchQuery: string;
   onSearchChange: (q: string) => void;
-  isVip: boolean;
 }
 
 export const HeroBanner: React.FC<HeroBannerProps> = ({
   items,
   onPlay,
   onOpenDetail,
-  onOpenVip,
-  onOpenSearch,
-  onOpenAccount,
-  onOpenNotifications,
-  unreadNotificationsCount = 0,
-  searchQuery,
-  onSearchChange,
-  isVip,
 }) => {
   const [activeIdx, setActiveIdx] = useState<number>(0);
   const featured = items.slice(0, 6);
@@ -83,62 +77,6 @@ export const HeroBanner: React.FC<HeroBannerProps> = ({
       {/* GRADIENTS TRÈS DISCRETS EN HAUT ET EN BAS (LE CENTRE RESTE PARFAITEMENT DÉGAGÉ) */}
       <div className="absolute top-0 inset-x-0 h-16 bg-gradient-to-b from-black/70 via-black/10 to-transparent pointer-events-none" />
       <div className="absolute bottom-0 inset-x-0 h-20 bg-gradient-to-t from-black via-black/35 to-transparent pointer-events-none" />
-
-      {/* 2. EN-TÊTE UNIFIÉ : MENU GAUCHE + LOGO KODA + RECHERCHE AU MILIEU + NOTIFICATIONS À DROITE (ICÔNE PROFIL SUPPRIMÉE) */}
-      <div className="absolute top-0 inset-x-0 z-20 px-2.5 pt-2.5 pb-2 bg-gradient-to-b from-black/85 via-black/55 to-transparent">
-        <div className="flex items-center justify-between gap-2">
-          {/* Far-Left Hamburger Menu + Logo Koda */}
-          <div className="flex items-center gap-1.5 shrink-0">
-            <button
-              type="button"
-              onClick={onOpenAccount}
-              className="p-1.5 rounded-lg text-white hover:bg-white/10 active:scale-95 transition-transform cursor-pointer"
-              aria-label="Ouvrir le menu"
-              title="Menu Koda"
-            >
-              <Menu className="w-5 h-5" />
-            </button>
-
-            <div className="flex items-center gap-1.5 select-none">
-              <div className="w-6 h-6 rounded-lg bg-gradient-to-tr from-rose-500 via-amber-500 to-cyan-400 flex items-center justify-center shadow-md">
-                <span className="text-white text-[11px] font-black leading-none">K</span>
-              </div>
-              <span className="text-sm font-black text-white tracking-tight drop-shadow-[0_2px_8px_rgba(0,0,0,0.9)]">
-                Ko<span className="text-rose-400">da</span>
-              </span>
-            </div>
-          </div>
-
-          {/* Barre de recherche rectangulaire au milieu */}
-          <div className="flex-1 flex items-center bg-black/45 backdrop-blur-sm rounded-lg px-2.5 py-1.5 border border-white/25 transition-all focus-within:border-white/55 min-w-0">
-            <Search className="w-3.5 h-3.5 text-slate-200 mr-1.5 flex-shrink-0" />
-            <input
-              type="text"
-              value={searchQuery}
-              onChange={(e) => onSearchChange(e.target.value)}
-              onClick={onOpenSearch}
-              placeholder="Rechercher films, séries..."
-              className="bg-transparent text-[11px] text-white placeholder-slate-300/80 focus:outline-none w-full font-medium min-w-0"
-            />
-          </div>
-
-          {/* Cloche Notifications à droite uniquement */}
-          {onOpenNotifications && (
-            <button
-              onClick={onOpenNotifications}
-              className="relative p-1.5 rounded-lg bg-black/55 backdrop-blur-sm text-white hover:bg-black/75 active:scale-95 transition-all border border-white/20 shrink-0"
-              title="Notifications"
-            >
-              <Bell className="w-4 h-4 text-slate-200" />
-              {unreadNotificationsCount > 0 && (
-                <span className="absolute -top-1 -right-1 min-w-[16px] h-4 px-1 rounded-full bg-rose-500 text-white text-[9px] font-black flex items-center justify-center">
-                  {unreadNotificationsCount > 99 ? '99+' : unreadNotificationsCount}
-                </span>
-              )}
-            </button>
-          )}
-        </div>
-      </div>
 
       {/* 4. TITRE STYLISÉ DU FILM (COMPACT ET BIEN POSITIONNÉ À DROITE) */}
       <div className="absolute top-[75px] sm:top-[80px] right-3 max-w-[190px] text-right pointer-events-none z-10">
@@ -212,3 +150,64 @@ export const HeroBanner: React.FC<HeroBannerProps> = ({
     </div>
   );
 };
+
+// En-tête applicatif STATIQUE (sticky) : menu + recherche + notifications toujours accessibles au scroll.
+export const AppHeader: React.FC<AppHeaderProps> = ({
+  onOpenAccount,
+  onOpenSearch,
+  onOpenNotifications,
+  unreadNotificationsCount = 0,
+  searchQuery,
+  onSearchChange,
+}) => (
+  <div className="sticky top-0 z-40 px-2.5 pt-2.5 pb-2 bg-black/90 backdrop-blur-md border-b border-white/10">
+    <div className="flex items-center justify-between gap-2">
+      <div className="flex items-center gap-1.5 shrink-0">
+        <button
+          type="button"
+          onClick={onOpenAccount}
+          className="p-1.5 rounded-lg text-white hover:bg-white/10 active:scale-95 transition-transform cursor-pointer"
+          aria-label="Ouvrir le menu"
+          title="Menu Koda"
+        >
+          <Menu className="w-5 h-5" />
+        </button>
+        <div className="flex items-center gap-1.5 select-none">
+          <div className="w-6 h-6 rounded-lg bg-gradient-to-tr from-rose-500 via-amber-500 to-cyan-400 flex items-center justify-center shadow-md">
+            <span className="text-white text-[11px] font-black leading-none">K</span>
+          </div>
+          <span className="text-sm font-black text-white tracking-tight">
+            Ko<span className="text-rose-400">da</span>
+          </span>
+        </div>
+      </div>
+
+      <div className="flex-1 flex items-center bg-[#141a26] backdrop-blur-sm rounded-lg px-2.5 py-1.5 border border-white/25 transition-all focus-within:border-white/55 min-w-0">
+        <Search className="w-3.5 h-3.5 text-slate-200 mr-1.5 flex-shrink-0" />
+        <input
+          type="text"
+          value={searchQuery}
+          onChange={(e) => onSearchChange(e.target.value)}
+          onClick={onOpenSearch}
+          placeholder="Rechercher films, séries..."
+          className="bg-transparent text-[11px] text-white placeholder-slate-300/80 focus:outline-none w-full font-medium min-w-0"
+        />
+      </div>
+
+      {onOpenNotifications && (
+        <button
+          onClick={onOpenNotifications}
+          className="relative p-1.5 rounded-lg bg-black/55 backdrop-blur-sm text-white hover:bg-black/75 active:scale-95 transition-all border border-white/20 shrink-0"
+          title="Notifications"
+        >
+          <Bell className="w-4 h-4 text-slate-200" />
+          {unreadNotificationsCount > 0 && (
+            <span className="absolute -top-1 -right-1 min-w-[16px] h-4 px-1 rounded-full bg-rose-500 text-white text-[9px] font-black flex items-center justify-center">
+              {unreadNotificationsCount > 99 ? '99+' : unreadNotificationsCount}
+            </span>
+          )}
+        </button>
+      )}
+    </div>
+  </div>
+);

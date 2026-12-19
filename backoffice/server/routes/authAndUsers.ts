@@ -135,7 +135,11 @@ export function registerAuthAndUserRoutes(app: express.Express, deps: AuthRoutes
     }
 
     const now = Date.now();
-    const vipExpiresAt = now + 48 * 3600 * 1000;
+    const regConfig = readAppConfig();
+    const regTrialDays = Number(regConfig?.subscriptionConfig?.trialDays ?? 0);
+    const isFreePremium = !(regTrialDays > 0);
+    const vipExpiresAt = isFreePremium ? now + 365 * 86400000 : now + regTrialDays * 86400000;
+    const registerTier = isFreePremium ? 'free_premium' : 'trial_48h';
     const newUser = {
       id: `usr_${now}_${Math.random().toString(36).slice(2, 7)}`,
       username: cleanName,
@@ -143,7 +147,7 @@ export function registerAuthAndUserRoutes(app: express.Express, deps: AuthRoutes
       passwordHash: hashPassword(cleanPass),
       status: 'active',
       banReason: '',
-      vipTier: 'trial_48h',
+      vipTier: registerTier,
       createdAt: new Date(now).toISOString(),
       lastLoginAt: new Date(now).toISOString(),
       vipExpiresAt,
@@ -152,11 +156,11 @@ export function registerAuthAndUserRoutes(app: express.Express, deps: AuthRoutes
     dbUpsertUser(newUser);
     dbLogEntitlement({
       userId: newUser.id,
-      source: 'register_trial_48h',
-      planId: 'trial_48h',
-      deltaHours: 48,
+      source: isFreePremium ? 'register_free_premium' : 'register_trial',
+      planId: registerTier,
+      deltaHours: isFreePremium ? 8760 : regTrialDays * 24,
       expiresAt: vipExpiresAt,
-      note: 'Essai VIP 48h à la création du compte',
+      note: isFreePremium ? 'Compte créé en mode premium gratuit (trialDays=0)' : `Essai VIP ${regTrialDays} jour(s) à la création du compte`,
     });
     dbLogAnalyticsEvent('user_register', { userId: newUser.id });
 
@@ -171,15 +175,15 @@ export function registerAuthAndUserRoutes(app: express.Express, deps: AuthRoutes
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           to: cleanEmail,
-          subject: 'Mode VIP Koda activé pendant 48h',
-          text: `Bienvenue ${cleanName} ! Votre mode VIP est activé pendant 48h dans votre application Koda.`,
+          subject: isFreePremium ? 'Votre mode VIP gratuit Koda est activé' : 'Mode VIP Koda activé',
+          text: isFreePremium ? `Bienvenue ${cleanName} ! Votre compte est en mode VIP gratuitement dans votre application Koda (4K, zéro pub, téléchargements illimités).` : `Bienvenue ${cleanName} ! Votre mode VIP est activé pendant ${regTrialDays} jour(s) dans votre application Koda.`,
         }),
       }).catch(() => {});
     }
 
     return res.json({
       success: true,
-      message: `Bienvenue, ${newUser.username} ! Votre essai VIP de 48h est activé.`,
+      message: isFreePremium ? `Bienvenue, ${newUser.username} ! Votre compte est en mode VIP gratuitement.` : `Bienvenue, ${newUser.username} ! Votre essai VIP de ${regTrialDays} jour(s) est activé.`,
       emailSent: Boolean(emailWebhook),
       token: signUserJwt(newUser),
       user: publicUser,

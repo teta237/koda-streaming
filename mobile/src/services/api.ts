@@ -168,6 +168,11 @@ export interface RemoteCommercialConfig {
     unlimitedDownloads: boolean;
     maxDailyDownloads: number;
   };
+  subscriptionConfig: {
+    enabled: boolean;
+    trialDays: number;
+    [key: string]: any;
+  };
   liveTvConfig: {
     enabled: boolean;
     status: 'coming_soon' | 'live';
@@ -197,6 +202,7 @@ export const DEFAULT_COMMERCIAL_CONFIG: RemoteCommercialConfig = {
     unlimitedDownloads: true,
     maxDailyDownloads: 999,
   },
+  subscriptionConfig: { enabled: true, trialDays: 0 },
   liveTvConfig: {
     enabled: true,
     status: 'coming_soon',
@@ -747,6 +753,7 @@ export async function fetchRemoteCommercialConfig(): Promise<RemoteCommercialCon
           ...DEFAULT_COMMERCIAL_CONFIG.proMode,
           ...(sub.proMode || {}),
         },
+        subscriptionConfig: { enabled: sub.enabled !== false, trialDays: Number(sub.trialDays ?? 0) },
         liveTvConfig: {
           ...DEFAULT_COMMERCIAL_CONFIG.liveTvConfig,
           ...liveTv,
@@ -1091,18 +1098,56 @@ export function getAdultEmbedUrl(
   return eid ? `https://www.xvideos.com/embedframe/${eid}` : rawSrc;
 }
 
-export function getAdultPinKey(userId?: string): string {
-  if (userId && userId.trim()) return `user_${userId.trim()}`;
+export function getAdultPinKey(_userId?: string): string {
+  // PIN lié à l'APPAREIL (unique par téléphone), indépendant du compte connecté :
+  // une déconnexion/reconnexion ne doit jamais réinitialiser le PIN AdultZone.
   try {
-    let devId = localStorage.getItem('koda_adult_device_id') || localStorage.getItem('koda_device_id') || '';
+    let devId = localStorage.getItem('koda_device_id') || localStorage.getItem('koda_adult_device_id') || '';
     if (!devId) {
-      devId = `dev_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
+      devId = `dev_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 10)}`;
+      localStorage.setItem('koda_device_id', devId);
       localStorage.setItem('koda_adult_device_id', devId);
     }
     return devId;
   } catch {
     return 'dev_default';
   }
+}
+
+const ADULT_PIN_HASH_KEY = 'koda_adult_pin_hash_v2';
+
+async function hashAdultPin(deviceId: string, pin: string): Promise<string> {
+  const raw = `koda-adult-pin:v2:${deviceId}:${pin}`;
+  try {
+    const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(raw));
+    return Array.from(new Uint8Array(buf)).map((b) => b.toString(16).padStart(2, '0')).join('');
+  } catch {
+    let h1 = 0x811c9dc5;
+    let h2 = 0x01000193;
+    for (let i = 0; i < raw.length; i++) {
+      const c = raw.charCodeAt(i);
+      h1 = Math.imul(h1 ^ c, 0x01000193) >>> 0;
+      h2 = Math.imul(h2 + c, 0x85ebca6b) >>> 0;
+    }
+    return `fnv_${h1.toString(16)}_${h2.toString(16)}`;
+  }
+}
+
+function getStoredPinHash(): string {
+  try { return localStorage.getItem(ADULT_PIN_HASH_KEY) || ''; } catch { return ''; }
+}
+
+function setStoredPinHash(h: string): void {
+  try {
+    if (h) localStorage.setItem(ADULT_PIN_HASH_KEY, h);
+    else localStorage.removeItem(ADULT_PIN_HASH_KEY);
+  } catch {}
+}
+
+async function verifyPinLocally(pinKey: string, pin: string): Promise<boolean> {
+  const stored = getStoredPinHash();
+  if (!stored) return false;
+  return (await hashAdultPin(pinKey, pin)) === stored;
 }
 
 export interface AdultPinStatusResponse {
@@ -1117,11 +1162,14 @@ export interface AdultPinStatusResponse {
 export async function fetchAdultPinStatus(
   pinKey: string
 ): Promise<AdultPinStatusResponse> {
+  // Le statut "PIN défini" est LOCAL (appareil) : un échec réseau ne doit jamais
+  // faire croire qu'il faut recréer le PIN. Les champs config restent best-effort serveur.
+  const localHasPin = Boolean(getStoredPinHash());
   try {
     const resp = await resilientJsonRequest(`/api/adult/pin/status?key=${encodeURIComponent(pinKey)}`);
     if (resp.ok && resp.data?.success) {
       return {
-        hasPin: Boolean(resp.data.hasPin),
+        hasPin: localHasPin || Boolean(resp.data.hasPin),
         adultZoneEnabled: resp.data.adultZoneEnabled !== false,
         proOnly: Boolean(resp.data.proOnly),
         freeVideoLimit: typeof resp.data.freeVideoLimit === 'number' ? resp.data.freeVideoLimit : 3,
@@ -1131,7 +1179,7 @@ export async function fetchAdultPinStatus(
     }
   } catch {}
   return {
-    hasPin: false,
+    hasPin: localHasPin,
     adultZoneEnabled: true,
     proOnly: false,
     freeVideoLimit: 3,
@@ -1144,29 +1192,36 @@ export async function createAdultPin(
   pinKey: string,
   pin: string
 ): Promise<{ success: boolean; error?: string }> {
+  if (!/^\d{4,}$/.test(pin)) return { success: false, error: 'PIN trop court (4+ chiffres).' };
+  // Stockage LOCAL d'abord (unique à l'appareil, aucun serveur requis), sync serveur en best-effort.
+  setStoredPinHash(await hashAdultPin(pinKey, pin));
   try {
-    const resp = await resilientJsonRequest('/api/adult/pin/create', {
+    await resilientJsonRequest('/api/adult/pin/create', {
       method: 'POST',
       body: { key: pinKey, pin },
     });
-    return { success: Boolean(resp.ok && resp.data?.success), error: resp.data?.error };
-  } catch (e: any) {
-    return { success: false, error: e?.message || 'Erreur réseau' };
-  }
+  } catch {}
+  return { success: true };
 }
 
 export async function verifyAdultPin(
   pinKey: string,
   pin: string
 ): Promise<{ success: boolean; valid: boolean; error?: string }> {
+  if (getStoredPinHash()) {
+    return { success: true, valid: await verifyPinLocally(pinKey, pin) };
+  }
+  // Ancien PIN serveur uniquement : vérification distante puis migration_locale.
   try {
     const resp = await resilientJsonRequest('/api/adult/pin/verify', {
       method: 'POST',
       body: { key: pinKey, pin },
     });
+    const valid = Boolean(resp.ok && resp.data?.valid);
+    if (valid) setStoredPinHash(await hashAdultPin(pinKey, pin));
     return {
       success: Boolean(resp.data?.success),
-      valid: Boolean(resp.ok && resp.data?.valid),
+      valid,
       error: resp.data?.error,
     };
   } catch (e: any) {
@@ -1179,15 +1234,19 @@ export async function changeAdultPin(
   oldPin: string,
   newPin: string
 ): Promise<{ success: boolean; error?: string }> {
+  if (!/^\d{4,}$/.test(newPin)) return { success: false, error: 'Nouveau PIN trop court (4+ chiffres).' };
+  const okOld = getStoredPinHash()
+    ? await verifyPinLocally(pinKey, oldPin)
+    : (await verifyAdultPin(pinKey, oldPin)).valid;
+  if (!okOld) return { success: false, error: 'Ancien PIN incorrect.' };
+  setStoredPinHash(await hashAdultPin(pinKey, newPin));
   try {
-    const resp = await resilientJsonRequest('/api/adult/pin/change', {
+    await resilientJsonRequest('/api/adult/pin/change', {
       method: 'POST',
       body: { key: pinKey, oldPin, newPin },
     });
-    return { success: Boolean(resp.ok && resp.data?.success), error: resp.data?.error };
-  } catch (e: any) {
-    return { success: false, error: e?.message || 'Erreur réseau' };
-  }
+  } catch {}
+  return { success: true };
 }
 
 export async function fetchAdultCategories(): Promise<AdultCategoryItem[]> {

@@ -23,6 +23,7 @@ export interface Episode {
   synopsis: string;
   servers?: ServerSource[];
   directVideoUrl?: string;
+  embedUrl?: string;
   isFree?: boolean;
   isLocked?: boolean;
 }

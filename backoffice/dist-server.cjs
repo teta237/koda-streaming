@@ -90,14 +90,14 @@ var require_main = __commonJS({
       const keys = _dotenvKey(options).split(",");
       const length = keys.length;
       let decrypted;
-      for (let i2 = 0; i2 < length; i2++) {
+      for (let i = 0; i < length; i++) {
         try {
-          const key = keys[i2].trim();
+          const key = keys[i].trim();
           const attrs = _instructions(result, key);
           decrypted = DotenvModule.decrypt(attrs.ciphertext, attrs.key);
           break;
         } catch (error) {
-          if (i2 + 1 >= length) {
+          if (i + 1 >= length) {
             throw error;
           }
         }
@@ -872,9 +872,9 @@ var ANIME_SAMA_MASTER_CATALOG = [
         episodesCount: 24,
         hasVF: true,
         hasVOSTFR: true,
-        episodes: Array.from({ length: 24 }, (_, i2) => ({
-          episodeNumber: i2 + 1,
-          title: `\xC9pisode ${i2 + 1} : ${["Ryomen Sukuna", "Pour moi-m\xEAme", "Jeune fille d'acier", "Existence d'une matrice maudite", "Apr\xE8s la pluie", "Contemplation", "Attaque surprise", "L'ennui", "Les petits et les grands", "Mutation passive", "Fermet\xE9", "Pour toi, un jour", "Demain", "Le tournoi", "Combat de magie", "C\u0153ur pur", "Savoir-faire", "Les sages", "\xC9clair noir", "Hors norme", "Jusqu'au bout", "Obstacle", "Complices", "Complices 2"][i2] || `\xC9pisode ${i2 + 1}`}`,
+        episodes: Array.from({ length: 24 }, (_, i) => ({
+          episodeNumber: i + 1,
+          title: `\xC9pisode ${i + 1} : ${["Ryomen Sukuna", "Pour moi-m\xEAme", "Jeune fille d'acier", "Existence d'une matrice maudite", "Apr\xE8s la pluie", "Contemplation", "Attaque surprise", "L'ennui", "Les petits et les grands", "Mutation passive", "Fermet\xE9", "Pour toi, un jour", "Demain", "Le tournoi", "Combat de magie", "C\u0153ur pur", "Savoir-faire", "Les sages", "\xC9clair noir", "Hors norme", "Jusqu'au bout", "Obstacle", "Complices", "Complices 2"][i] || `\xC9pisode ${i + 1}`}`,
           duration: "24min"
         }))
       },
@@ -884,9 +884,9 @@ var ANIME_SAMA_MASTER_CATALOG = [
         episodesCount: 23,
         hasVF: true,
         hasVOSTFR: true,
-        episodes: Array.from({ length: 23 }, (_, i2) => ({
-          episodeNumber: i2 + 1,
-          title: `\xC9pisode ${i2 + 1} : ${["Tr\xE9sor cach\xE9", "Tr\xE9sor cach\xE9 2", "Tr\xE9sor cach\xE9 3", "Tr\xE9sor cach\xE9 4", "Fin pr\xE9matur\xE9e", "C'est comme \xE7a", "F\xEAte du soir", "L'incident de Shibuya", "Portes closes", "Confusion", "Flou", "Couteau \xE9mouss\xE9", "Lame rouge", "P\xE9ch\xE9", "Fluctuation", "M\xE9tamorphose", "Pand\xE9monium", "Bonne nuit", "Bienvenue", "Enfer", "Enfer 2", "Le rideau se l\xE8ve", "Le rideau tombe"][i2] || `\xC9pisode ${i2 + 1}`}`,
+        episodes: Array.from({ length: 23 }, (_, i) => ({
+          episodeNumber: i + 1,
+          title: `\xC9pisode ${i + 1} : ${["Tr\xE9sor cach\xE9", "Tr\xE9sor cach\xE9 2", "Tr\xE9sor cach\xE9 3", "Tr\xE9sor cach\xE9 4", "Fin pr\xE9matur\xE9e", "C'est comme \xE7a", "F\xEAte du soir", "L'incident de Shibuya", "Portes closes", "Confusion", "Flou", "Couteau \xE9mouss\xE9", "Lame rouge", "P\xE9ch\xE9", "Fluctuation", "M\xE9tamorphose", "Pand\xE9monium", "Bonne nuit", "Bienvenue", "Enfer", "Enfer 2", "Le rideau se l\xE8ve", "Le rideau tombe"][i] || `\xC9pisode ${i + 1}`}`,
           duration: "24min"
         }))
       }
@@ -921,7 +921,7 @@ var ANIME_SAMA_MASTER_CATALOG = [
         episodesCount: 26,
         hasVF: true,
         hasVOSTFR: true,
-        episodes: Array.from({ length: 26 }, (_, i2) => ({ episodeNumber: i2 + 1, title: `\xC9pisode ${i2 + 1}`, duration: "24min" }))
+        episodes: Array.from({ length: 26 }, (_, i) => ({ episodeNumber: i + 1, title: `\xC9pisode ${i + 1}`, duration: "24min" }))
       },
       {
         seasonNumber: 2,
@@ -929,7 +929,7 @@ var ANIME_SAMA_MASTER_CATALOG = [
         episodesCount: 18,
         hasVF: true,
         hasVOSTFR: true,
-        episodes: Array.from({ length: 18 }, (_, i2) => ({ episodeNumber: i2 + 1, title: `\xC9pisode ${i2 + 1}`, duration: "24min" }))
+        episodes: Array.from({ length: 18 }, (_, i) => ({ episodeNumber: i + 1, title: `\xC9pisode ${i + 1}`, duration: "24min" }))
       },
       {
         seasonNumber: 3,
@@ -937,7 +937,7 @@ var ANIME_SAMA_MASTER_CATALOG = [
         episodesCount: 11,
         hasVF: true,
         hasVOSTFR: true,
-        episodes: Array.from({ length: 11 }, (_, i2) => ({ episodeNumber: i2 + 1, title: `\xC9pisode ${i2 + 1}`, duration: "24min" }))
+        episodes: Array.from({ length: 11 }, (_, i) => ({ episodeNumber: i + 1, title: `\xC9pisode ${i + 1}`, duration: "24min" }))
       },
       {
         seasonNumber: 4,
@@ -945,7 +945,7 @@ var ANIME_SAMA_MASTER_CATALOG = [
         episodesCount: 8,
         hasVF: true,
         hasVOSTFR: true,
-        episodes: Array.from({ length: 8 }, (_, i2) => ({ episodeNumber: i2 + 1, title: `\xC9pisode ${i2 + 1}`, duration: "24min" }))
+        episodes: Array.from({ length: 8 }, (_, i) => ({ episodeNumber: i + 1, title: `\xC9pisode ${i + 1}`, duration: "24min" }))
       }
     ]
   },
@@ -978,7 +978,7 @@ var ANIME_SAMA_MASTER_CATALOG = [
         episodesCount: 12,
         hasVF: true,
         hasVOSTFR: true,
-        episodes: Array.from({ length: 12 }, (_, i2) => ({ episodeNumber: i2 + 1, title: `\xC9pisode ${i2 + 1}`, duration: "24min" }))
+        episodes: Array.from({ length: 12 }, (_, i) => ({ episodeNumber: i + 1, title: `\xC9pisode ${i + 1}`, duration: "24min" }))
       }
     ]
   },
@@ -1011,7 +1011,7 @@ var ANIME_SAMA_MASTER_CATALOG = [
         episodesCount: 35,
         hasVF: true,
         hasVOSTFR: true,
-        episodes: Array.from({ length: 35 }, (_, i2) => ({ episodeNumber: 1086 + i2, title: `\xC9pisode ${1086 + i2}`, duration: "24min" }))
+        episodes: Array.from({ length: 35 }, (_, i) => ({ episodeNumber: 1086 + i, title: `\xC9pisode ${1086 + i}`, duration: "24min" }))
       },
       {
         seasonNumber: 20,
@@ -1019,7 +1019,7 @@ var ANIME_SAMA_MASTER_CATALOG = [
         episodesCount: 195,
         hasVF: true,
         hasVOSTFR: true,
-        episodes: Array.from({ length: 195 }, (_, i2) => ({ episodeNumber: 891 + i2, title: `\xC9pisode ${891 + i2}`, duration: "24min" }))
+        episodes: Array.from({ length: 195 }, (_, i) => ({ episodeNumber: 891 + i, title: `\xC9pisode ${891 + i}`, duration: "24min" }))
       }
     ]
   },
@@ -1052,7 +1052,7 @@ var ANIME_SAMA_MASTER_CATALOG = [
         episodesCount: 25,
         hasVF: true,
         hasVOSTFR: true,
-        episodes: Array.from({ length: 25 }, (_, i2) => ({ episodeNumber: i2 + 1, title: `\xC9pisode ${i2 + 1}`, duration: "24min" }))
+        episodes: Array.from({ length: 25 }, (_, i) => ({ episodeNumber: i + 1, title: `\xC9pisode ${i + 1}`, duration: "24min" }))
       },
       {
         seasonNumber: 2,
@@ -1060,7 +1060,7 @@ var ANIME_SAMA_MASTER_CATALOG = [
         episodesCount: 12,
         hasVF: true,
         hasVOSTFR: true,
-        episodes: Array.from({ length: 12 }, (_, i2) => ({ episodeNumber: i2 + 1, title: `\xC9pisode ${i2 + 1}`, duration: "24min" }))
+        episodes: Array.from({ length: 12 }, (_, i) => ({ episodeNumber: i + 1, title: `\xC9pisode ${i + 1}`, duration: "24min" }))
       },
       {
         seasonNumber: 3,
@@ -1068,7 +1068,7 @@ var ANIME_SAMA_MASTER_CATALOG = [
         episodesCount: 22,
         hasVF: true,
         hasVOSTFR: true,
-        episodes: Array.from({ length: 22 }, (_, i2) => ({ episodeNumber: i2 + 1, title: `\xC9pisode ${i2 + 1}`, duration: "24min" }))
+        episodes: Array.from({ length: 22 }, (_, i) => ({ episodeNumber: i + 1, title: `\xC9pisode ${i + 1}`, duration: "24min" }))
       },
       {
         seasonNumber: 4,
@@ -1076,7 +1076,7 @@ var ANIME_SAMA_MASTER_CATALOG = [
         episodesCount: 30,
         hasVF: true,
         hasVOSTFR: true,
-        episodes: Array.from({ length: 30 }, (_, i2) => ({ episodeNumber: i2 + 1, title: `\xC9pisode ${i2 + 1}`, duration: "24min" }))
+        episodes: Array.from({ length: 30 }, (_, i) => ({ episodeNumber: i + 1, title: `\xC9pisode ${i + 1}`, duration: "24min" }))
       }
     ]
   },
@@ -1109,7 +1109,7 @@ var ANIME_SAMA_MASTER_CATALOG = [
         episodesCount: 28,
         hasVF: true,
         hasVOSTFR: true,
-        episodes: Array.from({ length: 28 }, (_, i2) => ({ episodeNumber: i2 + 1, title: `\xC9pisode ${i2 + 1}`, duration: "24min" }))
+        episodes: Array.from({ length: 28 }, (_, i) => ({ episodeNumber: i + 1, title: `\xC9pisode ${i + 1}`, duration: "24min" }))
       }
     ]
   },
@@ -1142,7 +1142,7 @@ var ANIME_SAMA_MASTER_CATALOG = [
         episodesCount: 13,
         hasVF: true,
         hasVOSTFR: true,
-        episodes: Array.from({ length: 13 }, (_, i2) => ({ episodeNumber: i2 + 1, title: `\xC9pisode ${i2 + 1}`, duration: "24min" }))
+        episodes: Array.from({ length: 13 }, (_, i) => ({ episodeNumber: i + 1, title: `\xC9pisode ${i + 1}`, duration: "24min" }))
       },
       {
         seasonNumber: 2,
@@ -1150,7 +1150,7 @@ var ANIME_SAMA_MASTER_CATALOG = [
         episodesCount: 13,
         hasVF: true,
         hasVOSTFR: true,
-        episodes: Array.from({ length: 13 }, (_, i2) => ({ episodeNumber: i2 + 1, title: `\xC9pisode ${i2 + 1}`, duration: "24min" }))
+        episodes: Array.from({ length: 13 }, (_, i) => ({ episodeNumber: i + 1, title: `\xC9pisode ${i + 1}`, duration: "24min" }))
       },
       {
         seasonNumber: 3,
@@ -1158,7 +1158,7 @@ var ANIME_SAMA_MASTER_CATALOG = [
         episodesCount: 13,
         hasVF: true,
         hasVOSTFR: true,
-        episodes: Array.from({ length: 13 }, (_, i2) => ({ episodeNumber: i2 + 1, title: `\xC9pisode ${i2 + 1}`, duration: "24min" }))
+        episodes: Array.from({ length: 13 }, (_, i) => ({ episodeNumber: i + 1, title: `\xC9pisode ${i + 1}`, duration: "24min" }))
       }
     ]
   },
@@ -1191,7 +1191,7 @@ var ANIME_SAMA_MASTER_CATALOG = [
         episodesCount: 12,
         hasVF: true,
         hasVOSTFR: true,
-        episodes: Array.from({ length: 12 }, (_, i2) => ({ episodeNumber: i2 + 1, title: `\xC9pisode ${i2 + 1}`, duration: "24min" }))
+        episodes: Array.from({ length: 12 }, (_, i) => ({ episodeNumber: i + 1, title: `\xC9pisode ${i + 1}`, duration: "24min" }))
       }
     ]
   },
@@ -1224,7 +1224,7 @@ var ANIME_SAMA_MASTER_CATALOG = [
         episodesCount: 32,
         hasVF: true,
         hasVOSTFR: true,
-        episodes: Array.from({ length: 32 }, (_, i2) => ({ episodeNumber: i2 + 1, title: `\xC9pisode ${i2 + 1}`, duration: "24min" }))
+        episodes: Array.from({ length: 32 }, (_, i) => ({ episodeNumber: i + 1, title: `\xC9pisode ${i + 1}`, duration: "24min" }))
       },
       {
         seasonNumber: 20,
@@ -1232,7 +1232,7 @@ var ANIME_SAMA_MASTER_CATALOG = [
         episodesCount: 50,
         hasVF: true,
         hasVOSTFR: true,
-        episodes: Array.from({ length: 50 }, (_, i2) => ({ episodeNumber: 450 + i2, title: `\xC9pisode ${450 + i2}`, duration: "24min" }))
+        episodes: Array.from({ length: 50 }, (_, i) => ({ episodeNumber: 450 + i, title: `\xC9pisode ${450 + i}`, duration: "24min" }))
       }
     ]
   },
@@ -1265,7 +1265,7 @@ var ANIME_SAMA_MASTER_CATALOG = [
         episodesCount: 107,
         hasVF: true,
         hasVOSTFR: true,
-        episodes: Array.from({ length: 107 }, (_, i2) => ({ episodeNumber: i2 + 1, title: `\xC9pisode ${i2 + 1}`, duration: "24min" }))
+        episodes: Array.from({ length: 107 }, (_, i) => ({ episodeNumber: i + 1, title: `\xC9pisode ${i + 1}`, duration: "24min" }))
       },
       {
         seasonNumber: 2,
@@ -1273,7 +1273,7 @@ var ANIME_SAMA_MASTER_CATALOG = [
         episodesCount: 92,
         hasVF: true,
         hasVOSTFR: true,
-        episodes: Array.from({ length: 92 }, (_, i2) => ({ episodeNumber: 108 + i2, title: `\xC9pisode ${108 + i2}`, duration: "24min" }))
+        episodes: Array.from({ length: 92 }, (_, i) => ({ episodeNumber: 108 + i, title: `\xC9pisode ${108 + i}`, duration: "24min" }))
       },
       {
         seasonNumber: 3,
@@ -1281,7 +1281,7 @@ var ANIME_SAMA_MASTER_CATALOG = [
         episodesCount: 92,
         hasVF: true,
         hasVOSTFR: true,
-        episodes: Array.from({ length: 92 }, (_, i2) => ({ episodeNumber: 200 + i2, title: `\xC9pisode ${200 + i2}`, duration: "24min" }))
+        episodes: Array.from({ length: 92 }, (_, i) => ({ episodeNumber: 200 + i, title: `\xC9pisode ${200 + i}`, duration: "24min" }))
       }
     ]
   },
@@ -1314,7 +1314,7 @@ var ANIME_SAMA_MASTER_CATALOG = [
         episodesCount: 37,
         hasVF: true,
         hasVOSTFR: true,
-        episodes: Array.from({ length: 37 }, (_, i2) => ({ episodeNumber: i2 + 1, title: `\xC9pisode ${i2 + 1}`, duration: "24min" }))
+        episodes: Array.from({ length: 37 }, (_, i) => ({ episodeNumber: i + 1, title: `\xC9pisode ${i + 1}`, duration: "24min" }))
       }
     ]
   },
@@ -1347,7 +1347,7 @@ var ANIME_SAMA_MASTER_CATALOG = [
         episodesCount: 36,
         hasVF: true,
         hasVOSTFR: true,
-        episodes: Array.from({ length: 36 }, (_, i2) => ({ episodeNumber: i2 + 1, title: `\xC9pisode ${i2 + 1}`, duration: "24min" }))
+        episodes: Array.from({ length: 36 }, (_, i) => ({ episodeNumber: i + 1, title: `\xC9pisode ${i + 1}`, duration: "24min" }))
       },
       {
         seasonNumber: 2,
@@ -1355,7 +1355,7 @@ var ANIME_SAMA_MASTER_CATALOG = [
         episodesCount: 39,
         hasVF: true,
         hasVOSTFR: true,
-        episodes: Array.from({ length: 39 }, (_, i2) => ({ episodeNumber: 37 + i2, title: `\xC9pisode ${37 + i2}`, duration: "24min" }))
+        episodes: Array.from({ length: 39 }, (_, i) => ({ episodeNumber: 37 + i, title: `\xC9pisode ${37 + i}`, duration: "24min" }))
       },
       {
         seasonNumber: 3,
@@ -1363,7 +1363,7 @@ var ANIME_SAMA_MASTER_CATALOG = [
         episodesCount: 61,
         hasVF: true,
         hasVOSTFR: true,
-        episodes: Array.from({ length: 61 }, (_, i2) => ({ episodeNumber: 76 + i2, title: `\xC9pisode ${76 + i2}`, duration: "24min" }))
+        episodes: Array.from({ length: 61 }, (_, i) => ({ episodeNumber: 76 + i, title: `\xC9pisode ${76 + i}`, duration: "24min" }))
       },
       {
         seasonNumber: 4,
@@ -1371,7 +1371,7 @@ var ANIME_SAMA_MASTER_CATALOG = [
         episodesCount: 12,
         hasVF: true,
         hasVOSTFR: true,
-        episodes: Array.from({ length: 12 }, (_, i2) => ({ episodeNumber: 137 + i2, title: `\xC9pisode ${137 + i2}`, duration: "24min" }))
+        episodes: Array.from({ length: 12 }, (_, i) => ({ episodeNumber: 137 + i, title: `\xC9pisode ${137 + i}`, duration: "24min" }))
       }
     ]
   },
@@ -1404,7 +1404,7 @@ var ANIME_SAMA_MASTER_CATALOG = [
         episodesCount: 24,
         hasVF: true,
         hasVOSTFR: true,
-        episodes: Array.from({ length: 24 }, (_, i2) => ({ episodeNumber: i2 + 1, title: `\xC9pisode ${i2 + 1}`, duration: "24min" }))
+        episodes: Array.from({ length: 24 }, (_, i) => ({ episodeNumber: i + 1, title: `\xC9pisode ${i + 1}`, duration: "24min" }))
       },
       {
         seasonNumber: 2,
@@ -1412,7 +1412,7 @@ var ANIME_SAMA_MASTER_CATALOG = [
         episodesCount: 14,
         hasVF: true,
         hasVOSTFR: true,
-        episodes: Array.from({ length: 14 }, (_, i2) => ({ episodeNumber: i2 + 1, title: `\xC9pisode ${i2 + 1}`, duration: "24min" }))
+        episodes: Array.from({ length: 14 }, (_, i) => ({ episodeNumber: i + 1, title: `\xC9pisode ${i + 1}`, duration: "24min" }))
       }
     ]
   },
@@ -1445,7 +1445,7 @@ var ANIME_SAMA_MASTER_CATALOG = [
         episodesCount: 25,
         hasVF: true,
         hasVOSTFR: true,
-        episodes: Array.from({ length: 25 }, (_, i2) => ({ episodeNumber: i2 + 1, title: `\xC9pisode ${i2 + 1}`, duration: "24min" }))
+        episodes: Array.from({ length: 25 }, (_, i) => ({ episodeNumber: i + 1, title: `\xC9pisode ${i + 1}`, duration: "24min" }))
       },
       {
         seasonNumber: 2,
@@ -1453,7 +1453,7 @@ var ANIME_SAMA_MASTER_CATALOG = [
         episodesCount: 12,
         hasVF: true,
         hasVOSTFR: true,
-        episodes: Array.from({ length: 12 }, (_, i2) => ({ episodeNumber: i2 + 1, title: `\xC9pisode ${i2 + 1}`, duration: "24min" }))
+        episodes: Array.from({ length: 12 }, (_, i) => ({ episodeNumber: i + 1, title: `\xC9pisode ${i + 1}`, duration: "24min" }))
       }
     ]
   },
@@ -1486,7 +1486,7 @@ var ANIME_SAMA_MASTER_CATALOG = [
         episodesCount: 13,
         hasVF: true,
         hasVOSTFR: true,
-        episodes: Array.from({ length: 13 }, (_, i2) => ({ episodeNumber: i2 + 1, title: `\xC9pisode ${i2 + 1}`, duration: "24min" }))
+        episodes: Array.from({ length: 13 }, (_, i) => ({ episodeNumber: i + 1, title: `\xC9pisode ${i + 1}`, duration: "24min" }))
       }
     ]
   },
@@ -1519,7 +1519,7 @@ var ANIME_SAMA_MASTER_CATALOG = [
         episodesCount: 12,
         hasVF: true,
         hasVOSTFR: true,
-        episodes: Array.from({ length: 12 }, (_, i2) => ({ episodeNumber: i2 + 1, title: `\xC9pisode ${i2 + 1}`, duration: "24min" }))
+        episodes: Array.from({ length: 12 }, (_, i) => ({ episodeNumber: i + 1, title: `\xC9pisode ${i + 1}`, duration: "24min" }))
       },
       {
         seasonNumber: 2,
@@ -1527,7 +1527,7 @@ var ANIME_SAMA_MASTER_CATALOG = [
         episodesCount: 12,
         hasVF: true,
         hasVOSTFR: true,
-        episodes: Array.from({ length: 12 }, (_, i2) => ({ episodeNumber: i2 + 1, title: `\xC9pisode ${i2 + 1}`, duration: "24min" }))
+        episodes: Array.from({ length: 12 }, (_, i) => ({ episodeNumber: i + 1, title: `\xC9pisode ${i + 1}`, duration: "24min" }))
       },
       {
         seasonNumber: 3,
@@ -1535,7 +1535,7 @@ var ANIME_SAMA_MASTER_CATALOG = [
         episodesCount: 24,
         hasVF: true,
         hasVOSTFR: true,
-        episodes: Array.from({ length: 24 }, (_, i2) => ({ episodeNumber: i2 + 1, title: `\xC9pisode ${i2 + 1}`, duration: "24min" }))
+        episodes: Array.from({ length: 24 }, (_, i) => ({ episodeNumber: i + 1, title: `\xC9pisode ${i + 1}`, duration: "24min" }))
       }
     ]
   },
@@ -1568,7 +1568,7 @@ var ANIME_SAMA_MASTER_CATALOG = [
         episodesCount: 13,
         hasVF: true,
         hasVOSTFR: true,
-        episodes: Array.from({ length: 13 }, (_, i2) => ({ episodeNumber: i2 + 1, title: `\xC9pisode ${i2 + 1}`, duration: "24min" }))
+        episodes: Array.from({ length: 13 }, (_, i) => ({ episodeNumber: i + 1, title: `\xC9pisode ${i + 1}`, duration: "24min" }))
       },
       {
         seasonNumber: 7,
@@ -1576,7 +1576,7 @@ var ANIME_SAMA_MASTER_CATALOG = [
         episodesCount: 21,
         hasVF: true,
         hasVOSTFR: true,
-        episodes: Array.from({ length: 21 }, (_, i2) => ({ episodeNumber: i2 + 1, title: `\xC9pisode ${i2 + 1}`, duration: "24min" }))
+        episodes: Array.from({ length: 21 }, (_, i) => ({ episodeNumber: i + 1, title: `\xC9pisode ${i + 1}`, duration: "24min" }))
       }
     ]
   },
@@ -1609,7 +1609,7 @@ var ANIME_SAMA_MASTER_CATALOG = [
         episodesCount: 24,
         hasVF: true,
         hasVOSTFR: true,
-        episodes: Array.from({ length: 24 }, (_, i2) => ({ episodeNumber: i2 + 1, title: `\xC9pisode ${i2 + 1}`, duration: "24min" }))
+        episodes: Array.from({ length: 24 }, (_, i) => ({ episodeNumber: i + 1, title: `\xC9pisode ${i + 1}`, duration: "24min" }))
       },
       {
         seasonNumber: 2,
@@ -1617,7 +1617,7 @@ var ANIME_SAMA_MASTER_CATALOG = [
         episodesCount: 24,
         hasVF: true,
         hasVOSTFR: true,
-        episodes: Array.from({ length: 24 }, (_, i2) => ({ episodeNumber: i2 + 1, title: `\xC9pisode ${i2 + 1}`, duration: "24min" }))
+        episodes: Array.from({ length: 24 }, (_, i) => ({ episodeNumber: i + 1, title: `\xC9pisode ${i + 1}`, duration: "24min" }))
       }
     ]
   },
@@ -1650,7 +1650,7 @@ var ANIME_SAMA_MASTER_CATALOG = [
         episodesCount: 64,
         hasVF: true,
         hasVOSTFR: true,
-        episodes: Array.from({ length: 64 }, (_, i2) => ({ episodeNumber: i2 + 1, title: `\xC9pisode ${i2 + 1}`, duration: "24min" }))
+        episodes: Array.from({ length: 64 }, (_, i) => ({ episodeNumber: i + 1, title: `\xC9pisode ${i + 1}`, duration: "24min" }))
       }
     ]
   },
@@ -2593,6 +2593,7 @@ function extractUserJwt(req) {
 }
 var VALID_TIERS = /* @__PURE__ */ new Set([
   "free",
+  "free_premium",
   "trial_48h",
   "pass_24h",
   "pass_7d",
@@ -2601,17 +2602,22 @@ var VALID_TIERS = /* @__PURE__ */ new Set([
 ]);
 function computeUserEntitlements(user, appConfig) {
   const now = Date.now();
-  const vipExpiresAt = Number(user?.vipExpiresAt || 0);
-  const vipRemainingMs = Math.max(0, vipExpiresAt - now);
+  const storedExpiresAt = Number(user?.vipExpiresAt || 0);
   const status = String(user?.status || "active");
-  const vipActive = status === "active" && vipRemainingMs > 0;
-  const rawTier = String(user?.vipTier || "trial_48h");
-  const tier = !vipActive ? "free" : VALID_TIERS.has(rawTier) && rawTier !== "free" ? rawTier : "trial_48h";
   const subCfg = appConfig?.subscriptionConfig || {};
   const freeMode = subCfg.freeMode || {};
   const proMode = subCfg.proMode || {};
   const requireVipFor4K = Boolean(subCfg.requireVipFor4K);
   const commercializationEnabled = subCfg.enabled !== false;
+  const trialDays = Number(subCfg.trialDays ?? 0);
+  const freePremium = Number.isFinite(trialDays) && trialDays <= 0;
+  const rawTier = String(user?.vipTier || "trial_48h");
+  const PAID_TIERS = /* @__PURE__ */ new Set(["pass_24h", "pass_7d", "vip_monthly", "vip_annual"]);
+  const paidActive = status === "active" && PAID_TIERS.has(rawTier) && storedExpiresAt > now;
+  const vipActive = status === "active" && (paidActive || freePremium || storedExpiresAt > now);
+  const tier = !vipActive ? "free" : paidActive ? rawTier : freePremium ? "free_premium" : VALID_TIERS.has(rawTier) && rawTier !== "free" ? rawTier : "trial_48h";
+  const vipExpiresAt = vipActive && freePremium && !paidActive ? Math.max(storedExpiresAt, now + 365 * 864e5) : storedExpiresAt;
+  const vipRemainingMs = Math.max(0, vipExpiresAt - now);
   const freeAdsEnabled = freeMode.adsEnabled !== false;
   const freeAdultAdsEnabled = freeMode.adultZoneAdsEnabled !== false;
   const freeMaxDownloads = typeof freeMode.maxDailyDownloads === "number" ? freeMode.maxDailyDownloads : 2;
@@ -2782,7 +2788,11 @@ function registerAuthAndUserRoutes(app2, deps) {
       });
     }
     const now = Date.now();
-    const vipExpiresAt = now + 48 * 3600 * 1e3;
+    const regConfig = readAppConfig2();
+    const regTrialDays = Number(regConfig?.subscriptionConfig?.trialDays ?? 0);
+    const isFreePremium = !(regTrialDays > 0);
+    const vipExpiresAt = isFreePremium ? now + 365 * 864e5 : now + regTrialDays * 864e5;
+    const registerTier = isFreePremium ? "free_premium" : "trial_48h";
     const newUser = {
       id: `usr_${now}_${Math.random().toString(36).slice(2, 7)}`,
       username: cleanName,
@@ -2790,7 +2800,7 @@ function registerAuthAndUserRoutes(app2, deps) {
       passwordHash: hashPassword(cleanPass),
       status: "active",
       banReason: "",
-      vipTier: "trial_48h",
+      vipTier: registerTier,
       createdAt: new Date(now).toISOString(),
       lastLoginAt: new Date(now).toISOString(),
       vipExpiresAt
@@ -2798,11 +2808,11 @@ function registerAuthAndUserRoutes(app2, deps) {
     dbUpsertUser(newUser);
     dbLogEntitlement({
       userId: newUser.id,
-      source: "register_trial_48h",
-      planId: "trial_48h",
-      deltaHours: 48,
+      source: isFreePremium ? "register_free_premium" : "register_trial",
+      planId: registerTier,
+      deltaHours: isFreePremium ? 8760 : regTrialDays * 24,
       expiresAt: vipExpiresAt,
-      note: "Essai VIP 48h \xE0 la cr\xE9ation du compte"
+      note: isFreePremium ? "Compte cr\xE9\xE9 en mode premium gratuit (trialDays=0)" : `Essai VIP ${regTrialDays} jour(s) \xE0 la cr\xE9ation du compte`
     });
     dbLogAnalyticsEvent("user_register", { userId: newUser.id });
     const appConfig = readAppConfig2();
@@ -2815,15 +2825,15 @@ function registerAuthAndUserRoutes(app2, deps) {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           to: cleanEmail,
-          subject: "Mode VIP Koda activ\xE9 pendant 48h",
-          text: `Bienvenue ${cleanName} ! Votre mode VIP est activ\xE9 pendant 48h dans votre application Koda.`
+          subject: isFreePremium ? "Votre mode VIP gratuit Koda est activ\xE9" : "Mode VIP Koda activ\xE9",
+          text: isFreePremium ? `Bienvenue ${cleanName} ! Votre compte est en mode VIP gratuitement dans votre application Koda (4K, z\xE9ro pub, t\xE9l\xE9chargements illimit\xE9s).` : `Bienvenue ${cleanName} ! Votre mode VIP est activ\xE9 pendant ${regTrialDays} jour(s) dans votre application Koda.`
         })
       }).catch(() => {
       });
     }
     return res.json({
       success: true,
-      message: `Bienvenue, ${newUser.username} ! Votre essai VIP de 48h est activ\xE9.`,
+      message: isFreePremium ? `Bienvenue, ${newUser.username} ! Votre compte est en mode VIP gratuitement.` : `Bienvenue, ${newUser.username} ! Votre essai VIP de ${regTrialDays} jour(s) est activ\xE9.`,
       emailSent: Boolean(emailWebhook),
       token: signUserJwt(newUser),
       user: publicUser,
@@ -4042,11 +4052,11 @@ async function syncBatchToFirestore(items) {
   if (items.length > 50) return;
   try {
     const chunkSize = 20;
-    for (let i2 = 0; i2 < items.length; i2 += chunkSize) {
+    for (let i = 0; i < items.length; i += chunkSize) {
       if (firestoreQuotaExceeded || isQuotaExceededToday()) {
         break;
       }
-      const chunk = items.slice(i2, i2 + chunkSize);
+      const chunk = items.slice(i, i + chunkSize);
       const batch = (0, import_firestore.writeBatch)(firestoreDb);
       for (const it of chunk) {
         if (it && it.id) {
@@ -6478,8 +6488,8 @@ async function refreshStreamHostHealth() {
     const CLIENT_ASN_LOCKED_HOSTS = /* @__PURE__ */ new Set(["lplaygo.com", "anime-sama.tv", "ansembed.net", "vidmoly.to"]);
     let changed = false;
     const hosts = [...MONITORED_STREAM_HOSTS];
-    for (let i2 = 0; i2 < hosts.length; i2 += 3) {
-      const batch = hosts.slice(i2, i2 + 3);
+    for (let i = 0; i < hosts.length; i += 3) {
+      const batch = hosts.slice(i, i + 3);
       await Promise.all(
         batch.map(async (host) => {
           const prev = STREAM_HOST_HEALTH[host]?.healthy;
@@ -7968,8 +7978,8 @@ app.post("/api/multi-inspect", async (req, res) => {
               seasonNumber: 1,
               title: "Saison 1 (Arise)",
               episodesCount: 12,
-              episodes: Array.from({ length: 12 }, (_, i2) => {
-                const ep = i2 + 1;
+              episodes: Array.from({ length: 12 }, (_, i) => {
+                const ep = i + 1;
                 return {
                   id: `ep-solo-s1-e${ep}`,
                   seasonNumber: 1,
@@ -7991,8 +8001,8 @@ app.post("/api/multi-inspect", async (req, res) => {
               seasonNumber: 2,
               title: "Saison 2 (Arise from the Shadow)",
               episodesCount: 12,
-              episodes: Array.from({ length: 12 }, (_, i2) => {
-                const ep = i2 + 1;
+              episodes: Array.from({ length: 12 }, (_, i) => {
+                const ep = i + 1;
                 return {
                   id: `ep-solo-s2-e${ep}`,
                   seasonNumber: 2,
@@ -12352,10 +12362,10 @@ async function fetchFlexTvEpisodes(dramaId) {
       }
     }
     const episodesWithStreams = [];
-    for (let i2 = 0; i2 < episodes.length; i2++) {
-      const ep = episodes[i2];
+    for (let i = 0; i < episodes.length; i++) {
+      const ep = episodes[i];
       let streamUrl = null;
-      if (i2 < 3) {
+      if (i < 3) {
         streamUrl = await extractFlexTvStreamUrl(ep.dramaId, ep.epId, ep.epNo);
       }
       const watchUrl = `https://flextv.dramafren.org/index.php?page=watch&id=${ep.dramaId}&ep_id=${ep.epId}&no=${ep.epNo}`;
@@ -12437,14 +12447,14 @@ async function fetchDramafrenCdnEpisodes(platform, dramaId, epCount, posterFallb
   for (let start = 0; start < total; start += batchSize) {
     const end = Math.min(start + batchSize, total);
     const promises = [];
-    for (let i2 = start; i2 < end; i2++) {
-      const epNum = i2 + 1;
+    for (let i = start; i < end; i++) {
+      const epNum = i + 1;
       promises.push(
         (async () => {
           const watchUrl = `https://${cleanPlatform}.dramafren.org/index.php?page=watch&id=${dramaId}&ep=${epNum}&lang=${lang}`;
           const streamInfo = await extractDramafrenCdnStreamUrl(cleanPlatform, dramaId, epNum, lang);
           const finalUrl = streamInfo?.url || watchUrl;
-          results[i2] = {
+          results[i] = {
             id: `ep-${cleanPlatform}-${dramaId}-${epNum}`,
             episodeNumber: epNum,
             title: `\xC9pisode ${epNum}`,
@@ -12540,14 +12550,14 @@ async function fetchDramaPopsEpisodes(dramaId, epCountFallback = 50, posterFallb
   for (let start = 0; start < total; start += batchSize) {
     const end = Math.min(start + batchSize, total);
     const promises = [];
-    for (let i2 = start; i2 < end; i2++) {
-      const epNum = i2 + 1;
+    for (let i = start; i < end; i++) {
+      const epNum = i + 1;
       promises.push(
         (async () => {
           const watchUrl = `https://dramapops.dramafren.org/index.php?page=watch&id=${dramaId}&ep=${epNum}&lang=${lang}`;
           const streamInfo = await extractDramaPopsStreamUrl(dramaId, epNum, lang);
           const finalUrl = streamInfo?.url || watchUrl;
-          episodes[i2] = {
+          episodes[i] = {
             id: `ep-dramapops-${dramaId}-${epNum}`,
             episodeNumber: epNum,
             title: `\xC9pisode ${epNum}`,
@@ -13270,8 +13280,8 @@ app.post("/api/dramas/bulk-import", async (req, res) => {
       }
       if (episodes.length === 0) {
         const epCount2 = dramaData.episodesCount || 20;
-        episodes = Array.from({ length: epCount2 }, (_, i2) => {
-          const epNum = i2 + 1;
+        episodes = Array.from({ length: epCount2 }, (_, i) => {
+          const epNum = i + 1;
           const epUrl = platformKey === "dramapops" ? `https://dramapops.dramafren.org/index.php?page=watch&id=${rawItemId}&ep=${epNum}&lang=fr` : DRAMAFRE_CDN_PLATFORMS.has(platformKey) ? `https://${platformKey}.dramafren.org/index.php?page=watch&id=${rawItemId}&ep=${epNum}&lang=fr-FR` : platformKey === "flextv" ? `https://flextv.dramafren.org/index.php?page=watch&id=${rawItemId}&no=${epNum}` : dramaData.watchBaseUrl || dramaData.seriesUrl || null;
           return {
             id: `ep-${dramaId}-${epNum}`,
@@ -13441,7 +13451,7 @@ app.post("/api/dramas/import", async (req, res) => {
           duration: ep.duration || "2:00",
           thumbnail: ep.thumbnail || dramaData.poster || "https://images.unsplash.com/photo-1546776310-eef45dd6d63c?w=800",
           synopsis: ep.title || `\xC9pisode ${epNum} de ${dramaData.title}.`,
-          isFree: i < 5,
+          isFree: epNum <= 5,
           directVideoUrl: watchUrl,
           embedUrl: watchUrl,
           servers: watchUrl ? [{
@@ -13459,8 +13469,8 @@ app.post("/api/dramas/import", async (req, res) => {
       epCount = episodes.length;
     }
     if (episodes.length === 0) {
-      episodes = Array.from({ length: epCount }, (_, i2) => {
-        const epNum = i2 + 1;
+      episodes = Array.from({ length: epCount }, (_, i) => {
+        const epNum = i + 1;
         const watchUrl = platformKey === "dramapops" ? `https://dramapops.dramafren.org/index.php?page=watch&id=${rawItemId}&ep=${epNum}&lang=fr` : DRAMAFRE_CDN_PLATFORMS.has(platformKey) ? `https://${platformKey}.dramafren.org/index.php?page=watch&id=${rawItemId}&ep=${epNum}&lang=fr-FR` : platformKey === "flextv" ? `https://flextv.dramafren.org/index.php?page=watch&id=${rawItemId}&no=${epNum}` : dramaData.directVideoUrl || dramaData.watchBaseUrl || dramaData.seriesUrl || "";
         return {
           id: `ep-${dramaId}-${epNum}`,
@@ -13469,7 +13479,7 @@ app.post("/api/dramas/import", async (req, res) => {
           duration: "1:35",
           thumbnail: dramaData.poster || "https://images.unsplash.com/photo-1546776310-eef45dd6d63c?w=800",
           synopsis: `Rebondissements dans l'\xE9pisode ${epNum} de ${dramaData.title}.`,
-          isFree: i2 < 5,
+          isFree: i < 5,
           directVideoUrl: watchUrl,
           embedUrl: watchUrl,
           servers: watchUrl ? [
@@ -14481,7 +14491,7 @@ app.post("/api/analytics/live-users/unblock", (req, res) => {
   const { deviceId, ip } = req.body || {};
   const blocked = readBlockedClients();
   blocked.deviceIds = blocked.deviceIds.filter((d) => d !== deviceId);
-  blocked.ips = blocked.ips.filter((i2) => i2 !== ip);
+  blocked.ips = blocked.ips.filter((i) => i !== ip);
   writeBlockedClients(blocked);
   res.json({ success: true, blocked });
 });
@@ -14723,9 +14733,9 @@ function compareSemver(a, b) {
   const pa = String(a || "0.0.0").replace(/^v/i, "").split(".").map((n) => parseInt(n, 10) || 0);
   const pb = String(b || "0.0.0").replace(/^v/i, "").split(".").map((n) => parseInt(n, 10) || 0);
   const len = Math.max(pa.length, pb.length, 3);
-  for (let i2 = 0; i2 < len; i2++) {
-    const da = pa[i2] || 0;
-    const db = pb[i2] || 0;
+  for (let i = 0; i < len; i++) {
+    const da = pa[i] || 0;
+    const db = pb[i] || 0;
     if (da > db) return 1;
     if (da < db) return -1;
   }
@@ -15375,8 +15385,8 @@ function parseAndroidManifestBinary(buf) {
         const flags = buf.readUInt32LE(pos + 16);
         const isUtf8 = (flags & 256) !== 0;
         const stringsStart = pos + buf.readUInt32LE(pos + 20);
-        for (let i2 = 0; i2 < stringCount; i2++) {
-          const offsetPtr = pos + chunkHdrSize + i2 * 4;
+        for (let i = 0; i < stringCount; i++) {
+          const offsetPtr = pos + chunkHdrSize + i * 4;
           if (offsetPtr + 4 > buf.length) {
             stringPool.push("");
             continue;
@@ -15409,8 +15419,8 @@ function parseAndroidManifestBinary(buf) {
         }
       } else if (chunkType === 384) {
         const cnt = Math.floor((chunkSize - chunkHdrSize) / 4);
-        for (let i2 = 0; i2 < cnt; i2++) {
-          resIds.push(buf.readUInt32LE(pos + chunkHdrSize + i2 * 4));
+        for (let i = 0; i < cnt; i++) {
+          resIds.push(buf.readUInt32LE(pos + chunkHdrSize + i * 4));
         }
       } else if (chunkType === 258 && pos + chunkHdrSize + 20 <= buf.length) {
         const extOff = pos + chunkHdrSize;
@@ -15422,8 +15432,8 @@ function parseAndroidManifestBinary(buf) {
           let packageName;
           let versionName;
           let versionCode;
-          for (let i2 = 0; i2 < attrCount; i2++) {
-            const a = attrStart + i2 * attrSize;
+          for (let i = 0; i < attrCount; i++) {
+            const a = attrStart + i * attrSize;
             if (a + 20 > buf.length) break;
             const nameIdx = buf.readInt32LE(a + 4);
             const rawValIdx = buf.readInt32LE(a + 8);
@@ -15464,9 +15474,9 @@ function extractKodaBuildInfoFromApk(apkPath) {
     const buf = import_fs2.default.readFileSync(apkPath);
     const searchStart = Math.max(0, buf.length - 65557);
     let eocdPos = -1;
-    for (let i2 = buf.length - 22; i2 >= searchStart; i2--) {
-      if (buf.readUInt32LE(i2) === 101010256) {
-        eocdPos = i2;
+    for (let i = buf.length - 22; i >= searchStart; i--) {
+      if (buf.readUInt32LE(i) === 101010256) {
+        eocdPos = i;
         break;
       }
     }
@@ -15968,9 +15978,9 @@ function decodeVidzy(s, hostname = "vidzy.cc") {
   const b = Buffer.from(s, "base64").toString("binary");
   const a = b.split("").reverse().join("");
   let r = "";
-  for (let i2 = 0; i2 < a.length; i2++) {
-    const kk = 61 + i2 * 89 + H & 255;
-    r += String.fromCharCode(a.charCodeAt(i2) ^ kk);
+  for (let i = 0; i < a.length; i++) {
+    const kk = 61 + i * 89 + H & 255;
+    r += String.fromCharCode(a.charCodeAt(i) ^ kk);
   }
   return r;
 }
@@ -17790,8 +17800,8 @@ app.post("/api/grab-batch", async (req, res) => {
   const importedItems = [];
   const skippedDuplicates = [];
   logs.push(`[Batch Init] Lancement de l'importation pour ${items.length} \xE9l\xE9ment(s). D\xE9tection anti-redondance activ\xE9e.`);
-  for (let i2 = 0; i2 < items.length; i2++) {
-    const it = items[i2];
+  for (let i = 0; i < items.length; i++) {
+    const it = items[i];
     const urlOrId = it.url || it.newsId;
     const currentCatalog = readCatalogDb();
     const preExisting = findExistingMedia(it, [...currentCatalog, ...importedItems]);
@@ -17802,7 +17812,7 @@ app.post("/api/grab-batch", async (req, res) => {
       skippedDuplicates.push(it.title || preExisting.title);
       continue;
     }
-    logs.push(`[${i2 + 1}/${items.length}] Traitement de "${it.title || urlOrId}"...`);
+    logs.push(`[${i + 1}/${items.length}] Traitement de "${it.title || urlOrId}"...`);
     if (it.id && Array.isArray(it.seasons) && it.seasons.length > 0) {
       importedItems.push(it);
       logs.push(`-> Succ\xE8s : S\xE9rie compl\xE8te "${it.title}" configur\xE9e (${it.seasons.length} saisons).`);
@@ -18148,8 +18158,8 @@ async function scrapeAnimeSamaLiveItem(urlOrSlug, publishImmediately = true) {
       }
       const sData = seasonMap.get(seasonNumber);
       const maxEpisodes = Math.max(...rawArrays.map((p) => p.entries.length));
-      for (let i2 = 0; i2 < maxEpisodes; i2++) {
-        const epNum = i2 + 1;
+      for (let i = 0; i < maxEpisodes; i++) {
+        const epNum = i + 1;
         if (!sData.episodesMap.has(epNum)) {
           sData.episodesMap.set(epNum, {
             episodeNumber: epNum,
@@ -18159,7 +18169,7 @@ async function scrapeAnimeSamaLiveItem(urlOrSlug, publishImmediately = true) {
         }
         const epData = sData.episodesMap.get(epNum);
         for (let pIdx = 0; pIdx < rawArrays.length; pIdx++) {
-          const rawEntry = rawArrays[pIdx].entries[i2];
+          const rawEntry = rawArrays[pIdx].entries[i];
           if (!rawEntry) continue;
           let embedUrl = "";
           let metaHint = "";
@@ -18236,8 +18246,8 @@ async function scrapeAnimeSamaLiveItem(urlOrSlug, publishImmediately = true) {
         seasonNumber: 1,
         title: "Saison 1",
         episodesCount: epCount,
-        episodes: Array.from({ length: epCount }, (_, i2) => {
-          const epNum = i2 + 1;
+        episodes: Array.from({ length: epCount }, (_, i) => {
+          const epNum = i + 1;
           return {
             id: `ep-${slug}-s1-e${epNum}`,
             seasonNumber: 1,
@@ -18926,8 +18936,8 @@ app.post("/api/animes/migrate-to-anime-sama", async (req, res) => {
       }
     };
     const CONCURRENCY = 3;
-    for (let i2 = 0; i2 < sliceIndices.length; i2 += CONCURRENCY) {
-      const chunk = sliceIndices.slice(i2, i2 + CONCURRENCY);
+    for (let i = 0; i < sliceIndices.length; i += CONCURRENCY) {
+      const chunk = sliceIndices.slice(i, i + CONCURRENCY);
       await Promise.all(chunk.map((catIdx) => migrateOneAnime(catIdx)));
     }
     if (migratedCount > 0 || rewrittenCount > 0) {
@@ -19592,8 +19602,8 @@ async function scrapeFrenchMangaLiveItem(urlOrId, publishImmediately = true, col
       if (siblings.length > 0) {
         logs.push(`[Saisons & VOSTFR] ${siblings.length} autre(s) saison(s) / fiche(s) d\xE9tect\xE9e(s) pour "${baseCleanTitle}", fusion int\xE9grale en cours...`);
         const batchSize = 5;
-        for (let i2 = 0; i2 < siblings.length; i2 += batchSize) {
-          const batch = siblings.slice(i2, i2 + batchSize);
+        for (let i = 0; i < siblings.length; i += batchSize) {
+          const batch = siblings.slice(i, i + batchSize);
           const siblingResults = await Promise.allSettled(
             batch.map((sib) => scrapeFrenchMangaLiveItem(sib.url || sib.newsId, publishImmediately, false))
           );
@@ -20217,8 +20227,8 @@ function extractBalancedJsonArray(str, startIdx) {
   let depth = 0;
   let inStr = false;
   let esc = false;
-  for (let i2 = startIdx; i2 < str.length; i2++) {
-    const ch = str[i2];
+  for (let i = startIdx; i < str.length; i++) {
+    const ch = str[i];
     if (inStr) {
       if (esc) esc = false;
       else if (ch === "\\") esc = true;
@@ -20228,7 +20238,7 @@ function extractBalancedJsonArray(str, startIdx) {
       else if (ch === "[") depth++;
       else if (ch === "]") {
         depth--;
-        if (depth === 0) return str.slice(startIdx, i2 + 1);
+        if (depth === 0) return str.slice(startIdx, i + 1);
       }
     }
   }
@@ -20811,9 +20821,9 @@ app.get("/api/adult/similar/:id", (req, res) => {
   const pickedSame = sameCategoryPool.slice(0, maxSameCount).map((x) => x.v);
   const combined = [];
   const maxLen = Math.max(pickedSame.length, pickedOther.length);
-  for (let i2 = 0; i2 < maxLen; i2++) {
-    if (i2 < pickedSame.length) combined.push(pickedSame[i2]);
-    if (i2 < pickedOther.length) combined.push(pickedOther[i2]);
+  for (let i = 0; i < maxLen; i++) {
+    if (i < pickedSame.length) combined.push(pickedSame[i]);
+    if (i < pickedOther.length) combined.push(pickedOther[i]);
   }
   for (const v of others) {
     if (combined.length >= requestedLimit) break;
@@ -21107,11 +21117,11 @@ app.post("/api/adult/admin/repair-thumbs", async (_req, res) => {
     }
     let repairedCats = 0;
     const nextCats = [...cats];
-    for (let i2 = 0; i2 < nextCats.length; i2 += 4) {
-      const chunk = nextCats.slice(i2, i2 + 4);
+    for (let i = 0; i < nextCats.length; i += 4) {
+      const chunk = nextCats.slice(i, i + 4);
       await Promise.all(
         chunk.map(async (c, offset) => {
-          const idx = i2 + offset;
+          const idx = i + offset;
           const slug = c.slug.toLowerCase();
           let thumb = c.thumbnail || videoThumbByCat.get(slug) || "";
           if (thumb.startsWith("/api/adult/thumb/cat/")) return;
@@ -21476,8 +21486,8 @@ app.post("/api/adult/admin/import", async (req, res) => {
   const safeVideos = videos.filter((raw) => raw && raw.sourceUrl && isSafeAdultText(`${raw.title} ${raw.sourceUrl}`));
   const resolvedThumbs = /* @__PURE__ */ new Map();
   const phQueue = safeVideos.filter((raw) => raw.source === "pornhub" || /pornhub\.com/i.test(String(raw.sourceUrl || "")));
-  for (let i2 = 0; i2 < phQueue.length; i2 += 6) {
-    const batch = phQueue.slice(i2, i2 + 6);
+  for (let i = 0; i < phQueue.length; i += 6) {
+    const batch = phQueue.slice(i, i + 6);
     await Promise.all(
       batch.map(async (raw) => {
         const vkey = raw.sourceId || raw.eid || extractPornhubViewkey(raw.sourceUrl);
@@ -21671,8 +21681,8 @@ async function startServer() {
           }
         }
         let warmed = 0;
-        for (let i2 = 0; i2 < ep1Urls.length; i2 += 3) {
-          const batch = ep1Urls.slice(i2, i2 + 3);
+        for (let i = 0; i < ep1Urls.length; i += 3) {
+          const batch = ep1Urls.slice(i, i + 3);
           await Promise.all(
             batch.map(
               (u) => resolveStreamFromEmbed(u).then(() => {

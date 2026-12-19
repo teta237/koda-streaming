@@ -2,7 +2,7 @@ import React, { useState, useMemo, useEffect } from 'react';
 import { MediaItem } from '../types';
 import { Search, X, ArrowLeft } from 'lucide-react';
 import { MediaPosterCard } from '../components/MediaPosterCard';
-import { HeroBanner } from '../components/HeroBanner';
+import { HeroBanner, AppHeader } from '../components/HeroBanner';
 import {
   isAnimeSamaItem,
   isAnyAnimeOrAnimation,
@@ -255,6 +255,14 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
 
   return (
     <div className="w-full min-h-screen pb-24 max-w-md mx-auto select-none bg-black">
+      <AppHeader
+        onOpenAccount={onOpenAccount || (() => {})}
+        onOpenSearch={onOpenSearch || (() => {})}
+        onOpenNotifications={onOpenNotifications}
+        unreadNotificationsCount={unreadNotificationsCount}
+        searchQuery={searchQuery}
+        onSearchChange={setSearchQuery}
+      />
       {/* Top Hero Slider strictly filtered to current section */}
       {!searchQuery.trim() && heroItems.length > 0 && (
         <div className="mb-3">
@@ -262,14 +270,6 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
             items={heroItems}
             onPlay={onPlayDirect || onSelectMedia}
             onOpenDetail={onSelectMedia}
-            onOpenVip={onOpenVip || (() => {})}
-            onOpenSearch={onOpenSearch || (() => {})}
-            onOpenAccount={onOpenAccount || (() => {})}
-            onOpenNotifications={onOpenNotifications}
-            unreadNotificationsCount={unreadNotificationsCount}
-            searchQuery={searchQuery}
-            onSearchChange={setSearchQuery}
-            isVip={isVip}
           />
         </div>
       )}

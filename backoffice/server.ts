@@ -10345,7 +10345,7 @@ app.post('/api/dramas/import', async (req, res) => {
           duration: ep.duration || '2:00',
           thumbnail: ep.thumbnail || dramaData.poster || 'https://images.unsplash.com/photo-1546776310-eef45dd6d63c?w=800',
           synopsis: ep.title || `Épisode ${epNum} de ${dramaData.title}.`,
-          isFree: i < 5,
+          isFree: epNum <= 5,
           directVideoUrl: watchUrl,
           embedUrl: watchUrl,
           servers: watchUrl ? [{

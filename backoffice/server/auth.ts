@@ -212,6 +212,7 @@ export function extractUserJwt(req: express.Request): UserJwtPayload | null {
 
 export type VipTier =
   | 'free'
+  | 'free_premium'
   | 'trial_48h'
   | 'pass_24h'
   | 'pass_7d'
@@ -241,6 +242,7 @@ export interface UserEntitlements {
 
 const VALID_TIERS = new Set<VipTier>([
   'free',
+  'free_premium',
   'trial_48h',
   'pass_24h',
   'pass_7d',
@@ -250,23 +252,34 @@ const VALID_TIERS = new Set<VipTier>([
 
 export function computeUserEntitlements(user: Partial<UserRecord> | null | undefined, appConfig?: any): UserEntitlements {
   const now = Date.now();
-  const vipExpiresAt = Number(user?.vipExpiresAt || 0);
-  const vipRemainingMs = Math.max(0, vipExpiresAt - now);
+  const storedExpiresAt = Number(user?.vipExpiresAt || 0);
   const status = String(user?.status || 'active');
-  // Disabling commercialization in Back-Office NEVER revokes existing active PRO subscriptions
-  const vipActive = status === 'active' && vipRemainingMs > 0;
-  const rawTier = String(user?.vipTier || 'trial_48h') as VipTier;
-  const tier: VipTier = !vipActive
-    ? 'free'
-    : VALID_TIERS.has(rawTier) && rawTier !== 'free'
-      ? rawTier
-      : 'trial_48h';
-
   const subCfg = appConfig?.subscriptionConfig || {};
   const freeMode = subCfg.freeMode || {};
   const proMode = subCfg.proMode || {};
   const requireVipFor4K = Boolean(subCfg.requireVipFor4K);
+  // Disabling commercialization in Back-Office NEVER revokes existing active PRO subscriptions
   const commercializationEnabled = subCfg.enabled !== false;
+  // Premium gratuit à l'inscription (réglable au back-office) :
+  // trialDays = 0 (défaut) => tout compte actif est PRO gratuitement, sans paiement.
+  // trialDays > 0 => essai gratuit de N jours, puis abonnement requis. Les tiers payants restent prioritaires.
+  const trialDays = Number(subCfg.trialDays ?? 0);
+  const freePremium = Number.isFinite(trialDays) && trialDays <= 0;
+  const rawTier = String(user?.vipTier || 'trial_48h') as VipTier;
+  const PAID_TIERS = new Set<VipTier>(['pass_24h', 'pass_7d', 'vip_monthly', 'vip_annual']);
+  const paidActive = status === 'active' && PAID_TIERS.has(rawTier) && storedExpiresAt > now;
+  const vipActive = status === 'active' && (paidActive || freePremium || storedExpiresAt > now);
+  const tier: VipTier = !vipActive
+    ? 'free'
+    : paidActive
+      ? rawTier
+      : freePremium
+        ? 'free_premium'
+        : VALID_TIERS.has(rawTier) && rawTier !== 'free'
+          ? rawTier
+          : 'trial_48h';
+  const vipExpiresAt = vipActive && freePremium && !paidActive ? Math.max(storedExpiresAt, now + 365 * 86400000) : storedExpiresAt;
+  const vipRemainingMs = Math.max(0, vipExpiresAt - now);
 
   const freeAdsEnabled = freeMode.adsEnabled !== false;
   const freeAdultAdsEnabled = freeMode.adultZoneAdsEnabled !== false;

@@ -29,6 +29,7 @@ interface SideNavigationDrawerProps {
   adultZoneEnabled: boolean;
   liveTvEnabled?: boolean;
   liveTvStatus?: 'coming_soon' | 'live';
+  commercializationEnabled?: boolean;
   lang?: AppLanguage;
   onNavigateTab: (tab: 'home' | 'movies' | 'tvshows' | 'tv' | 'animes' | 'livetv' | 'shorts' | 'downloads' | 'vip' | 'mylist' | 'settings') => void;
   onOpenAnimes: () => void;
@@ -50,6 +51,7 @@ export const SideNavigationDrawer: React.FC<SideNavigationDrawerProps> = ({
   adultZoneEnabled,
   liveTvEnabled = true,
   liveTvStatus = 'coming_soon',
+  commercializationEnabled = true,
   lang = 'fr',
   onNavigateTab,
   onOpenAnimes,
@@ -223,6 +225,7 @@ export const SideNavigationDrawer: React.FC<SideNavigationDrawerProps> = ({
             )}
           </button>
 
+          {commercializationEnabled && (
           <button
             type="button"
             onClick={() => {
@@ -236,6 +239,7 @@ export const SideNavigationDrawer: React.FC<SideNavigationDrawerProps> = ({
               <span>{tr('drawer.vip', lang)}</span>
             </div>
           </button>
+          )}
 
           <button
             type="button"

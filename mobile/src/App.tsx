@@ -115,6 +115,10 @@ export const App: React.FC = () => {
     });
   }, []);
   const [isAccountDrawerOpen, setIsAccountDrawerOpen] = useState<boolean>(false);
+  const [accountAuthMode, setAccountAuthMode] = useState<'login' | 'register' | null>(null);
+  const [freeBannerDismissed, setFreeBannerDismissed] = useState<boolean>(() => {
+    try { return sessionStorage.getItem('koda_free_vip_banner_dismissed') === '1'; } catch { return false; }
+  });
   const [isSideMenuOpen, setIsSideMenuOpen] = useState<boolean>(false);
   const [adultPinStatus, setAdultPinStatus] = useState<AdultPinStatusResponse>({
     hasPin: false,
@@ -1623,6 +1627,7 @@ export const App: React.FC = () => {
           adultZoneEnabled={adultPinStatus.adultZoneEnabled}
           liveTvEnabled={commercialConfig.liveTvConfig.enabled}
           liveTvStatus={commercialConfig.liveTvConfig.status}
+          commercializationEnabled={commercialConfig.subscriptionConfig.enabled !== false}
           lang={appLang}
           onNavigateTab={(tab) => {
             setSelectedMediaDetail(null);
@@ -1651,7 +1656,7 @@ export const App: React.FC = () => {
             setActiveTab('livetv');
           }}
           onOpenAdultZone={openAdultZoneFlow}
-          onOpenProfile={() => setIsAccountDrawerOpen(true)}
+          onOpenProfile={() => { if (!authUser) setAccountAuthMode('login'); setIsAccountDrawerOpen(true); }}
           onOpenNotifications={() => setIsNotificationsOpen(true)}
           onOpenSettings={() => {
             setSelectedMediaDetail(null);
@@ -1688,6 +1693,8 @@ export const App: React.FC = () => {
           isOpen={isAccountDrawerOpen}
           onClose={() => setIsAccountDrawerOpen(false)}
           isVip={isVip}
+          commercializationEnabled={commercialConfig.subscriptionConfig.enabled !== false}
+          initialAuthMode={accountAuthMode}
           authUser={authUser}
           onAuthSuccess={(user, token) => {
             setAuthUser(user);
@@ -1696,10 +1703,13 @@ export const App: React.FC = () => {
               localStorage.setItem('koda_auth_user', JSON.stringify(user));
             } catch {}
             if (user.vipActive) {
+              const isFreePremium = user.entitlements?.tier === 'free_premium';
               pushAppNotification({
                 id: `vip48_${user.id}`,
-                title: 'Mode VIP activé pendant 48h',
-                body: `Bienvenue ${user.username} ! Votre mode VIP est activé pendant 48h dans votre application Koda (4K & Zéro pub).`,
+                title: isFreePremium ? 'Mode VIP gratuit activé' : 'Mode VIP activé',
+                body: isFreePremium
+                  ? `Bienvenue ${user.username} ! Votre compte est en mode VIP gratuitement (4K, zéro pub, téléchargements illimités).`
+                  : `Bienvenue ${user.username} ! Votre mode VIP est activé dans votre application Koda (4K & Zéro pub).`,
                 type: 'vip',
               });
             }
@@ -1774,19 +1784,19 @@ export const App: React.FC = () => {
         />
 
         {/* 🎁 RAPPEL PÉRIODIQUE : CRÉER UN COMPTE = 48H VIP OFFERT */}
-        {showAuthReminder && !authUser && (
+        {!isVip && (authUser ? !freeBannerDismissed : showAuthReminder) && (
           <div className="fixed bottom-20 left-3 right-3 z-[80] max-w-md mx-auto p-3.5 rounded-2xl bg-[#111827]/95 backdrop-blur-xl border border-amber-400/40 shadow-2xl flex items-center justify-between gap-3">
             <div className="min-w-0">
               <p className="text-xs font-black text-amber-300 truncate">
-                🎁 48h VIP OFFERT (0 pub + 4K)
+                🎁 {authUser ? 'Passez en mode VIP gratuitement !' : 'VIP GRATUIT pour votre compte !'}
               </p>
               <p className="text-[10px] text-slate-300 truncate">
-                Créez un compte gratuit pour profiter de 2 jours sans pub !
+                {authUser ? 'Activez le VIP gratuit sur votre compte : 4K, zéro pub, illimité.' : 'Créez un compte gratuit et passez en mode VIP gratuitement (4K, zéro pub) !'}
               </p>
             </div>
             <div className="flex items-center gap-1.5 shrink-0">
               <button
-                onClick={() => setShowAuthReminder(false)}
+                onClick={() => { setShowAuthReminder(false); setFreeBannerDismissed(true); try { sessionStorage.setItem('koda_free_vip_banner_dismissed', '1'); } catch {} }}
                 className="px-2 py-1.5 rounded-xl bg-white/10 text-[10px] font-bold text-slate-300"
               >
                 Fermer
@@ -1794,11 +1804,12 @@ export const App: React.FC = () => {
               <button
                 onClick={() => {
                   setShowAuthReminder(false);
+                  if (!authUser) setAccountAuthMode('register');
                   setIsAccountDrawerOpen(true);
                 }}
                 className="px-3 py-1.5 rounded-xl bg-gradient-to-r from-amber-400 to-emerald-400 text-black font-black text-[10px]"
               >
-                Activer
+                {authUser ? 'Activer VIP' : 'Créer mon compte'}
               </button>
             </div>
           </div>

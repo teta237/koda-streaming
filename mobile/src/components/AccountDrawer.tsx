@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   X,
   Crown,
@@ -52,6 +52,8 @@ interface AccountDrawerProps {
   onOpenSubscriptions: () => void;
   onOpenDownloads?: () => void;
   downloadsCount?: number;
+  commercializationEnabled?: boolean;
+  initialAuthMode?: 'login' | 'register' | null;
   onClearHistory: () => void;
   historyCount: number;
   favoritesCount: number;
@@ -62,6 +64,7 @@ function formatVipRemaining(ms: number): string {
   const totalMins = Math.floor(ms / 60000);
   const hours = Math.floor(totalMins / 60);
   const mins = totalMins % 60;
+  if (hours >= 24) return `${Math.floor(hours / 24)}j restantes`;
   return `${hours}h ${mins.toString().padStart(2, '0')}m restantes`;
 }
 
@@ -75,6 +78,8 @@ export const AccountDrawer: React.FC<AccountDrawerProps> = ({
   onOpenSubscriptions,
   onOpenDownloads,
   downloadsCount = 0,
+  commercializationEnabled = true,
+  initialAuthMode = null,
   onClearHistory,
   historyCount,
   favoritesCount,
@@ -86,6 +91,10 @@ export const AccountDrawer: React.FC<AccountDrawerProps> = ({
   const [authError, setAuthError] = useState<string | null>(null);
   const [welcomeMsg, setWelcomeMsg] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
+
+  useEffect(() => {
+    if (isOpen && initialAuthMode && !authUser) setAuthMode(initialAuthMode);
+  }, [isOpen, initialAuthMode, authUser]);
 
   if (!isOpen) return null;
 
@@ -256,8 +265,8 @@ export const AccountDrawer: React.FC<AccountDrawerProps> = ({
             </form>
           )}
 
-          {/* 2. ABONNEMENT & PAIEMENT (Point d'entrée unique et direct) */}
-          <div className="p-3.5 rounded-2xl bg-gradient-to-br from-[#161c2c] to-[#111622] border border-amber-400/25 space-y-2.5">
+          {/* 2. ABONNEMENT & PAIEMENT (masqué si commercialisation désactivée au back-office) */}
+          {commercializationEnabled && (<div className="p-3.5 rounded-2xl bg-gradient-to-br from-[#161c2c] to-[#111622] border border-amber-400/25 space-y-2.5">
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-1.5">
                 <Crown className="w-4 h-4 text-amber-400" />
@@ -298,7 +307,7 @@ export const AccountDrawer: React.FC<AccountDrawerProps> = ({
               <span>{isVip ? 'Gérer ou renouveler mon abonnement' : 'Voir les offres & s’abonner'}</span>
               <ChevronRight className="w-3.5 h-3.5" />
             </button>
-          </div>
+          </div>)}
 
           {/* 3. TÉLÉCHARGEMENTS */}
           {onOpenDownloads && (
