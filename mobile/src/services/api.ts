@@ -258,8 +258,8 @@ export function normalizeRawItem(raw: any, index: number = 0): MediaItem {
 
   return {
     id: String(raw.id || `item-${index}`),
-    title: raw.title || 'Titre non disponible',
-    originalTitle: raw.originalTitle || raw.title || '',
+    title: String(raw.title || 'Titre non disponible').replace(/\s*\(YouTube\)\s*$/i, '').trim() || 'Titre non disponible',
+    originalTitle: String(raw.originalTitle || raw.title || '').replace(/\s*\(YouTube\)\s*$/i, '').trim(),
     type: isDramaCategory ? 'series' : detectedType,
     category: raw.category || (isDramaCategory ? 'drama-short' : undefined),
     isShortDrama: isDramaCategory ? true : Boolean(raw.isShortDrama),

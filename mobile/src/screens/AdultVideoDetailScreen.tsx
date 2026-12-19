@@ -55,6 +55,7 @@ import { getOfflineDownloadById } from '../services/downloadsDb';
 import { ProgressiveImage } from '../components/ProgressiveImage';
 import { AdultPreviewCard, useAdultGrazePreview } from '../components/AdultPreviewCard';
 import { AdConfig } from '../types';
+import { trackEvent } from '../services/analytics';
 
 const ADULT_FAV_KEY = 'koda_adult_favorites_v1';
 const ADULT_HIST_KEY = 'koda_adult_history_v1';
@@ -103,6 +104,7 @@ export const AdultVideoDetailScreen: React.FC<AdultVideoDetailScreenProps> = ({
   const commentSectionRef = useRef<HTMLDivElement>(null);
   const commentInputRef = useRef<HTMLInputElement>(null);
   const usedProxyRef = useRef<boolean>(false);
+  const adultTrackedRef = useRef<string>('');
   const appliedStartOffsetRef = useRef<boolean>(false);
 
   const isPornhubSource = useMemo(
@@ -112,6 +114,15 @@ export const AdultVideoDetailScreen: React.FC<AdultVideoDetailScreenProps> = ({
       /pornhub\.com/i.test(video.sourceUrl || video.embedUrl || ''),
     [video]
   );
+
+  // Déclare « en train de regarder » pour le heartbeat live du back-office (adulte inclus)
+  useEffect(() => {
+    const w = window as any;
+    w.__kodaNowWatching = { id: video.id, title: video.title, type: 'adult' };
+    return () => {
+      if (w.__kodaNowWatching?.id === video.id) delete w.__kodaNowWatching;
+    };
+  }, [video.id, video.title]);
 
   const [resolvedStreamUrl, setResolvedStreamUrl] = useState<string>('');
   const [proxyFallbackUrl, setProxyFallbackUrl] = useState<string>('');
@@ -700,6 +711,10 @@ export const AdultVideoDetailScreen: React.FC<AdultVideoDetailScreenProps> = ({
           onPlaying={() => {
             setIsBuffering(false);
             setIsPlaying(true);
+            if (adultTrackedRef.current !== video.id) {
+              adultTrackedRef.current = video.id;
+              trackEvent('adult_play', { mediaId: video.id, title: video.title });
+            }
           }}
           onPause={() => setIsPlaying(false)}
           onError={() => {

@@ -52,6 +52,7 @@ import { getOfflineDownloads } from './services/downloadsDb';
 import { EndOfPlayModal } from './components/EndOfPlayModal';
 import { AccountDrawer, AuthUser } from './components/AccountDrawer';
 import { trackEvent } from './services/analytics';
+import { injectAdNetworkScripts } from './services/adNetworks';
 import { SideNavigationDrawer } from './components/SideNavigationDrawer';
 import { AdultZoneGateModal } from './components/AdultZoneGateModal';
 import { NotificationsDrawer, AppNotificationItem } from './components/NotificationsDrawer';
@@ -254,6 +255,12 @@ export const App: React.FC = () => {
     });
   };
   const unreadNotificationsCount = notifications.filter((n) => !n.read).length;
+  const [directToast, setDirectToast] = useState<{ id: string; title: string; body: string } | null>(null);
+  useEffect(() => {
+    if (!directToast) return;
+    const t = setTimeout(() => setDirectToast(null), 9000);
+    return () => clearTimeout(t);
+  }, [directToast?.id]);
 
   const syncServerNotificationsHistory = useCallback(async () => {
     try {
@@ -408,6 +415,7 @@ export const App: React.FC = () => {
         for (const n of list) {
           if (cancelled) return;
           pushAppNotification({ id: n.id, title: n.title, body: n.body || '', type: n.type === 'vip' ? 'vip' : 'info' });
+          setDirectToast({ id: n.id, title: n.title, body: n.body || '' });
           fetch(`${base}/api/notifications/read`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
@@ -417,8 +425,10 @@ export const App: React.FC = () => {
       } catch {}
     };
     poll();
-    const t = setInterval(poll, 60000);
-    return () => { cancelled = true; clearInterval(t); };
+    const t = setInterval(poll, 25000);
+    const onVisible = () => { if (!document.hidden) poll(); };
+    document.addEventListener('visibilitychange', onVisible);
+    return () => { cancelled = true; clearInterval(t); document.removeEventListener('visibilitychange', onVisible); };
   }, [authUser?.id]);
 
   useEffect(() => {
@@ -818,8 +828,11 @@ export const App: React.FC = () => {
     const sendHeartbeat = async () => {
       try {
         const base = getBaseApiUrl();
+        const nowWatching = (window as any).__kodaNowWatching as { id?: string; title?: string; type?: string } | undefined;
         const activeMedia = playingMedia || selectedMediaDetail || selectedShortDrama || selectedShortDetail;
-        const screenLabel = playingMedia
+        const screenLabel = nowWatching?.title
+          ? `Lecture (18+): ${nowWatching.title}`
+          : playingMedia
           ? `Lecture: ${playingMedia.title}`
           : selectedShortDrama
             ? `Drama: ${selectedShortDrama.title}`
@@ -842,11 +855,13 @@ export const App: React.FC = () => {
             deviceId,
             appVersion: CURRENT_APK_VERSION,
             screen: screenLabel,
-            mediaId: activeMedia?.id || undefined,
-            mediaTitle: activeMedia?.title || undefined,
-            mediaType: activeMedia?.type || undefined,
+            userId: authUser?.id || undefined,
+            username: authUser?.username || undefined,
+            mediaId: nowWatching?.id || activeMedia?.id || undefined,
+            mediaTitle: nowWatching?.title || activeMedia?.title || undefined,
+            mediaType: nowWatching ? 'adult' : activeMedia?.type || undefined,
             episodeNumber: playingEpisode?.episodeNumber || selectedShortEpisodeNum || undefined,
-            activity: playingMedia || selectedShortDrama ? 'streaming' : 'browsing',
+            activity: nowWatching || playingMedia || selectedShortDrama ? 'streaming' : 'browsing',
           }),
         });
         if (resp.ok) {
@@ -892,7 +907,7 @@ export const App: React.FC = () => {
       clearInterval(hbTimer);
       clearInterval(maintTimer);
     };
-  }, [activeTab, playingMedia?.id, selectedMediaDetail?.id, selectedShortDrama?.id, selectedShortDetail?.id, playingEpisode?.episodeNumber, selectedShortEpisodeNum]);
+  }, [activeTab, playingMedia?.id, selectedMediaDetail?.id, selectedShortDrama?.id, selectedShortDetail?.id, playingEpisode?.episodeNumber, selectedShortEpisodeNum, authUser?.id, authUser?.username]);
 
   // Hardware Back Button handler for Android (mirrors in-app Back button instead of exiting app)
   useEffect(() => {
@@ -1003,11 +1018,18 @@ export const App: React.FC = () => {
     setSelectedMediaDetail(media);
   }, [isDramaShort]);
 
+  // Injection des scripts des régies publicitaires externes (AdSense, scripts custom…)
+  useEffect(() => {
+    if (!isVip) injectAdNetworkScripts(serverAdConfig as any);
+  }, [serverAdConfig, isVip]);
+
   // Ad Config (Disabled if VIP, strictly gated by global Backoffice switch)
   const masterAdsEnabled = !isVip && serverAdConfig?.enabled === true;
   const effectiveAdConfig: AdConfig = {
     enabled: masterAdsEnabled,
     maxAdsPerVideo: masterAdsEnabled ? serverAdConfig?.maxAdsPerVideo : 0,
+    adNetworks: masterAdsEnabled ? (serverAdConfig as any)?.adNetworks : undefined,
+    customScripts: masterAdsEnabled ? (serverAdConfig as any)?.customScripts : undefined,
     preRoll: {
       enabled: masterAdsEnabled && serverAdConfig?.preRoll?.enabled === true,
       title: serverAdConfig?.preRoll?.title || "Partenaire Officiel Koda",
@@ -1771,6 +1793,22 @@ export const App: React.FC = () => {
           historyCount={history.length}
           favoritesCount={favorites.length}
         />
+
+        {/* Toast visible pour message direct d'un administrateur */}
+        {directToast && !isNotificationsOpen && (
+          <button
+            type="button"
+            onClick={() => { setDirectToast(null); setIsNotificationsOpen(true); }}
+            className="fixed top-3 left-3 right-3 z-[9999] max-w-md mx-auto text-left rounded-2xl bg-[#161d2e]/95 backdrop-blur border border-amber-400/50 shadow-2xl p-3.5 flex items-start gap-3 active:scale-[0.98] transition-transform"
+          >
+            <span className="text-xl leading-none mt-0.5">🔔</span>
+            <span className="min-w-0 flex-1">
+              <span className="block text-xs font-black text-white truncate">{directToast.title}</span>
+              {directToast.body && <span className="block text-[11px] text-slate-300 leading-snug mt-0.5 line-clamp-2">{directToast.body}</span>}
+              <span className="block text-[10px] text-amber-300 font-bold mt-1">Message de l’équipe Koda — touchez pour ouvrir</span>
+            </span>
+          </button>
+        )}
 
         {/* 🔔 CENTRE DE NOTIFICATIONS */}
         <NotificationsDrawer

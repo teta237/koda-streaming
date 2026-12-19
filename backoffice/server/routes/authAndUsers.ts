@@ -310,7 +310,7 @@ document.getElementById('f').addEventListener('submit', async (e) => {
   });
 
   // --- Analytics d'usage (ingestion publique, lecture admin) ---
-  const ANALYTICS_TYPES = new Set(['app_open', 'play', 'episode_play', 'channel_play', 'search', 'download_start']);
+  const ANALYTICS_TYPES = new Set(['app_open', 'play', 'episode_play', 'channel_play', 'search', 'download_start', 'adult_play']);
   app.post('/api/analytics/event', (req, res) => {
     try {
       const type = String(req.body?.eventType || req.body?.type || '').trim();
@@ -346,6 +346,10 @@ document.getElementById('f').addEventListener('submit', async (e) => {
         daily: ov.daily,
         topMedia,
         leastMedia,
+        adultPlaysToday: ov.adultPlaysToday,
+        adultPlays30d: ov.adultPlays30d,
+        adultTopMedia: ov.adultTopMedia,
+        adultLeastMedia: ov.adultLeastMedia,
       });
     } catch (err: any) {
       return res.status(500).json({ success: false, error: err.message });

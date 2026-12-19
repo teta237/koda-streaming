@@ -31,7 +31,7 @@ import {
   Smartphone,
   X
 } from 'lucide-react';
-import { AdSettings, AdCampaign } from '../types/streaming';
+import { AdSettings, AdCampaign, AdNetworkSlot } from '../types/streaming';
 
 interface AdManagerStudioProps {
   adConfig: AdSettings | null;
@@ -45,6 +45,44 @@ export const AdManagerStudio: React.FC<AdManagerStudioProps> = ({
   showToast,
 }) => {
   const [activeTab, setActiveTab] = useState<'overview' | 'video' | 'display' | 'popunder' | 'campaigns' | 'networks' | 'simulator' | 'exoplayer' | 'shorts'>('overview');
+  const addAdNetwork = (network: AdNetworkSlot['network']) => {
+    const presets: Record<string, Partial<AdNetworkSlot>> = {
+      adsense: { name: 'Google AdSense', placement: 'banner', scriptHtml: "<script async src='https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-XXXXXXXXXX' crossorigin='anonymous'></script>" },
+      admob: { name: 'Google AdMob', placement: 'banner' },
+      tiktok: { name: 'TikTok Audience Network', placement: 'banner' },
+      unity: { name: 'Unity Ads', placement: 'interstitial' },
+      applovin: { name: 'AppLovin MAX', placement: 'interstitial' },
+      meta: { name: 'Meta Audience Network', placement: 'banner' },
+      vast: { name: 'VAST / VMAP (pré-roll)', placement: 'preroll', vastUrl: '' },
+      custom: { name: 'Régie personnalisée', placement: 'banner', scriptHtml: '' },
+    };
+    const preset = presets[network] || presets.custom;
+    const slot: AdNetworkSlot = {
+      id: `net_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      network,
+      enabled: true,
+      publisherId: '',
+      adUnitId: '',
+      ...(preset as any),
+    };
+    setConfig((prev: AdSettings) => ({ ...prev, adNetworks: [...(prev.adNetworks || []), slot] }));
+  };
+
+  const updateAdNetwork = (id: string, patch: Partial<AdNetworkSlot>) => {
+    setConfig((prev: AdSettings) => ({
+      ...prev,
+      adNetworks: (prev.adNetworks || []).map((slot) => (slot.id === id ? { ...slot, ...patch } : slot)),
+    }));
+  };
+
+  const removeAdNetwork = (id: string) => {
+    setConfig((prev: AdSettings) => ({
+      ...prev,
+      adNetworks: (prev.adNetworks || []).filter((slot) => slot.id !== id),
+    }));
+  };
+
+
   const [config, setConfig] = useState<AdSettings>(() => {
     return initialConfig || {
       enabled: true,
@@ -1111,6 +1149,123 @@ export const AdManagerStudio: React.FC<AdManagerStudioProps> = ({
               />
             </div>
           </div>
+        </div>
+      )}
+
+      {/* Réseaux publicitaires structurés (multi-plateformes) */}
+      {activeTab === 'networks' && (
+        <div className="p-6 rounded-2xl bg-[#12141e] border border-zinc-800/90 space-y-4">
+          <div className="flex items-center gap-3 border-b border-zinc-800 pb-3">
+            <div className="p-2 rounded-lg bg-amber-500/20 text-amber-400">
+              <Globe className="w-5 h-5" />
+            </div>
+            <div>
+              <h3 className="font-bold text-base text-white">Réseaux publicitaires (multi-plateformes)</h3>
+              <p className="text-xs text-zinc-400">
+                Ajoutez vos comptes Google AdSense/AdMob, TikTok, Unity, AppLovin, Meta ou VAST. Les scripts web sont injectés dans l'application ;
+                AdMob/Unity/TikTok natifs utilisent ces identifiants dès l'ajout du SDK Android correspondant.
+              </p>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap gap-2">
+            {([
+              ['adsense', 'Google AdSense'],
+              ['admob', 'Google AdMob'],
+              ['tiktok', 'TikTok Audience Network'],
+              ['unity', 'Unity Ads'],
+              ['applovin', 'AppLovin MAX'],
+              ['meta', 'Meta Audience Network'],
+              ['vast', 'VAST / VMAP'],
+              ['custom', 'Personnalisé (script)'],
+            ] as Array<[AdNetworkSlot['network'], string]>).map(([net, label]) => (
+              <button
+                key={net}
+                type="button"
+                onClick={() => addAdNetwork(net)}
+                className="px-3 py-2 rounded-xl bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 text-white text-[11px] font-bold flex items-center gap-1.5 cursor-pointer"
+              >
+                <Plus className="w-3.5 h-3.5" /> <span>{label}</span>
+              </button>
+            ))}
+          </div>
+
+          {(config.adNetworks || []).length === 0 ? (
+            <p className="text-xs text-zinc-500 py-4 text-center border border-dashed border-zinc-800 rounded-xl">
+              Aucun réseau configuré pour le moment — ajoutez-en un ci-dessus, remplissez vos identifiants, puis Enregistrer.
+            </p>
+          ) : (
+            <div className="space-y-3">
+              {(config.adNetworks || []).map((slot) => (
+                <div key={slot.id} className="p-4 rounded-2xl bg-black/40 border border-zinc-800 space-y-3">
+                  <div className="flex flex-wrap items-center gap-2 justify-between">
+                    <input
+                      value={slot.name}
+                      onChange={(e) => updateAdNetwork(slot.id, { name: e.target.value })}
+                      className="bg-zinc-950 border border-zinc-700 rounded-lg px-2.5 py-1.5 text-xs font-bold text-white w-52 focus:outline-none focus:border-amber-400"
+                    />
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <label className="flex items-center gap-1.5 text-[11px] text-zinc-300 cursor-pointer">
+                        <input type="checkbox" checked={slot.enabled} onChange={(e) => updateAdNetwork(slot.id, { enabled: e.target.checked })} className="accent-amber-400" />
+                        Actif
+                      </label>
+                      <button type="button" onClick={() => removeAdNetwork(slot.id)} className="p-1.5 rounded-lg bg-rose-600/15 border border-rose-500/40 text-rose-300 hover:bg-rose-600/30 cursor-pointer" title="Retirer ce réseau">
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2 text-xs">
+                    <label className="block">
+                      <span className="text-zinc-400 block mb-1">Réseau</span>
+                      <select value={slot.network} onChange={(e) => updateAdNetwork(slot.id, { network: e.target.value as AdNetworkSlot['network'] })} className="w-full bg-zinc-950 border border-zinc-700 rounded-lg px-2 py-1.5 text-white">
+                        <option value="adsense">Google AdSense</option>
+                        <option value="admob">Google AdMob</option>
+                        <option value="tiktok">TikTok Audience Network</option>
+                        <option value="unity">Unity Ads</option>
+                        <option value="applovin">AppLovin MAX</option>
+                        <option value="meta">Meta Audience Network</option>
+                        <option value="vast">VAST / VMAP</option>
+                        <option value="custom">Personnalisé</option>
+                      </select>
+                    </label>
+                    <label className="block">
+                      <span className="text-zinc-400 block mb-1">Placement</span>
+                      <select value={slot.placement} onChange={(e) => updateAdNetwork(slot.id, { placement: e.target.value as AdNetworkSlot['placement'] })} className="w-full bg-zinc-950 border border-zinc-700 rounded-lg px-2 py-1.5 text-white">
+                        <option value="banner">Bannière</option>
+                        <option value="interstitial">Interstitiel</option>
+                        <option value="preroll">Pré-roll vidéo</option>
+                        <option value="native">Natif</option>
+                      </select>
+                    </label>
+                    <label className="block">
+                      <span className="text-zinc-400 block mb-1">ID Éditeur / Publisher</span>
+                      <input value={slot.publisherId || ''} onChange={(e) => updateAdNetwork(slot.id, { publisherId: e.target.value })} placeholder={slot.network === 'adsense' ? 'ca-pub-…' : 'ID compte réseau'} className="w-full bg-zinc-950 border border-zinc-700 rounded-lg px-2 py-1.5 text-white font-mono" />
+                    </label>
+                    <label className="block">
+                      <span className="text-zinc-400 block mb-1">ID Unité pub / Ad Unit</span>
+                      <input value={slot.adUnitId || ''} onChange={(e) => updateAdNetwork(slot.id, { adUnitId: e.target.value })} placeholder="ca-app-pub-…/…" className="w-full bg-zinc-950 border border-zinc-700 rounded-lg px-2 py-1.5 text-white font-mono" />
+                    </label>
+                  </div>
+                  {(slot.network === 'vast' || slot.placement === 'preroll') && (
+                    <label className="block text-xs">
+                      <span className="text-zinc-400 block mb-1">URL VAST / VMAP (pré-roll)</span>
+                      <input value={slot.vastUrl || ''} onChange={(e) => updateAdNetwork(slot.id, { vastUrl: e.target.value })} placeholder="https://…/vast.xml" className="w-full bg-zinc-950 border border-zinc-700 rounded-lg px-2 py-1.5 text-white font-mono" />
+                    </label>
+                  )}
+                  {slot.network !== 'vast' && (
+                    <label className="block text-xs">
+                      <span className="text-zinc-400 block mb-1">Script / balise de la régie (injecté dans l'application si actif)</span>
+                      <textarea rows={3} value={slot.scriptHtml || ''} onChange={(e) => updateAdNetwork(slot.id, { scriptHtml: e.target.value })} placeholder="Collez le script fourni par la régie (AdSense, Monetag, ExoClick…)" className="w-full bg-black/60 border border-zinc-800 rounded-xl p-2.5 text-emerald-400 font-mono text-[11px]" />
+                    </label>
+                  )}
+                  <label className="block text-xs">
+                    <span className="text-zinc-400 block mb-1">Plafond (impressions / heure, 0 = illimité)</span>
+                    <input type="number" min={0} value={slot.frequencyCapPerHour ?? 0} onChange={(e) => updateAdNetwork(slot.id, { frequencyCapPerHour: Math.max(0, parseInt(e.target.value) || 0) })} className="w-28 bg-zinc-950 border border-zinc-700 rounded-lg px-2 py-1.5 text-white" />
+                  </label>
+                </div>
+              ))}
+            </div>
+          )}
         </div>
       )}
 

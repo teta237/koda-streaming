@@ -69,8 +69,8 @@ app.use((req, res, next) => {
 });
 
 // Modular Admin Authentication & Route Protection
-registerAdminLoginRoutes(app);
 app.use(adminAuthGuard);
+registerAdminLoginRoutes(app);
 
 // Active online visitors memory map
 const activeVisitors = new Map<string, { id: string; lastPing: number; page?: string; ip?: string; platform?: string }>();
@@ -9534,7 +9534,7 @@ async function scrapeYouTubeDramas(query: string, languageFilter: string = 'all'
       items.push({
         id: `yt-${vid}`,
         originalId: vid,
-        title: `${rawTitle} (YouTube)`,
+        title: rawTitle,
         originalTitle: rawTitle,
         poster: `https://i.ytimg.com/vi/${vid}/hqdefault.jpg`,
         episodesCount: 1,
@@ -9662,7 +9662,7 @@ async function scrapeYouTubeByUrl(input: string): Promise<any | null> {
         return {
           id: `yt-pl-${listId}`,
           originalId: listId,
-          title: `${plTitle} (YouTube)`,
+          title: plTitle,
           originalTitle: plTitle,
           poster: episodesList[0].thumbnail,
           episodesCount: episodesList.length,
@@ -9694,7 +9694,7 @@ async function scrapeYouTubeByUrl(input: string): Promise<any | null> {
   return {
     id: `yt-${ytId}`,
     originalId: ytId,
-    title: `${rawTitle} (YouTube)`,
+    title: rawTitle,
     originalTitle: rawTitle,
     poster: `https://i.ytimg.com/vi/${ytId}/hqdefault.jpg`,
     episodesCount: 1,
@@ -10766,6 +10766,8 @@ app.post('/api/ad-config', (req, res) => {
               'bottomOverlay' in req.body ||
               'popUnder' in req.body ||
               'adBlockWall' in req.body ||
+              'adNetworks' in req.body ||
+              'customScripts' in req.body ||
               'campaigns' in req.body))
           ? req.body
           : null;
@@ -11195,10 +11197,12 @@ export interface LiveMobileSession {
   pingMs: number;
   currentScreen: string;
   currentActivity: 'streaming' | 'browsing' | 'searching' | 'idle';
+  userId?: string;
+  username?: string;
   playingMedia?: {
     id: string;
     title: string;
-    type: 'movie' | 'series' | 'anime';
+    type: string;
     seasonNumber?: number;
     episodeNumber?: number;
     serverHost: string;
@@ -11387,6 +11391,8 @@ function registerOrTouchLiveSession(req: express.Request, extra: Partial<LiveMob
     region: loc.region,
     lat: loc.lat,
     lng: loc.lng,
+    userId: body.userId ? String(body.userId) : existing?.userId,
+    username: body.username ? String(body.username) : existing?.username,
     networkType: body.networkType || existing?.networkType || (body.net === 'wifi' ? 'Wi-Fi' : '5G'),
     pingMs: typeof body.pingMs === 'number' ? body.pingMs : Math.floor(Math.random() * 15) + 12,
     currentScreen,
@@ -19718,6 +19724,80 @@ app.post('/api/adult/admin/scrape-categories', async (req, res) => {
   }
 });
 
+
+// --- Catégories adultes personnalisées : création / modification / suppression ---
+const ADULT_CREATION_BLOCK_RE = /(teen|school|young|minor|underage|child|kid|loli|shota|barely|preteen|pedo|mineur|ecolier|ecoliere)/i;
+function passesAdultCreationSafety(slug: string, label: string, catPath: string): boolean {
+  return isSafeAdultText(`${slug} ${label} ${catPath}`) && !ADULT_CREATION_BLOCK_RE.test(`${slug} ${label}`.replace(/[_-]+/g, ' '));
+}
+
+function resolveAdultCatList(sourceRaw: any): AdultCategoryRecord[] {
+  return sourceRaw === 'pornhub' ? readPornhubCategories() : readAdultCategories();
+}
+function persistAdultCatList(sourceRaw: any, cats: AdultCategoryRecord[]) {
+  if (sourceRaw === 'pornhub') writePornhubCategories(cats);
+  else writeAdultCategories(cats);
+}
+function adultCatsResponse() {
+  return {
+    categories: computeAdultCategoriesWithStats(),
+    pornhubCategories: computePornhubCategoriesWithStats(),
+  };
+}
+
+app.post('/api/adult/admin/categories', (req, res) => {
+  const source = req.body?.source === 'pornhub' ? 'pornhub' : 'xvideos';
+  const label = String(req.body?.label || '').trim().slice(0, 60);
+  if (!label) return res.status(400).json({ success: false, error: 'Nom de catégorie requis.' });
+  let catPath = String(req.body?.path || '').trim();
+  if (!catPath) {
+    catPath = source === 'pornhub'
+      ? `/video/search?search=${encodeURIComponent(label)}`
+      : `/?k=${encodeURIComponent(label)}`;
+  }
+  if (!catPath.startsWith('/')) catPath = '/' + catPath;
+  const slug = slugifyAdultCategory(String(req.body?.slug || label));
+  if (!slug || !passesAdultCreationSafety(slug, label, catPath)) {
+    return res.status(400).json({ success: false, error: 'Catégorie non autorisée ou nom invalide.' });
+  }
+  const list = resolveAdultCatList(source);
+  if (list.some((c) => c.slug.toLowerCase() === slug)) {
+    return res.status(409).json({ success: false, error: 'Cette catégorie existe déjà.' });
+  }
+  list.push({ slug, label, path: catPath, thumbnail: String(req.body?.thumbnail || '') });
+  list.sort((a, b) => a.label.localeCompare(b.label, 'fr'));
+  persistAdultCatList(source, list);
+  return res.json({ success: true, source, ...adultCatsResponse() });
+});
+
+app.put('/api/adult/admin/categories/:slug', (req, res) => {
+  const source = req.body?.source === 'pornhub' || req.query?.source === 'pornhub' ? 'pornhub' : 'xvideos';
+  const slugParam = String(req.params.slug || '').toLowerCase();
+  const list = resolveAdultCatList(source);
+  const idx = list.findIndex((c) => c.slug.toLowerCase() === slugParam);
+  if (idx < 0) return res.status(404).json({ success: false, error: 'Catégorie introuvable.' });
+  const label = String(req.body?.label || list[idx].label).trim().slice(0, 60);
+  let catPath = String(req.body?.path || list[idx].path).trim();
+  if (!catPath.startsWith('/')) catPath = '/' + catPath;
+  if (!label || !passesAdultCreationSafety(list[idx].slug, label, catPath)) {
+    return res.status(400).json({ success: false, error: 'Catégorie non autorisée ou nom invalide.' });
+  }
+  list[idx] = { ...list[idx], label, path: catPath, thumbnail: String(req.body?.thumbnail ?? list[idx].thumbnail ?? '') };
+  list.sort((a, b) => a.label.localeCompare(b.label, 'fr'));
+  persistAdultCatList(source, list);
+  return res.json({ success: true, source, ...adultCatsResponse() });
+});
+
+app.delete('/api/adult/admin/categories/:slug', (req, res) => {
+  const source = req.query?.source === 'pornhub' || req.body?.source === 'pornhub' ? 'pornhub' : 'xvideos';
+  const slugParam = String(req.params.slug || '').toLowerCase();
+  const list = resolveAdultCatList(source);
+  const next = list.filter((c) => c.slug.toLowerCase() !== slugParam);
+  if (next.length === list.length) return res.status(404).json({ success: false, error: 'Catégorie introuvable.' });
+  persistAdultCatList(source, next);
+  return res.json({ success: true, source, ...adultCatsResponse() });
+});
+
 app.post('/api/adult/admin/scrape-videos', async (req, res) => {
   try {
     const {
@@ -19771,7 +19851,10 @@ app.post('/api/adult/admin/scrape-videos', async (req, res) => {
           urlsToTry.push(`https://www.xvideos.com/?k=${encodeURIComponent(cleanQuery)}&p=${pageNum}`);
         } else {
           const cleanPath = String(categoryPath || '/c/Amateur-65').replace(/\/+$/, '');
-          if (pageNum === 0) {
+          if (cleanPath.startsWith('/?k=')) {
+            const term = decodeURIComponent(cleanPath.slice(3).split('&')[0] || '');
+            urlsToTry.push(`https://www.xvideos.com/?k=${encodeURIComponent(term)}&p=${pageNum}`);
+          } else if (pageNum === 0) {
             urlsToTry.push(`https://www.xvideos.com${cleanPath}`);
           } else {
             urlsToTry.push(`https://www.xvideos.com${cleanPath}/${pageNum}`);

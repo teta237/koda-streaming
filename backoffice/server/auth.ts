@@ -104,10 +104,40 @@ export function verifyPassword(
   return { valid, needsRehash: valid };
 }
 
-export function createAdminToken(username: string): string {
+export type AdminRole = 'superadmin' | 'admin' | 'moderator' | 'viewer';
+
+export interface AdminAccountRecord {
+  username: string;
+  passwordHash: string;
+  role: AdminRole;
+  disabled?: boolean;
+  createdAt: string;
+  lastLoginAt?: string;
+}
+
+const ADMIN_ROLES: AdminRole[] = ['superadmin', 'admin', 'moderator', 'viewer'];
+
+export function isAdminRole(v: any): v is AdminRole {
+  return ADMIN_ROLES.includes(String(v) as AdminRole);
+}
+
+export function readAdminAccounts(): AdminAccountRecord[] {
+  try {
+    const list = dbGetKv<AdminAccountRecord[]>('admin_accounts', []);
+    return Array.isArray(list) ? list : [];
+  } catch {
+    return [];
+  }
+}
+
+export function writeAdminAccounts(list: AdminAccountRecord[]): void {
+  dbSetKv('admin_accounts', list);
+}
+
+export function createAdminToken(username: string, role: AdminRole = 'superadmin'): string {
   const { adminSecret } = getSecrets();
   const payload = Buffer.from(
-    JSON.stringify({ u: username, exp: Date.now() + 7 * 24 * 3600 * 1000 })
+    JSON.stringify({ u: username, r: role, exp: Date.now() + 7 * 24 * 3600 * 1000 })
   ).toString('base64url');
   const sig = crypto
     .createHmac('sha256', adminSecret)
@@ -116,7 +146,7 @@ export function createAdminToken(username: string): string {
   return `${payload}.${sig}`;
 }
 
-export function verifyAdminToken(token?: string): string | null {
+export function verifyAdminTokenFull(token?: string): { username: string; role: AdminRole } | null {
   if (!token) return null;
   const parts = String(token).split('.');
   if (parts.length !== 2) return null;
@@ -130,10 +160,16 @@ export function verifyAdminToken(token?: string): string | null {
   try {
     const parsed = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8'));
     if (parsed.exp && Date.now() > parsed.exp) return null;
-    return parsed.u || null;
+    if (!parsed.u) return null;
+    // Anciens jetons (sans rôle) = super-administrateur (compatibilité)
+    return { username: String(parsed.u), role: isAdminRole(parsed.r) ? parsed.r : 'superadmin' };
   } catch {
     return null;
   }
+}
+
+export function verifyAdminToken(token?: string): string | null {
+  return verifyAdminTokenFull(token)?.username || null;
 }
 
 export function extractAdminToken(req: express.Request): string {
@@ -339,26 +375,102 @@ export function formatPublicUser(u: UserRecord, appConfig?: any) {
 
 export function registerAdminLoginRoutes(app: express.Express): void {
   app.post('/api/admin/login', (req, res) => {
-    const { username, password } = req.body || {};
-    if (
-      String(username || '').trim() === ADMIN_USER &&
-      safeTimingEqualStr(String(password || ''), ADMIN_PASS)
-    ) {
-      const token = createAdminToken(ADMIN_USER);
+    const username = String(req.body?.username || '').trim();
+    const password = String(req.body?.password || '');
+    const issueToken = (name: string, role: AdminRole) => {
+      const token = createAdminToken(name, role);
       res.setHeader(
         'Set-Cookie',
         `koda_admin_token=${encodeURIComponent(token)}; Path=/; Max-Age=${7 * 24 * 3600}; SameSite=Lax`
       );
-      return res.json({ success: true, token, username: ADMIN_USER });
+      return res.json({ success: true, token, username: name, role });
+    };
+    if (username === ADMIN_USER && safeTimingEqualStr(password, ADMIN_PASS)) {
+      return issueToken(ADMIN_USER, 'superadmin');
+    }
+    const accounts = readAdminAccounts();
+    const acc = accounts.find((a) => a.username.toLowerCase() === username.toLowerCase());
+    if (acc && !acc.disabled && verifyPassword(password, acc.passwordHash).valid) {
+      acc.lastLoginAt = new Date().toISOString();
+      writeAdminAccounts(accounts);
+      return issueToken(acc.username, acc.role);
     }
     return res.status(401).json({ success: false, error: 'Identifiants incorrects' });
   });
 
   app.get('/api/admin/verify', (req, res) => {
     const token = extractAdminToken(req);
-    const user = verifyAdminToken(token);
-    if (!user) return res.status(401).json({ success: false, authenticated: false });
-    return res.json({ success: true, authenticated: true, username: user });
+    const full = verifyAdminTokenFull(token);
+    if (!full) return res.status(401).json({ success: false, authenticated: false });
+    return res.json({ success: true, authenticated: true, username: full.username, role: full.role });
+  });
+
+  // --- Comptes administrateurs secondaires avec rôles (superadmin uniquement, double contrôle) ---
+  const requireSuperadmin = (req: express.Request, res: express.Response): boolean => {
+    const full = verifyAdminTokenFull(extractAdminToken(req));
+    if (!full) { res.status(401).json({ success: false, error: 'Authentification Back-Office requise' }); return false; }
+    if (full.role !== 'superadmin') { res.status(403).json({ success: false, error: 'Seul le super-administrateur peut gérer les comptes administrateurs.' }); return false; }
+    return true;
+  };
+  const publicAccount = (a: AdminAccountRecord) => ({
+    username: a.username,
+    role: a.role,
+    disabled: Boolean(a.disabled),
+    createdAt: a.createdAt,
+    lastLoginAt: a.lastLoginAt || null,
+    builtin: false,
+  });
+
+  app.get('/api/admin/accounts', (req, res) => {
+    if (!requireSuperadmin(req, res)) return;
+    const builtin = { username: ADMIN_USER, role: 'superadmin' as AdminRole, disabled: false, createdAt: null, lastLoginAt: null, builtin: true };
+    return res.json({ success: true, accounts: [builtin, ...readAdminAccounts().map(publicAccount)] });
+  });
+
+  app.post('/api/admin/accounts', (req, res) => {
+    if (!requireSuperadmin(req, res)) return;
+    const username = String(req.body?.username || '').trim();
+    const password = String(req.body?.password || '');
+    const role: AdminRole = isAdminRole(req.body?.role) ? req.body.role : 'admin';
+    if (!username || username.length < 3) return res.status(400).json({ success: false, error: 'Nom d’utilisateur trop court (3+ caractères).' });
+    if (password.length < 6) return res.status(400).json({ success: false, error: 'Mot de passe trop court (6+ caractères).' });
+    if (username.toLowerCase() === ADMIN_USER.toLowerCase()) return res.status(409).json({ success: false, error: 'Ce nom est réservé au compte principal.' });
+    const accounts = readAdminAccounts();
+    if (accounts.some((a) => a.username.toLowerCase() === username.toLowerCase())) {
+      return res.status(409).json({ success: false, error: 'Ce compte administrateur existe déjà.' });
+    }
+    const rec: AdminAccountRecord = { username, passwordHash: hashPassword(password), role, createdAt: new Date().toISOString() };
+    accounts.push(rec);
+    writeAdminAccounts(accounts);
+    return res.status(201).json({ success: true, account: publicAccount(rec) });
+  });
+
+  app.put('/api/admin/accounts/:username', (req, res) => {
+    if (!requireSuperadmin(req, res)) return;
+    const target = String(req.params.username || '').trim().toLowerCase();
+    const accounts = readAdminAccounts();
+    const acc = accounts.find((a) => a.username.toLowerCase() === target);
+    if (!acc) return res.status(404).json({ success: false, error: 'Compte administrateur introuvable.' });
+    if (isAdminRole(req.body?.role)) acc.role = req.body.role;
+    if (req.body?.disabled !== undefined) acc.disabled = Boolean(req.body.disabled);
+    if (req.body?.password) {
+      const pw = String(req.body.password);
+      if (pw.length < 6) return res.status(400).json({ success: false, error: 'Mot de passe trop court (6+ caractères).' });
+      acc.passwordHash = hashPassword(pw);
+      acc.disabled = false;
+    }
+    writeAdminAccounts(accounts);
+    return res.json({ success: true, account: publicAccount(acc) });
+  });
+
+  app.delete('/api/admin/accounts/:username', (req, res) => {
+    if (!requireSuperadmin(req, res)) return;
+    const target = String(req.params.username || '').trim().toLowerCase();
+    const accounts = readAdminAccounts();
+    const next = accounts.filter((a) => a.username.toLowerCase() !== target);
+    if (next.length === accounts.length) return res.status(404).json({ success: false, error: 'Compte administrateur introuvable.' });
+    writeAdminAccounts(next);
+    return res.json({ success: true });
   });
 }
 
@@ -391,8 +503,26 @@ export const adminAuthGuard: express.RequestHandler = (req, res, next) => {
   }
 
   const token = extractAdminToken(req);
-  if (!verifyAdminToken(token)) {
+  const full = verifyAdminTokenFull(token);
+  if (!full) {
     return res.status(401).json({ success: false, error: 'Authentification Back-Office requise' });
+  }
+  const role: AdminRole = full.role || 'superadmin';
+  if (p.startsWith('/api/admin/accounts') && role !== 'superadmin') {
+    return res.status(403).json({ success: false, error: 'Seul le super-administrateur peut gérer les comptes administrateurs.' });
+  }
+  if (role === 'viewer' && isWriteMethod) {
+    return res.status(403).json({ success: false, error: 'Compte en lecture seule (rôle viewer) : actions bloquées.' });
+  }
+  if (role === 'moderator' && isWriteMethod) {
+    const denied =
+      p.startsWith('/api/system/') ||
+      p === '/api/mobile/ota/publish' ||
+      p === '/api/app-config' ||
+      p === '/api/ad-config';
+    if (denied) {
+      return res.status(403).json({ success: false, error: 'Rôle modérateur : cette action est réservée à l’administrateur.' });
+    }
   }
   return next();
 };

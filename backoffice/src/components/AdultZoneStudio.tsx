@@ -52,7 +52,7 @@ interface AdultZoneStudioProps {
 }
 
 export const AdultZoneStudio: React.FC<AdultZoneStudioProps> = ({ showToast }) => {
-  const [subTab, setSubTab] = useState<'scraper' | 'catalog'>('scraper');
+  const [subTab, setSubTab] = useState<'scraper' | 'catalog' | 'categories'>('scraper');
   const [activeSource, setActiveSource] = useState<'xvideos' | 'pornhub'>('xvideos');
   const [enabled, setEnabled] = useState<boolean>(true);
   const [proOnly, setProOnly] = useState<boolean>(false);
@@ -80,6 +80,13 @@ export const AdultZoneStudio: React.FC<AdultZoneStudioProps> = ({ showToast }) =
   const [isSyncingCats, setIsSyncingCats] = useState<boolean>(false);
   const [isImporting, setIsImporting] = useState<boolean>(false);
   const [isAutoScraping, setIsAutoScraping] = useState<boolean>(false);
+  const [hoverPreviewId, setHoverPreviewId] = useState<string | null>(null);
+  const [newCatLabel, setNewCatLabel] = useState('');
+  const [newCatPath, setNewCatPath] = useState('');
+  const [editingCatSlug, setEditingCatSlug] = useState<string | null>(null);
+  const [editCatLabel, setEditCatLabel] = useState('');
+  const [editCatPath, setEditCatPath] = useState('');
+  const [isSavingCat, setIsSavingCat] = useState(false);
 
   // Catalog Management State
   const [catalogCatFilter, setCatalogCatFilter] = useState<string>('all');
@@ -247,6 +254,82 @@ export const AdultZoneStudio: React.FC<AdultZoneStudioProps> = ({ showToast }) =
       showToast(`⚠️ Erreur : ${e.message}`);
     } finally {
       setIsSyncingCats(false);
+    }
+  };
+
+  const applyCatLists = (d: any) => {
+    if (Array.isArray(d.categories)) setCategories(d.categories);
+    if (Array.isArray(d.pornhubCategories)) setPornhubCategories(d.pornhubCategories);
+  };
+
+  const handleCreateCategory = async () => {
+    const label = newCatLabel.trim();
+    if (!label) { showToast('⚠️ Nom de la catégorie requis.'); return; }
+    setIsSavingCat(true);
+    try {
+      const res = await fetch('/api/adult/admin/categories', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify({ source: activeSource, label, path: newCatPath.trim() || undefined }),
+      });
+      const d = await res.json().catch(() => ({}));
+      if (res.ok && d.success) {
+        applyCatLists(d);
+        showToast(`✅ Catégorie « ${label} » créée sur ${activeSource === 'pornhub' ? 'Pornhub' : 'XVideos'}.`);
+        setNewCatLabel('');
+        setNewCatPath('');
+      } else {
+        showToast(`⚠️ ${d.error || 'Création impossible.'}`);
+      }
+    } catch (e: any) {
+      showToast(`⚠️ Erreur réseau : ${e.message}`);
+    } finally {
+      setIsSavingCat(false);
+    }
+  };
+
+  const handleUpdateCategory = async (slug: string) => {
+    setIsSavingCat(true);
+    try {
+      const res = await fetch(`/api/adult/admin/categories/${encodeURIComponent(slug)}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify({ source: activeSource, label: editCatLabel.trim(), path: editCatPath.trim() }),
+      });
+      const d = await res.json().catch(() => ({}));
+      if (res.ok && d.success) {
+        applyCatLists(d);
+        setEditingCatSlug(null);
+        showToast('✅ Catégorie mise à jour.');
+      } else {
+        showToast(`⚠️ ${d.error || 'Modification impossible.'}`);
+      }
+    } catch (e: any) {
+      showToast(`⚠️ Erreur réseau : ${e.message}`);
+    } finally {
+      setIsSavingCat(false);
+    }
+  };
+
+  const handleDeleteCategory = async (cat: AdultCategory) => {
+    if (!confirm(`Supprimer la catégorie « ${cat.label} » ? Les vidéos déjà importées restent dans le catalogue.`)) return;
+    try {
+      const res = await fetch(`/api/adult/admin/categories/${encodeURIComponent(cat.slug)}?source=${activeSource}`, {
+        method: 'DELETE',
+        credentials: 'include',
+      });
+      const d = await res.json().catch(() => ({}));
+      if (res.ok && d.success) {
+        applyCatLists(d);
+        if (selectedCat?.slug === cat.slug) setSelectedCat(null);
+        showToast(`🗑️ Catégorie « ${cat.label} » supprimée.`);
+      } else {
+        showToast(`⚠️ ${d.error || 'Suppression impossible.'}`);
+      }
+    } catch (e: any) {
+      showToast(`⚠️ Erreur réseau : ${e.message}`);
     }
   };
 
@@ -674,6 +757,18 @@ export const AdultZoneStudio: React.FC<AdultZoneStudioProps> = ({ showToast }) =
           <Layers className="w-4 h-4" />
           <span>Catalogue AdultZone ({catalogVideos.length})</span>
         </button>
+
+        <button
+          onClick={() => setSubTab('categories')}
+          className={`px-4 py-2.5 rounded-xl text-xs font-black flex items-center gap-2 cursor-pointer border transition-all ${
+            subTab === 'categories'
+              ? 'bg-amber-500 text-black border-amber-400 shadow-lg shadow-amber-950/40'
+              : 'bg-zinc-900 text-zinc-400 border-zinc-800 hover:text-white'
+          }`}
+        >
+          <Layers className="w-4 h-4" />
+          <span>Catégories ({activeCategories.length})</span>
+        </button>
       </div>
 
       {/* SUBTAB 1: SCRAPER */}
@@ -726,7 +821,7 @@ export const AdultZoneStudio: React.FC<AdultZoneStudioProps> = ({ showToast }) =
                     onKeyDown={(e) => {
                       if (e.key === 'Enter') runScrape(selectedCat, searchQuery, 0);
                     }}
-                    placeholder={`Mot-clé ${activeSource === 'pornhub' ? 'Pornhub' : 'XVideos'} (ex: amateur, massage...)`}
+                    placeholder="Filtre optionnel par mot-clé (vide = toute la catégorie)"
                     className="w-full py-2.5 bg-transparent text-xs text-white focus:outline-none"
                   />
                 </div>
@@ -985,6 +1080,130 @@ export const AdultZoneStudio: React.FC<AdultZoneStudioProps> = ({ showToast }) =
       )}
 
       {/* SUBTAB 2: CATALOGUE */}
+      {/* SUBTAB CATEGORIES : création / modification / suppression */}
+      {subTab === 'categories' && (
+        <div className="space-y-5">
+          <div className="bg-[#12141d] border border-zinc-800 rounded-2xl p-4 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <p className="text-xs text-zinc-300 font-bold">
+                Catégories {activeSource === 'pornhub' ? 'Pornhub' : 'XVideos'} — le scraping se fait <span className="text-amber-300">par catégorie sélectionnée</span> sur la source.
+              </p>
+              <div className="flex gap-2">
+                <button
+                  type="button"
+                  onClick={() => handleSwitchSource('xvideos')}
+                  className={`px-3 py-1.5 rounded-lg text-[11px] font-black border cursor-pointer ${activeSource === 'xvideos' ? 'bg-rose-600 text-white border-rose-400' : 'bg-zinc-900 text-zinc-300 border-zinc-700'}`}
+                >
+                  XVideos
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleSwitchSource('pornhub')}
+                  className={`px-3 py-1.5 rounded-lg text-[11px] font-black border cursor-pointer ${activeSource === 'pornhub' ? 'bg-amber-500 text-black border-amber-300' : 'bg-zinc-900 text-zinc-300 border-zinc-700'}`}
+                >
+                  Pornhub
+                </button>
+                <button
+                  type="button"
+                  onClick={handleSyncCategories}
+                  disabled={isSyncingCats}
+                  className="px-3 py-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 text-[11px] font-bold text-white flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                >
+                  <RefreshCw className={`w-3.5 h-3.5 ${isSyncingCats ? 'animate-spin' : ''}`} />
+                  <span>Récupérer les catégories du site source</span>
+                </button>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-12 gap-2">
+              <input
+                value={newCatLabel}
+                onChange={(e) => setNewCatLabel(e.target.value)}
+                placeholder="Nom de la nouvelle catégorie (ex : Black, Solo, ..."
+                className="md:col-span-3 bg-black/50 border border-zinc-700 rounded-xl px-3 py-2.5 text-xs text-white focus:outline-none focus:border-amber-400"
+              />
+              <input
+                value={newCatPath}
+                onChange={(e) => setNewCatPath(e.target.value)}
+                placeholder={activeSource === 'pornhub' ? 'Chemin source (optionnel) — ex : /video?c=17 — vide = recherche par nom' : 'Chemin source (optionnel) — ex : /c/Ebony-13 — vide = recherche par nom'}
+                className="md:col-span-6 bg-black/50 border border-zinc-700 rounded-xl px-3 py-2.5 text-xs text-white font-mono focus:outline-none focus:border-amber-400"
+              />
+              <button
+                type="button"
+                onClick={handleCreateCategory}
+                disabled={isSavingCat}
+                className="md:col-span-3 px-4 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-black text-xs font-black cursor-pointer disabled:opacity-50"
+              >
+                {isSavingCat ? 'Ajout…' : '+ Ajouter la catégorie'}
+              </button>
+            </div>
+            <p className="text-[11px] text-zinc-500 leading-relaxed">
+              Sans chemin, la catégorie est rattachée au nom recherché sur le site source ({activeSource === 'pornhub' ? '/video/search?search=…' : '/?k=…'}).
+              Avec un chemin, le scraping suit exactement l'URL de la catégorie du site (recommandé quand vous le connaissez).
+            </p>
+          </div>
+
+          <div className="bg-[#12141d] border border-zinc-800 rounded-2xl p-4 overflow-x-auto">
+            <table className="w-full text-left text-xs">
+              <thead>
+                <tr className="border-b border-zinc-800 text-zinc-400 text-[10px] uppercase">
+                  <th className="py-2 pr-3">Catégorie</th>
+                  <th className="py-2 pr-3">Slug interne</th>
+                  <th className="py-2 pr-3">Chemin source</th>
+                  <th className="py-2 pr-3">Vidéos importées</th>
+                  <th className="py-2 text-right">Actions</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-zinc-800/60">
+                {activeCategories.map((cat) => (
+                  <tr key={cat.slug} className="hover:bg-white/[0.02]">
+                    <td className="py-2.5 pr-3 font-bold text-white">{cat.label}</td>
+                    <td className="py-2.5 pr-3 font-mono text-zinc-400">{cat.slug}</td>
+                    <td className="py-2.5 pr-3 font-mono text-zinc-500 max-w-[260px] truncate" title={cat.path}>{cat.path}</td>
+                    <td className="py-2.5 pr-3 text-zinc-300">{cat.videoCount || 0}</td>
+                    <td className="py-2.5 text-right">
+                      {editingCatSlug === cat.slug ? (
+                        <span className="inline-flex items-center gap-1.5 flex-wrap justify-end">
+                          <input value={editCatLabel} onChange={(e) => setEditCatLabel(e.target.value)} placeholder="Nom" className="bg-black border border-zinc-700 rounded-lg px-2 py-1 text-[11px] text-white w-32" />
+                          <input value={editCatPath} onChange={(e) => setEditCatPath(e.target.value)} placeholder="Chemin source" className="bg-black border border-zinc-700 rounded-lg px-2 py-1 text-[11px] text-white font-mono w-44" />
+                          <button onClick={() => handleUpdateCategory(cat.slug)} disabled={isSavingCat} className="px-2.5 py-1 rounded bg-emerald-500 text-black font-bold text-[10px]">Enregistrer</button>
+                          <button onClick={() => setEditingCatSlug(null)} className="px-2.5 py-1 rounded bg-zinc-800 text-zinc-200 font-bold text-[10px]">Annuler</button>
+                        </span>
+                      ) : (
+                        <span className="inline-flex items-center gap-1.5 justify-end">
+                          <button
+                            onClick={() => { setSelectedCat(cat); setSubTab('scraper'); setSearchQuery(''); runScrape(cat, '', 0); }}
+                            className="px-2.5 py-1.5 rounded-lg bg-rose-600/20 border border-rose-500/40 text-rose-200 text-[11px] font-bold cursor-pointer"
+                          >
+                            Scraper
+                          </button>
+                          <button
+                            onClick={() => { setEditingCatSlug(cat.slug); setEditCatLabel(cat.label); setEditCatPath(cat.path); }}
+                            className="px-2.5 py-1.5 rounded-lg bg-zinc-800 border border-zinc-700 text-zinc-200 text-[11px] font-bold cursor-pointer"
+                          >
+                            Modifier
+                          </button>
+                          <button
+                            onClick={() => handleDeleteCategory(cat)}
+                            className="p-1.5 rounded-lg bg-rose-600/15 border border-rose-500/40 text-rose-300 hover:bg-rose-600/30 cursor-pointer"
+                            title="Supprimer la catégorie"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </span>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+                {activeCategories.length === 0 && (
+                  <tr><td colSpan={5} className="py-8 text-center text-zinc-500">Aucune catégorie — ajoutez-en une ou récupérez celles du site source.</td></tr>
+                )}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
       {subTab === 'catalog' && (
         <div className="space-y-4">
           <div className="bg-[#12141d] border border-zinc-800 rounded-2xl p-4 flex flex-wrap items-center justify-between gap-3">
@@ -1086,6 +1305,8 @@ export const AdultZoneStudio: React.FC<AdultZoneStudioProps> = ({ showToast }) =
                           return next;
                         })
                       }
+                      onMouseEnter={() => v.previewMp4 && setHoverPreviewId(v.id)}
+                      onMouseLeave={() => setHoverPreviewId(null)}
                       className="relative aspect-[4/3] bg-zinc-950 overflow-hidden cursor-pointer"
                     >
                       {v.thumbnail ? (
@@ -1096,6 +1317,17 @@ export const AdultZoneStudio: React.FC<AdultZoneStudioProps> = ({ showToast }) =
                           className={`w-full h-full object-cover ${blurThumbnails ? 'blur-xl scale-110 opacity-70' : ''}`}
                         />
                       ) : null}
+                      {hoverPreviewId === v.id && v.previewMp4 && (
+                        <video
+                          src={v.previewMp4}
+                          autoPlay
+                          muted
+                          loop
+                          playsInline
+                          preload="metadata"
+                          className="absolute inset-0 w-full h-full object-cover bg-black"
+                        />
+                      )}
                       <span
                         className={`absolute top-1.5 left-1.5 px-1.5 py-0.5 rounded text-[9px] font-black leading-none ${
                           isPh ? 'bg-amber-500 text-black' : 'bg-rose-600 text-white'

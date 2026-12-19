@@ -110,6 +110,19 @@ export interface AdCampaign {
   targetUrl: string;
 }
 
+export interface AdNetworkSlot {
+  id: string;
+  name: string;
+  network: 'adsense' | 'admob' | 'unity' | 'tiktok' | 'applovin' | 'meta' | 'vast' | 'custom';
+  placement: 'banner' | 'interstitial' | 'preroll' | 'native';
+  enabled: boolean;
+  publisherId?: string;
+  adUnitId?: string;
+  scriptHtml?: string;
+  vastUrl?: string;
+  frequencyCapPerHour?: number;
+}
+
 export interface AdSettings {
   enabled: boolean;
   maxAdsPerVideo?: number; // 0 = aucune pub, 1..5 = limite par vidéo, -1/undefined = illimité
@@ -215,6 +228,7 @@ export interface AdSettings {
     headerScript?: string;
     footerScript?: string;
   };
+  adNetworks?: AdNetworkSlot[];
   campaigns?: AdCampaign[];
 }
 

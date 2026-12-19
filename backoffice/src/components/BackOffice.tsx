@@ -52,6 +52,8 @@ import { MobileControlStudio } from './MobileControlStudio';
 import { PushAndInAppStudio } from './PushAndInAppStudio';
 import { UsersAndModerationStudio } from './UsersAndModerationStudio';
 import { AnalyticsUsersStudio } from './AnalyticsUsersStudio';
+import { AdultOverviewCard } from './AdultOverviewCard';
+import { AdminAccountsStudio } from './AdminAccountsStudio';
 import { MobilePlayerIntegrationStudio } from './MobilePlayerIntegrationStudio';
 import { DramasShortsStudio } from './DramasShortsStudio';
 import { AdultZoneStudio } from './AdultZoneStudio';
@@ -78,7 +80,7 @@ export const BackOffice: React.FC<BackOfficeProps> = ({
   const [importerSubTab, setImporterSubTab] = useState<'french-manga' | 'french-stream' | 'export'>('french-manga');
 
   // Sub-tabs for Mobile & Settings Hub: 'mobile-control' | 'push' | 'ads' | 'player' | 'system'
-  const [settingsSubTab, setSettingsSubTab] = useState<'mobile-control' | 'push' | 'ads' | 'player' | 'users' | 'analytics' | 'system'>('mobile-control');
+  const [settingsSubTab, setSettingsSubTab] = useState<'mobile-control' | 'push' | 'ads' | 'player' | 'users' | 'analytics' | 'accounts' | 'system'>('mobile-control');
 
   // Catalog Management Filters
   const [searchQuery, setSearchQuery] = useState('');
@@ -703,6 +705,34 @@ export const BackOffice: React.FC<BackOfficeProps> = ({
                 </div>
               </div>
 
+              {/* Navigation rapide */}
+              <div className="grid grid-cols-2 lg:grid-cols-3 gap-3">
+                {[
+                  { label: 'Catalogue', desc: 'Films, séries, animés', tab: 'catalog' as const },
+                  { label: 'Import & Scraping', desc: 'Anime-Sama, French-Stream', tab: 'importer' as const },
+                  { label: 'Écosystème Mobile', desc: 'Pilotage, push, pubs, VIP', tab: 'mobile-hub' as const },
+                  { label: 'Analytics & Utilisateurs', desc: 'Lectures, comptes, messages', tab: 'mobile-hub' as const, sub: 'analytics' as const },
+                  { label: 'AdultZone', desc: 'Catégories & scraping adulte', tab: 'adult-zone' as const },
+                  { label: 'Dramas Shorts', desc: 'Mini-séries verticales', tab: 'dramas-shorts' as const },
+                ].map((c: any) => (
+                  <button
+                    key={c.label}
+                    type="button"
+                    onClick={() => { setActiveTab(c.tab); if (c.sub) setSettingsSubTab(c.sub); }}
+                    className="text-left p-3.5 rounded-2xl bg-[#12141d] border border-zinc-800/80 hover:border-zinc-600 hover:bg-zinc-900 transition-colors cursor-pointer"
+                  >
+                    <span className="block text-xs font-black text-white">{c.label}</span>
+                    <span className="block text-[10px] text-zinc-500 mt-0.5">{c.desc}</span>
+                  </button>
+                ))}
+              </div>
+
+              {/* AdultZone : contenus en ligne */}
+              <AdultOverviewCard onOpenAdultZone={() => setActiveTab('adult-zone')} />
+
+              {/* Utilisateurs en ligne en train de regarder (films, séries, mangas, adulte inclus) */}
+              <LiveMobileUsersDashboard showToast={(title: string, message?: string) => showToast(String(message || title))} />
+
               {/* Analyses Statistiques Avancées */}
               {(() => {
                 const total = Math.max(catalog.length, 1);
@@ -1267,11 +1297,11 @@ export const BackOffice: React.FC<BackOfficeProps> = ({
               {importerSubTab === 'export' && (
                 <MassExportStudio
                   catalog={catalog}
-                  onImportCompleted={(imported) => setCatalog((prev) => {
-                    const map = new Map(prev.map((m) => [m.id, m]));
-                    imported.forEach((m) => map.set(m.id, m));
-                    return Array.from(map.values());
-                  })}
+                  onImportCompleted={(imported) => {
+                    const map = new Map(catalog.map((m) => [m.id, m]));
+                    imported.forEach((m: any) => map.set(m.id, m));
+                    onUpdateCatalog(Array.from(map.values()));
+                  }}
                   onTestPlayer={onTestPlayer}
                   onSwitchToFrontOffice={onSwitchToFrontOffice}
                   showToast={showToast}
@@ -1369,6 +1399,18 @@ export const BackOffice: React.FC<BackOfficeProps> = ({
                   <TrendingUp className="w-4 h-4" />
                   <span>6. Analytics & Utilisateurs</span>
                 </button>
+
+                <button
+                  onClick={() => setSettingsSubTab('accounts')}
+                  className={`px-4 py-2.5 rounded-xl font-bold text-xs flex items-center gap-2 transition-all cursor-pointer ${
+                    settingsSubTab === 'accounts'
+                      ? 'bg-gradient-to-r from-amber-600 to-yellow-600 text-black shadow-lg'
+                      : 'text-zinc-400 hover:text-white hover:bg-zinc-900'
+                  }`}
+                >
+                  <ShieldCheck className="w-4 h-4" />
+                  <span>7. Administrateurs & Rôles</span>
+                </button>
               </div>
 
               {/* Render Selected Sub-Module */}
@@ -1433,6 +1475,10 @@ export const BackOffice: React.FC<BackOfficeProps> = ({
 
               {settingsSubTab === 'analytics' && (
                 <AnalyticsUsersStudio showToast={showToast} />
+              )}
+
+              {settingsSubTab === 'accounts' && (
+                <AdminAccountsStudio showToast={showToast} />
               )}
             </div>
           )}

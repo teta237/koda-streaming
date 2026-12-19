@@ -88,6 +88,19 @@ export interface SubscriptionPlan {
   features: string[];
 }
 
+export interface AdNetworkSlot {
+  id: string;
+  name: string;
+  network: 'adsense' | 'admob' | 'unity' | 'tiktok' | 'applovin' | 'meta' | 'vast' | 'custom';
+  placement: 'banner' | 'interstitial' | 'preroll' | 'native';
+  enabled: boolean;
+  publisherId?: string;
+  adUnitId?: string;
+  scriptHtml?: string;
+  vastUrl?: string;
+  frequencyCapPerHour?: number;
+}
+
 export interface AdConfig {
   enabled: boolean;
   maxAdsPerVideo?: number;
@@ -138,6 +151,11 @@ export interface AdConfig {
       text?: string;
       ctaText?: string;
     };
+  };
+  adNetworks?: AdNetworkSlot[];
+  customScripts?: {
+    headerScript?: string;
+    footerScript?: string;
   };
 }
 

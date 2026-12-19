@@ -16112,7 +16112,38 @@ function dbGetAnalyticsOverview() {
   const onlineRow = db.prepare(
     `SELECT COUNT(DISTINCT COALESCE(user_id, device_id)) AS c FROM analytics_events WHERE created_at >= ? AND COALESCE(user_id, device_id) IS NOT NULL`
   ).get(now - 5 * 6e4);
+  const ADULT_TYPES = ["adult_play"];
+  let adultTitleById = {};
+  try {
+    const rows = db.prepare(`SELECT id, title FROM adult_videos`).all();
+    rows.forEach((r) => {
+      adultTitleById[String(r.id)] = String(r.title || r.id);
+    });
+  } catch {
+  }
+  const adultTopRows = db.prepare(
+    `SELECT media_id, json_extract(payload_json, '$.title') AS title, COUNT(*) AS c FROM analytics_events
+     WHERE media_id IS NOT NULL AND media_id <> '' AND event_type IN ('adult_play')
+     GROUP BY media_id ORDER BY c DESC LIMIT 10`
+  ).all();
+  const adultCountRows = db.prepare(
+    `SELECT media_id, COUNT(*) AS c FROM analytics_events WHERE media_id IS NOT NULL AND media_id <> '' AND event_type IN ('adult_play') GROUP BY media_id`
+  ).all();
+  const adultCounts = {};
+  adultCountRows.forEach((r) => {
+    adultCounts[String(r.media_id)] = Number(r.c || 0);
+  });
+  let adultLeast = [];
+  try {
+    const allAdult = db.prepare(`SELECT id, title FROM adult_videos`).all();
+    adultLeast = allAdult.map((r) => ({ mediaId: String(r.id), title: String(r.title || r.id), plays: adultCounts[String(r.id)] || 0 })).sort((a, b) => a.plays - b.plays || a.title.localeCompare(b.title)).slice(0, 10);
+  } catch {
+  }
   return {
+    adultPlaysToday: countSince(dayStart.getTime(), ADULT_TYPES),
+    adultPlays30d: countSince(now - 30 * 864e5, ADULT_TYPES),
+    adultTopMedia: adultTopRows.map((r) => ({ mediaId: String(r.media_id), title: adultTitleById[String(r.media_id)] || (r.title ? String(r.title) : String(r.media_id)), plays: Number(r.c || 0) })),
+    adultLeastMedia: adultLeast,
     playsToday: countSince(dayStart.getTime(), PLAY_TYPES),
     plays7d: countSince(now - 7 * 864e5, PLAY_TYPES),
     plays30d: countSince(now - 30 * 864e5, PLAY_TYPES),
@@ -16495,15 +16526,30 @@ function verifyPassword(pw, storedHash) {
   const valid = safeTimingEqualStr(legacyHex, stored);
   return { valid, needsRehash: valid };
 }
-function createAdminToken(username) {
+var ADMIN_ROLES = ["superadmin", "admin", "moderator", "viewer"];
+function isAdminRole(v) {
+  return ADMIN_ROLES.includes(String(v));
+}
+function readAdminAccounts() {
+  try {
+    const list = dbGetKv("admin_accounts", []);
+    return Array.isArray(list) ? list : [];
+  } catch {
+    return [];
+  }
+}
+function writeAdminAccounts(list) {
+  dbSetKv("admin_accounts", list);
+}
+function createAdminToken(username, role = "superadmin") {
   const { adminSecret } = getSecrets();
   const payload = Buffer.from(
-    JSON.stringify({ u: username, exp: Date.now() + 7 * 24 * 3600 * 1e3 })
+    JSON.stringify({ u: username, r: role, exp: Date.now() + 7 * 24 * 3600 * 1e3 })
   ).toString("base64url");
   const sig = import_crypto.default.createHmac("sha256", adminSecret).update(payload).digest("base64url");
   return `${payload}.${sig}`;
 }
-function verifyAdminToken(token) {
+function verifyAdminTokenFull(token) {
   if (!token) return null;
   const parts = String(token).split(".");
   if (parts.length !== 2) return null;
@@ -16514,10 +16560,14 @@ function verifyAdminToken(token) {
   try {
     const parsed = JSON.parse(Buffer.from(payload, "base64url").toString("utf8"));
     if (parsed.exp && Date.now() > parsed.exp) return null;
-    return parsed.u || null;
+    if (!parsed.u) return null;
+    return { username: String(parsed.u), role: isAdminRole(parsed.r) ? parsed.r : "superadmin" };
   } catch {
     return null;
   }
+}
+function verifyAdminToken(token) {
+  return verifyAdminTokenFull(token)?.username || null;
 }
 function extractAdminToken(req) {
   const authHeader = String(req.headers.authorization || "");
@@ -16646,22 +16696,101 @@ function formatPublicUser(u, appConfig) {
 }
 function registerAdminLoginRoutes(app2) {
   app2.post("/api/admin/login", (req, res) => {
-    const { username, password } = req.body || {};
-    if (String(username || "").trim() === ADMIN_USER && safeTimingEqualStr(String(password || ""), ADMIN_PASS)) {
-      const token = createAdminToken(ADMIN_USER);
+    const username = String(req.body?.username || "").trim();
+    const password = String(req.body?.password || "");
+    const issueToken = (name2, role) => {
+      const token = createAdminToken(name2, role);
       res.setHeader(
         "Set-Cookie",
         `koda_admin_token=${encodeURIComponent(token)}; Path=/; Max-Age=${7 * 24 * 3600}; SameSite=Lax`
       );
-      return res.json({ success: true, token, username: ADMIN_USER });
+      return res.json({ success: true, token, username: name2, role });
+    };
+    if (username === ADMIN_USER && safeTimingEqualStr(password, ADMIN_PASS)) {
+      return issueToken(ADMIN_USER, "superadmin");
+    }
+    const accounts = readAdminAccounts();
+    const acc = accounts.find((a) => a.username.toLowerCase() === username.toLowerCase());
+    if (acc && !acc.disabled && verifyPassword(password, acc.passwordHash).valid) {
+      acc.lastLoginAt = (/* @__PURE__ */ new Date()).toISOString();
+      writeAdminAccounts(accounts);
+      return issueToken(acc.username, acc.role);
     }
     return res.status(401).json({ success: false, error: "Identifiants incorrects" });
   });
   app2.get("/api/admin/verify", (req, res) => {
     const token = extractAdminToken(req);
-    const user = verifyAdminToken(token);
-    if (!user) return res.status(401).json({ success: false, authenticated: false });
-    return res.json({ success: true, authenticated: true, username: user });
+    const full = verifyAdminTokenFull(token);
+    if (!full) return res.status(401).json({ success: false, authenticated: false });
+    return res.json({ success: true, authenticated: true, username: full.username, role: full.role });
+  });
+  const requireSuperadmin = (req, res) => {
+    const full = verifyAdminTokenFull(extractAdminToken(req));
+    if (!full) {
+      res.status(401).json({ success: false, error: "Authentification Back-Office requise" });
+      return false;
+    }
+    if (full.role !== "superadmin") {
+      res.status(403).json({ success: false, error: "Seul le super-administrateur peut g\xE9rer les comptes administrateurs." });
+      return false;
+    }
+    return true;
+  };
+  const publicAccount = (a) => ({
+    username: a.username,
+    role: a.role,
+    disabled: Boolean(a.disabled),
+    createdAt: a.createdAt,
+    lastLoginAt: a.lastLoginAt || null,
+    builtin: false
+  });
+  app2.get("/api/admin/accounts", (req, res) => {
+    if (!requireSuperadmin(req, res)) return;
+    const builtin = { username: ADMIN_USER, role: "superadmin", disabled: false, createdAt: null, lastLoginAt: null, builtin: true };
+    return res.json({ success: true, accounts: [builtin, ...readAdminAccounts().map(publicAccount)] });
+  });
+  app2.post("/api/admin/accounts", (req, res) => {
+    if (!requireSuperadmin(req, res)) return;
+    const username = String(req.body?.username || "").trim();
+    const password = String(req.body?.password || "");
+    const role = isAdminRole(req.body?.role) ? req.body.role : "admin";
+    if (!username || username.length < 3) return res.status(400).json({ success: false, error: "Nom d\u2019utilisateur trop court (3+ caract\xE8res)." });
+    if (password.length < 6) return res.status(400).json({ success: false, error: "Mot de passe trop court (6+ caract\xE8res)." });
+    if (username.toLowerCase() === ADMIN_USER.toLowerCase()) return res.status(409).json({ success: false, error: "Ce nom est r\xE9serv\xE9 au compte principal." });
+    const accounts = readAdminAccounts();
+    if (accounts.some((a) => a.username.toLowerCase() === username.toLowerCase())) {
+      return res.status(409).json({ success: false, error: "Ce compte administrateur existe d\xE9j\xE0." });
+    }
+    const rec = { username, passwordHash: hashPassword(password), role, createdAt: (/* @__PURE__ */ new Date()).toISOString() };
+    accounts.push(rec);
+    writeAdminAccounts(accounts);
+    return res.status(201).json({ success: true, account: publicAccount(rec) });
+  });
+  app2.put("/api/admin/accounts/:username", (req, res) => {
+    if (!requireSuperadmin(req, res)) return;
+    const target = String(req.params.username || "").trim().toLowerCase();
+    const accounts = readAdminAccounts();
+    const acc = accounts.find((a) => a.username.toLowerCase() === target);
+    if (!acc) return res.status(404).json({ success: false, error: "Compte administrateur introuvable." });
+    if (isAdminRole(req.body?.role)) acc.role = req.body.role;
+    if (req.body?.disabled !== void 0) acc.disabled = Boolean(req.body.disabled);
+    if (req.body?.password) {
+      const pw = String(req.body.password);
+      if (pw.length < 6) return res.status(400).json({ success: false, error: "Mot de passe trop court (6+ caract\xE8res)." });
+      acc.passwordHash = hashPassword(pw);
+      acc.disabled = false;
+    }
+    writeAdminAccounts(accounts);
+    return res.json({ success: true, account: publicAccount(acc) });
+  });
+  app2.delete("/api/admin/accounts/:username", (req, res) => {
+    if (!requireSuperadmin(req, res)) return;
+    const target = String(req.params.username || "").trim().toLowerCase();
+    const accounts = readAdminAccounts();
+    const next = accounts.filter((a) => a.username.toLowerCase() !== target);
+    if (next.length === accounts.length) return res.status(404).json({ success: false, error: "Compte administrateur introuvable." });
+    writeAdminAccounts(next);
+    return res.json({ success: true });
   });
 }
 var adminAuthGuard = (req, res, next) => {
@@ -16677,8 +16806,22 @@ var adminAuthGuard = (req, res, next) => {
     return next();
   }
   const token = extractAdminToken(req);
-  if (!verifyAdminToken(token)) {
+  const full = verifyAdminTokenFull(token);
+  if (!full) {
     return res.status(401).json({ success: false, error: "Authentification Back-Office requise" });
+  }
+  const role = full.role || "superadmin";
+  if (p.startsWith("/api/admin/accounts") && role !== "superadmin") {
+    return res.status(403).json({ success: false, error: "Seul le super-administrateur peut g\xE9rer les comptes administrateurs." });
+  }
+  if (role === "viewer" && isWriteMethod) {
+    return res.status(403).json({ success: false, error: "Compte en lecture seule (r\xF4le viewer) : actions bloqu\xE9es." });
+  }
+  if (role === "moderator" && isWriteMethod) {
+    const denied = p.startsWith("/api/system/") || p === "/api/mobile/ota/publish" || p === "/api/app-config" || p === "/api/ad-config";
+    if (denied) {
+      return res.status(403).json({ success: false, error: "R\xF4le mod\xE9rateur : cette action est r\xE9serv\xE9e \xE0 l\u2019administrateur." });
+    }
   }
   return next();
 };
@@ -16936,7 +17079,7 @@ document.getElementById('f').addEventListener('submit', async (e) => {
 });
 </script></body></html>`);
   });
-  const ANALYTICS_TYPES = /* @__PURE__ */ new Set(["app_open", "play", "episode_play", "channel_play", "search", "download_start"]);
+  const ANALYTICS_TYPES = /* @__PURE__ */ new Set(["app_open", "play", "episode_play", "channel_play", "search", "download_start", "adult_play"]);
   app2.post("/api/analytics/event", (req, res) => {
     try {
       const type = String(req.body?.eventType || req.body?.type || "").trim();
@@ -16970,7 +17113,11 @@ document.getElementById('f').addEventListener('submit', async (e) => {
         onlineNow: ov.onlineNow,
         daily: ov.daily,
         topMedia,
-        leastMedia
+        leastMedia,
+        adultPlaysToday: ov.adultPlaysToday,
+        adultPlays30d: ov.adultPlays30d,
+        adultTopMedia: ov.adultTopMedia,
+        adultLeastMedia: ov.adultLeastMedia
       });
     } catch (err) {
       return res.status(500).json({ success: false, error: err.message });
@@ -18132,8 +18279,8 @@ app.use((req, res, next) => {
   });
   next();
 });
-registerAdminLoginRoutes(app);
 app.use(adminAuthGuard);
+registerAdminLoginRoutes(app);
 var activeVisitors = /* @__PURE__ */ new Map();
 app.use((req, res, next) => {
   res.header("Access-Control-Allow-Origin", "*");
@@ -26911,7 +27058,7 @@ async function scrapeYouTubeDramas(query, languageFilter = "all") {
       items.push({
         id: `yt-${vid}`,
         originalId: vid,
-        title: `${rawTitle} (YouTube)`,
+        title: rawTitle,
         originalTitle: rawTitle,
         poster: `https://i.ytimg.com/vi/${vid}/hqdefault.jpg`,
         episodesCount: 1,
@@ -27042,7 +27189,7 @@ async function scrapeYouTubeByUrl(input) {
         return {
           id: `yt-pl-${listId}`,
           originalId: listId,
-          title: `${plTitle} (YouTube)`,
+          title: plTitle,
           originalTitle: plTitle,
           poster: episodesList[0].thumbnail,
           episodesCount: episodesList.length,
@@ -27073,7 +27220,7 @@ async function scrapeYouTubeByUrl(input) {
   return {
     id: `yt-${ytId}`,
     originalId: ytId,
-    title: `${rawTitle} (YouTube)`,
+    title: rawTitle,
     originalTitle: rawTitle,
     poster: `https://i.ytimg.com/vi/${ytId}/hqdefault.jpg`,
     episodesCount: 1,
@@ -27978,7 +28125,7 @@ app.get("/api/ad-config", (req, res) => {
 });
 app.post("/api/ad-config", (req, res) => {
   try {
-    const rawPayload = req.body?.config && typeof req.body.config === "object" ? req.body.config : req.body && typeof req.body === "object" && ("enabled" in req.body || "preRoll" in req.body || "pauseBanner" in req.body || "shortsAds" in req.body || "midRoll" in req.body || "bottomOverlay" in req.body || "popUnder" in req.body || "adBlockWall" in req.body || "campaigns" in req.body) ? req.body : null;
+    const rawPayload = req.body?.config && typeof req.body.config === "object" ? req.body.config : req.body && typeof req.body === "object" && ("enabled" in req.body || "preRoll" in req.body || "pauseBanner" in req.body || "shortsAds" in req.body || "midRoll" in req.body || "bottomOverlay" in req.body || "popUnder" in req.body || "adBlockWall" in req.body || "adNetworks" in req.body || "customScripts" in req.body || "campaigns" in req.body) ? req.body : null;
     if (!rawPayload) {
       return res.status(400).json({ success: false, error: "Configuration manquante" });
     }
@@ -28506,6 +28653,8 @@ function registerOrTouchLiveSession(req, extra = {}) {
     region: loc.region,
     lat: loc.lat,
     lng: loc.lng,
+    userId: body.userId ? String(body.userId) : existing?.userId,
+    username: body.username ? String(body.username) : existing?.username,
     networkType: body.networkType || existing?.networkType || (body.net === "wifi" ? "Wi-Fi" : "5G"),
     pingMs: typeof body.pingMs === "number" ? body.pingMs : Math.floor(Math.random() * 15) + 12,
     currentScreen,
@@ -35442,6 +35591,71 @@ app.post("/api/adult/admin/scrape-categories", async (req, res) => {
     res.status(502).json({ success: false, error: err?.message || "Impossible de charger les cat\xE9gories XVideos" });
   }
 });
+var ADULT_CREATION_BLOCK_RE = /(teen|school|young|minor|underage|child|kid|loli|shota|barely|preteen|pedo|mineur|ecolier|ecoliere)/i;
+function passesAdultCreationSafety(slug, label, catPath) {
+  return isSafeAdultText(`${slug} ${label} ${catPath}`) && !ADULT_CREATION_BLOCK_RE.test(`${slug} ${label}`.replace(/[_-]+/g, " "));
+}
+function resolveAdultCatList(sourceRaw) {
+  return sourceRaw === "pornhub" ? readPornhubCategories() : readAdultCategories();
+}
+function persistAdultCatList(sourceRaw, cats) {
+  if (sourceRaw === "pornhub") writePornhubCategories(cats);
+  else writeAdultCategories(cats);
+}
+function adultCatsResponse() {
+  return {
+    categories: computeAdultCategoriesWithStats(),
+    pornhubCategories: computePornhubCategoriesWithStats()
+  };
+}
+app.post("/api/adult/admin/categories", (req, res) => {
+  const source = req.body?.source === "pornhub" ? "pornhub" : "xvideos";
+  const label = String(req.body?.label || "").trim().slice(0, 60);
+  if (!label) return res.status(400).json({ success: false, error: "Nom de cat\xE9gorie requis." });
+  let catPath = String(req.body?.path || "").trim();
+  if (!catPath) {
+    catPath = source === "pornhub" ? `/video/search?search=${encodeURIComponent(label)}` : `/?k=${encodeURIComponent(label)}`;
+  }
+  if (!catPath.startsWith("/")) catPath = "/" + catPath;
+  const slug = slugifyAdultCategory(String(req.body?.slug || label));
+  if (!slug || !passesAdultCreationSafety(slug, label, catPath)) {
+    return res.status(400).json({ success: false, error: "Cat\xE9gorie non autoris\xE9e ou nom invalide." });
+  }
+  const list = resolveAdultCatList(source);
+  if (list.some((c) => c.slug.toLowerCase() === slug)) {
+    return res.status(409).json({ success: false, error: "Cette cat\xE9gorie existe d\xE9j\xE0." });
+  }
+  list.push({ slug, label, path: catPath, thumbnail: String(req.body?.thumbnail || "") });
+  list.sort((a, b) => a.label.localeCompare(b.label, "fr"));
+  persistAdultCatList(source, list);
+  return res.json({ success: true, source, ...adultCatsResponse() });
+});
+app.put("/api/adult/admin/categories/:slug", (req, res) => {
+  const source = req.body?.source === "pornhub" || req.query?.source === "pornhub" ? "pornhub" : "xvideos";
+  const slugParam = String(req.params.slug || "").toLowerCase();
+  const list = resolveAdultCatList(source);
+  const idx = list.findIndex((c) => c.slug.toLowerCase() === slugParam);
+  if (idx < 0) return res.status(404).json({ success: false, error: "Cat\xE9gorie introuvable." });
+  const label = String(req.body?.label || list[idx].label).trim().slice(0, 60);
+  let catPath = String(req.body?.path || list[idx].path).trim();
+  if (!catPath.startsWith("/")) catPath = "/" + catPath;
+  if (!label || !passesAdultCreationSafety(list[idx].slug, label, catPath)) {
+    return res.status(400).json({ success: false, error: "Cat\xE9gorie non autoris\xE9e ou nom invalide." });
+  }
+  list[idx] = { ...list[idx], label, path: catPath, thumbnail: String(req.body?.thumbnail ?? list[idx].thumbnail ?? "") };
+  list.sort((a, b) => a.label.localeCompare(b.label, "fr"));
+  persistAdultCatList(source, list);
+  return res.json({ success: true, source, ...adultCatsResponse() });
+});
+app.delete("/api/adult/admin/categories/:slug", (req, res) => {
+  const source = req.query?.source === "pornhub" || req.body?.source === "pornhub" ? "pornhub" : "xvideos";
+  const slugParam = String(req.params.slug || "").toLowerCase();
+  const list = resolveAdultCatList(source);
+  const next = list.filter((c) => c.slug.toLowerCase() !== slugParam);
+  if (next.length === list.length) return res.status(404).json({ success: false, error: "Cat\xE9gorie introuvable." });
+  persistAdultCatList(source, next);
+  return res.json({ success: true, source, ...adultCatsResponse() });
+});
 app.post("/api/adult/admin/scrape-videos", async (req, res) => {
   try {
     const {
@@ -35491,7 +35705,10 @@ app.post("/api/adult/admin/scrape-videos", async (req, res) => {
           urlsToTry.push(`https://www.xvideos.com/?k=${encodeURIComponent(cleanQuery)}&p=${pageNum}`);
         } else {
           const cleanPath = String(categoryPath || "/c/Amateur-65").replace(/\/+$/, "");
-          if (pageNum === 0) {
+          if (cleanPath.startsWith("/?k=")) {
+            const term = decodeURIComponent(cleanPath.slice(3).split("&")[0] || "");
+            urlsToTry.push(`https://www.xvideos.com/?k=${encodeURIComponent(term)}&p=${pageNum}`);
+          } else if (pageNum === 0) {
             urlsToTry.push(`https://www.xvideos.com${cleanPath}`);
           } else {
             urlsToTry.push(`https://www.xvideos.com${cleanPath}/${pageNum}`);

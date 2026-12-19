@@ -11,6 +11,7 @@ import {
   Send,
   ChevronLeft,
   ChevronRight,
+  ShieldAlert,
   X,
 } from 'lucide-react';
 
@@ -23,6 +24,10 @@ interface OverviewData {
   daily: Array<{ date: string; count: number }>;
   topMedia: Array<{ mediaId: string; title: string; plays: number }>;
   leastMedia: Array<{ mediaId: string; title: string; plays: number }>;
+  adultPlaysToday?: number;
+  adultPlays30d?: number;
+  adultTopMedia?: Array<{ mediaId: string; title: string; plays: number }>;
+  adultLeastMedia?: Array<{ mediaId: string; title: string; plays: number }>;
 }
 
 interface RowUser {
@@ -237,6 +242,51 @@ export const AnalyticsUsersStudio: React.FC<{ showToast: (msg: string) => void }
               ))}
             </div>
           )}
+        </div>
+      </div>
+
+      {/* AdultZone analytics */}
+      <div className="bg-[#12141d] border border-rose-500/25 rounded-2xl p-5 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h3 className="font-bebas text-xl text-white tracking-wide flex items-center gap-2">
+            <ShieldAlert className="w-5 h-5 text-rose-400" />
+            ADULTZONE — VIDÉOS LES PLUS / MOINS REGARDÉES
+          </h3>
+          <span className="text-[11px] text-zinc-400">
+            Lectures adulte aujourd'hui : <strong className="text-white">{overview?.adultPlaysToday ?? 0}</strong> • 30 jours : <strong className="text-white">{overview?.adultPlays30d ?? 0}</strong>
+          </span>
+        </div>
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+          <div>
+            <p className="text-[11px] font-black text-zinc-300 uppercase tracking-wider mb-2">🏆 Les plus regardées</p>
+            {!overview?.adultTopMedia?.length ? (
+              <p className="text-xs text-zinc-500 py-4 text-center">Aucune lecture adulte enregistrée pour le moment.</p>
+            ) : (
+              <div className="space-y-2">
+                {overview.adultTopMedia.map((m, idx) => (
+                  <div key={m.mediaId} className="flex items-center justify-between p-2.5 rounded-xl bg-black/40 border border-zinc-800/60">
+                    <span className="text-xs font-bold text-white truncate pr-3"><span className="text-rose-400 font-black mr-2">{idx + 1}.</span>{m.title}</span>
+                    <span className="px-2.5 py-1 rounded-full text-[11px] font-bold bg-rose-500/10 text-rose-300 shrink-0">{m.plays} lecture{m.plays > 1 ? 's' : ''}</span>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+          <div>
+            <p className="text-[11px] font-black text-zinc-300 uppercase tracking-wider mb-2">📉 Les moins regardées</p>
+            {!overview?.adultLeastMedia?.length ? (
+              <p className="text-xs text-zinc-500 py-4 text-center">Aucune donnée.</p>
+            ) : (
+              <div className="space-y-2">
+                {overview.adultLeastMedia.map((m) => (
+                  <div key={m.mediaId} className="flex items-center justify-between p-2.5 rounded-xl bg-black/40 border border-zinc-800/60">
+                    <span className="text-xs font-bold text-zinc-300 truncate pr-3">{m.title}</span>
+                    <span className="px-2.5 py-1 rounded-full text-[11px] font-bold bg-zinc-500/10 text-zinc-400 shrink-0">{m.plays} lecture{m.plays !== 1 ? 's' : ''}</span>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
         </div>
       </div>
 

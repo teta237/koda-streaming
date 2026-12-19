@@ -433,11 +433,6 @@ export const AdultZoneScreen: React.FC<AdultZoneScreenProps> = ({
                     }
                   />
                   <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/15 to-transparent" />
-                  {(cat.videoCount || 0) > 0 && (
-                    <span className="absolute top-2 right-2 px-1.5 py-0.5 rounded bg-black/70 text-[9px] font-bold text-white/90">
-                      {cat.videoCount}
-                    </span>
-                  )}
                   <div className="absolute bottom-2 left-2.5 right-2">
                     <span className="text-[15px] font-extrabold text-white drop-shadow-md leading-tight line-clamp-1">
                       {cat.label}

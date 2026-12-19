@@ -43,12 +43,14 @@ export interface LiveSessionData {
   lng: number;
   networkType: '5G' | 'Wi-Fi' | '4G+' | 'Ethernet';
   pingMs: number;
+  userId?: string;
+  username?: string;
   currentScreen: string;
   currentActivity: 'streaming' | 'browsing' | 'searching' | 'idle';
   playingMedia?: {
     id: string;
     title: string;
-    type: 'movie' | 'series' | 'anime';
+    type: string;
     seasonNumber?: number;
     episodeNumber?: number;
     serverHost: string;
@@ -69,7 +71,7 @@ export const LiveMobileUsersDashboard: React.FC<LiveMobileUsersDashboardProps> =
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [autoRefreshInterval, setAutoRefreshInterval] = useState<number>(5); // seconds
   const [searchQuery, setSearchQuery] = useState('');
-  const [selectedActivity, setSelectedActivity] = useState<'all' | 'streaming' | 'browsing'>('all');
+  const [selectedActivity, setSelectedActivity] = useState<'all' | 'streaming' | 'browsing'>('streaming');
   const [selectedCountry, setSelectedCountry] = useState<string>('all');
   const [copiedIp, setCopiedIp] = useState<string | null>(null);
 
@@ -645,6 +647,9 @@ export const LiveMobileUsersDashboard: React.FC<LiveMobileUsersDashboardProps> =
                               <span className="font-bold text-emerald-300 flex items-center gap-1">
                                 <Play className="w-3 h-3 text-emerald-400" />
                                 {session.playingMedia?.title}
+                                {session.playingMedia?.type === 'adult' && (
+                                  <span className="px-1.5 py-0.5 rounded bg-rose-600 text-[9px] font-black text-white">18+</span>
+                                )}
                                 {session.playingMedia?.seasonNumber && (
                                   <span className="text-[10px] text-zinc-400 font-normal">
                                     (S{session.playingMedia.seasonNumber}:E{session.playingMedia.episodeNumber})

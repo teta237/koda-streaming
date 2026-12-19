@@ -566,7 +566,36 @@ export function dbGetAnalyticsOverview(): any {
   const onlineRow = db.prepare(
     `SELECT COUNT(DISTINCT COALESCE(user_id, device_id)) AS c FROM analytics_events WHERE created_at >= ? AND COALESCE(user_id, device_id) IS NOT NULL`
   ).get(now - 5 * 60000) as any;
+  // AdultZone : lectures des vidéos adultes (type 'adult_play')
+  const ADULT_TYPES = ['adult_play'];
+  let adultTitleById: Record<string, string> = {};
+  try {
+    const rows = db.prepare(`SELECT id, title FROM adult_videos`).all() as any[];
+    rows.forEach((r: any) => { adultTitleById[String(r.id)] = String(r.title || r.id); });
+  } catch {}
+  const adultTopRows = db.prepare(
+    `SELECT media_id, json_extract(payload_json, '$.title') AS title, COUNT(*) AS c FROM analytics_events
+     WHERE media_id IS NOT NULL AND media_id <> '' AND event_type IN ('adult_play')
+     GROUP BY media_id ORDER BY c DESC LIMIT 10`
+  ).all() as any[];
+  const adultCountRows = db.prepare(
+    `SELECT media_id, COUNT(*) AS c FROM analytics_events WHERE media_id IS NOT NULL AND media_id <> '' AND event_type IN ('adult_play') GROUP BY media_id`
+  ).all() as any[];
+  const adultCounts: Record<string, number> = {};
+  adultCountRows.forEach((r: any) => { adultCounts[String(r.media_id)] = Number(r.c || 0); });
+  let adultLeast: Array<{ mediaId: string; title: string; plays: number }> = [];
+  try {
+    const allAdult = db.prepare(`SELECT id, title FROM adult_videos`).all() as any[];
+    adultLeast = allAdult
+      .map((r: any) => ({ mediaId: String(r.id), title: String(r.title || r.id), plays: adultCounts[String(r.id)] || 0 }))
+      .sort((a: any, b: any) => a.plays - b.plays || a.title.localeCompare(b.title))
+      .slice(0, 10);
+  } catch {}
   return {
+    adultPlaysToday: countSince(dayStart.getTime(), ADULT_TYPES),
+    adultPlays30d: countSince(now - 30 * 86400000, ADULT_TYPES),
+    adultTopMedia: adultTopRows.map((r: any) => ({ mediaId: String(r.media_id), title: adultTitleById[String(r.media_id)] || (r.title ? String(r.title) : String(r.media_id)), plays: Number(r.c || 0) })),
+    adultLeastMedia: adultLeast,
     playsToday: countSince(dayStart.getTime(), PLAY_TYPES),
     plays7d: countSince(now - 7 * 86400000, PLAY_TYPES),
     plays30d: countSince(now - 30 * 86400000, PLAY_TYPES),
