@@ -38,7 +38,8 @@ import {
   Filter,
   SlidersHorizontal,
   Code,
-  Users
+  Users,
+  TrendingUp
 } from 'lucide-react';
 import { MediaItem, ServerSource, AudioLanguage, VideoQuality, AdSettings, Episode, Season } from '../types/streaming';
 import { safeJsonStringify } from '../utils/safeJson';
@@ -50,6 +51,7 @@ import { AdManagerStudio } from './AdManagerStudio';
 import { MobileControlStudio } from './MobileControlStudio';
 import { PushAndInAppStudio } from './PushAndInAppStudio';
 import { UsersAndModerationStudio } from './UsersAndModerationStudio';
+import { AnalyticsUsersStudio } from './AnalyticsUsersStudio';
 import { MobilePlayerIntegrationStudio } from './MobilePlayerIntegrationStudio';
 import { DramasShortsStudio } from './DramasShortsStudio';
 import { AdultZoneStudio } from './AdultZoneStudio';
@@ -76,7 +78,7 @@ export const BackOffice: React.FC<BackOfficeProps> = ({
   const [importerSubTab, setImporterSubTab] = useState<'french-manga' | 'french-stream' | 'export'>('french-manga');
 
   // Sub-tabs for Mobile & Settings Hub: 'mobile-control' | 'push' | 'ads' | 'player' | 'system'
-  const [settingsSubTab, setSettingsSubTab] = useState<'mobile-control' | 'push' | 'ads' | 'player' | 'users' | 'system'>('mobile-control');
+  const [settingsSubTab, setSettingsSubTab] = useState<'mobile-control' | 'push' | 'ads' | 'player' | 'users' | 'analytics' | 'system'>('mobile-control');
 
   // Catalog Management Filters
   const [searchQuery, setSearchQuery] = useState('');
@@ -1355,6 +1357,18 @@ export const BackOffice: React.FC<BackOfficeProps> = ({
                   <Users className="w-4 h-4" />
                   <span>5. Comptes, VIP & Modération</span>
                 </button>
+
+                <button
+                  onClick={() => setSettingsSubTab('analytics')}
+                  className={`px-4 py-2.5 rounded-xl font-bold text-xs flex items-center gap-2 transition-all cursor-pointer ${
+                    settingsSubTab === 'analytics'
+                      ? 'bg-gradient-to-r from-violet-600 to-fuchsia-600 text-white shadow-lg'
+                      : 'text-zinc-400 hover:text-white hover:bg-zinc-900'
+                  }`}
+                >
+                  <TrendingUp className="w-4 h-4" />
+                  <span>6. Analytics & Utilisateurs</span>
+                </button>
               </div>
 
               {/* Render Selected Sub-Module */}
@@ -1415,6 +1429,10 @@ export const BackOffice: React.FC<BackOfficeProps> = ({
 
               {settingsSubTab === 'users' && (
                 <UsersAndModerationStudio showToast={showToast} />
+              )}
+
+              {settingsSubTab === 'analytics' && (
+                <AnalyticsUsersStudio showToast={showToast} />
               )}
             </div>
           )}

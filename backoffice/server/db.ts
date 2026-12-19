@@ -170,6 +170,17 @@ export function getDb(): Database.Database {
       updated_at INTEGER NOT NULL,
       PRIMARY KEY (user_id, media_id, episode_id)
     );
+
+    CREATE TABLE IF NOT EXISTS user_notifications (
+      id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL,
+      title TEXT NOT NULL,
+      body TEXT DEFAULT '',
+      type TEXT DEFAULT 'info',
+      is_read INTEGER DEFAULT 0,
+      created_at INTEGER NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_user_notif ON user_notifications(user_id, is_read, created_at);
   `);
 
   _db = db;
@@ -499,6 +510,71 @@ export function dbLogAnalyticsEvent(
         Date.now()
       );
   } catch {}
+}
+
+
+export function dbInsertUserNotification(n: { id: string; userId: string; title: string; body?: string; type?: string }): void {
+  try {
+    getDb()
+      .prepare(`INSERT INTO user_notifications (id, user_id, title, body, type, is_read, created_at) VALUES (?, ?, ?, ?, ?, 0, ?)`)
+      .run(String(n.id), String(n.userId), String(n.title), String(n.body || ''), String(n.type || 'info'), Date.now());
+  } catch {}
+}
+
+export function dbGetUserNotifications(userId: string, limit = 20): any[] {
+  try {
+    const rows = getDb()
+      .prepare(`SELECT * FROM user_notifications WHERE user_id = ? AND is_read = 0 ORDER BY created_at DESC LIMIT ?`)
+      .all(String(userId), Math.max(1, Math.min(100, Number(limit) || 20))) as any[];
+    return rows.map((r) => ({ id: String(r.id), title: String(r.title), body: String(r.body || ''), type: String(r.type || 'info'), createdAt: Number(r.created_at) }));
+  } catch {
+    return [];
+  }
+}
+
+export function dbMarkUserNotificationRead(id: string, userId: string): void {
+  try {
+    getDb().prepare(`UPDATE user_notifications SET is_read = 1 WHERE id = ? AND user_id = ?`).run(String(id), String(userId));
+  } catch {}
+}
+
+export function dbGetAnalyticsOverview(): any {
+  const db = getDb();
+  const now = Date.now();
+  const dayStart = new Date(); dayStart.setHours(0, 0, 0, 0);
+  const countSince = (ms: number, types: string[]) => {
+    const placeholders = types.map(() => '?').join(',');
+    const row = db.prepare(`SELECT COUNT(*) AS c FROM analytics_events WHERE event_type IN (${placeholders}) AND created_at >= ?`).get(...types, ms) as any;
+    return Number(row?.c || 0);
+  };
+  const PLAY_TYPES = ['play', 'episode_play', 'channel_play'];
+  const dailyRows = db.prepare(
+    `SELECT date(created_at/1000, 'unixepoch') AS d, COUNT(*) AS c FROM analytics_events WHERE created_at >= ? GROUP BY d ORDER BY d`
+  ).all(now - 14 * 86400000) as any[];
+  const topRows = db.prepare(
+    `SELECT media_id, json_extract(payload_json, '$.title') AS title, COUNT(*) AS c FROM analytics_events
+     WHERE media_id IS NOT NULL AND media_id <> '' AND event_type IN ('play','episode_play','channel_play')
+     GROUP BY media_id ORDER BY c DESC LIMIT 10`
+  ).all() as any[];
+  const countRows = db.prepare(
+    `SELECT media_id, COUNT(*) AS c FROM analytics_events
+     WHERE media_id IS NOT NULL AND media_id <> '' AND event_type IN ('play','episode_play','channel_play')
+     GROUP BY media_id`
+  ).all() as any[];
+  const mediaCounts: Record<string, number> = {};
+  countRows.forEach((r: any) => { mediaCounts[String(r.media_id)] = Number(r.c || 0); });
+  const onlineRow = db.prepare(
+    `SELECT COUNT(DISTINCT COALESCE(user_id, device_id)) AS c FROM analytics_events WHERE created_at >= ? AND COALESCE(user_id, device_id) IS NOT NULL`
+  ).get(now - 5 * 60000) as any;
+  return {
+    playsToday: countSince(dayStart.getTime(), PLAY_TYPES),
+    plays7d: countSince(now - 7 * 86400000, PLAY_TYPES),
+    plays30d: countSince(now - 30 * 86400000, PLAY_TYPES),
+    onlineNow: Number(onlineRow?.c || 0),
+    daily: dailyRows.map((r: any) => ({ date: String(r.d), count: Number(r.c || 0) })),
+    topMedia: topRows.map((r: any) => ({ mediaId: String(r.media_id), title: r.title ? String(r.title) : String(r.media_id), plays: Number(r.c || 0) })),
+    mediaCounts,
+  };
 }
 
 export function dbLogEntitlement(entry: {

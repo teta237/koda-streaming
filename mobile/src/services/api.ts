@@ -398,6 +398,21 @@ export async function authenticateAccount(
   return res;
 }
 
+export async function requestPasswordReset(email: string): Promise<{ ok: boolean; data: any }> {
+  return resilientJsonRequest('/api/auth/forgot-password', { method: 'POST', body: { email } });
+}
+
+export async function resetPasswordWithCode(
+  email: string,
+  code: string,
+  newPassword: string
+): Promise<{ ok: boolean; data: any }> {
+  return resilientJsonRequest('/api/auth/reset-with-code', {
+    method: 'POST',
+    body: { email, code, newPassword },
+  });
+}
+
 export async function fetchPaymentConfig(): Promise<{
   success: boolean;
   provider: string;

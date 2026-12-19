@@ -51,6 +51,7 @@ import { subscribeActiveDownloads } from './services/videoDownloader';
 import { getOfflineDownloads } from './services/downloadsDb';
 import { EndOfPlayModal } from './components/EndOfPlayModal';
 import { AccountDrawer, AuthUser } from './components/AccountDrawer';
+import { trackEvent } from './services/analytics';
 import { SideNavigationDrawer } from './components/SideNavigationDrawer';
 import { AdultZoneGateModal } from './components/AdultZoneGateModal';
 import { NotificationsDrawer, AppNotificationItem } from './components/NotificationsDrawer';
@@ -386,6 +387,38 @@ export const App: React.FC = () => {
     syncAccount();
     const timer = setInterval(syncAccount, 25000);
     return () => clearInterval(timer);
+  }, [authUser?.id]);
+
+  useEffect(() => { trackEvent('app_open'); }, []);
+
+  // Notifications ciblées d'un administrateur (polling 60s quand connecté)
+  useEffect(() => {
+    if (!authUser?.id) return;
+    let cancelled = false;
+    const poll = async () => {
+      try {
+        const base = getBaseApiUrl();
+        const token = getAuthToken();
+        const res = await fetch(`${base}/api/notifications/mine?limit=10`, {
+          headers: token ? { Authorization: `Bearer ${token}` } : undefined,
+        });
+        if (!res.ok) return;
+        const data = await res.json().catch(() => ({}));
+        const list = Array.isArray(data.notifications) ? data.notifications : [];
+        for (const n of list) {
+          if (cancelled) return;
+          pushAppNotification({ id: n.id, title: n.title, body: n.body || '', type: n.type === 'vip' ? 'vip' : 'info' });
+          fetch(`${base}/api/notifications/read`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+            body: JSON.stringify({ id: n.id }),
+          }).catch(() => {});
+        }
+      } catch {}
+    };
+    poll();
+    const t = setInterval(poll, 60000);
+    return () => { cancelled = true; clearInterval(t); };
   }, [authUser?.id]);
 
   useEffect(() => {

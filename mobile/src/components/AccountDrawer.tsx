@@ -15,7 +15,7 @@ import {
   DownloadCloud,
   ChevronRight,
 } from 'lucide-react';
-import { authenticateAccount } from '../services/api';
+import { authenticateAccount, requestPasswordReset, resetPasswordWithCode } from '../services/api';
 
 export interface AuthUser {
   id: string;
@@ -84,7 +84,11 @@ export const AccountDrawer: React.FC<AccountDrawerProps> = ({
   historyCount,
   favoritesCount,
 }) => {
-  const [authMode, setAuthMode] = useState<'register' | 'login' | null>(null);
+  const [authMode, setAuthMode] = useState<'register' | 'login' | 'reset' | null>(null);
+  const [resetCode, setResetCode] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
+  const [resetSent, setResetSent] = useState(false);
+  const [resetMsg, setResetMsg] = useState<string | null>(null);
   const [username, setUsername] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -105,7 +109,7 @@ export const AccountDrawer: React.FC<AccountDrawerProps> = ({
     setIsSubmitting(true);
     try {
       const payload = authMode === 'register' ? { username, email, password } : { email, password };
-      const { ok, data } = await authenticateAccount(authMode || 'login', payload);
+      const { ok, data } = await authenticateAccount(authMode === 'register' ? 'register' : 'login', payload);
       if (!ok || !data?.success || !data?.user) {
         setAuthError(data?.error || 'Erreur lors de la connexion.');
         return;
@@ -117,6 +121,44 @@ export const AccountDrawer: React.FC<AccountDrawerProps> = ({
       setUsername('');
       setEmail('');
       setPassword('');
+    } catch {
+      setAuthError('Serveur inaccessible. Réessayez.');
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  const handleResetSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setAuthError(null);
+    setResetMsg(null);
+    setIsSubmitting(true);
+    try {
+      if (!resetSent) {
+        const { ok, data } = await requestPasswordReset(email.trim());
+        if (!ok || !data?.success) {
+          setAuthError(data?.error || 'Erreur lors de l’envoi du code.');
+          return;
+        }
+        setResetSent(true);
+        setResetMsg(data.message || 'Un code à 6 chiffres vient d’être envoyé à votre adresse e-mail (valide 1 heure).');
+        return;
+      }
+      if (password !== confirmPassword) {
+        setAuthError('Les mots de passe ne correspondent pas.');
+        return;
+      }
+      const { ok, data } = await resetPasswordWithCode(email.trim(), resetCode.trim(), password);
+      if (!ok || !data?.success) {
+        setAuthError(data?.error || 'Code invalide ou expiré.');
+        return;
+      }
+      setResetMsg(data.message || 'Mot de passe réinitialisé. Connectez-vous avec le nouveau.');
+      setResetSent(false);
+      setResetCode('');
+      setPassword('');
+      setConfirmPassword('');
+      setAuthMode('login');
     } catch {
       setAuthError('Serveur inaccessible. Réessayez.');
     } finally {
@@ -210,7 +252,7 @@ export const AccountDrawer: React.FC<AccountDrawerProps> = ({
           </div>
 
           {/* FORMULAIRE CONNEXION RAPIDE (Uniquement si l'utilisateur clique sur "Connexion") */}
-          {authMode && !authUser && (
+          {authMode && authMode !== 'reset' && !authUser && (
             <form onSubmit={handleAuthSubmit} className="p-3.5 rounded-2xl bg-[#121824] border border-white/20 space-y-2.5">
               <div className="flex items-center justify-between">
                 <span className="text-xs font-black text-white">
@@ -249,7 +291,18 @@ export const AccountDrawer: React.FC<AccountDrawerProps> = ({
                 className="w-full bg-black/50 border border-white/15 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-white/40"
               />
 
+              {authMode === 'login' && (
+                <button
+                  type="button"
+                  onClick={() => { setAuthError(null); setResetMsg(null); setResetSent(false); setAuthMode('reset'); }}
+                  className="text-[11px] text-amber-300 hover:text-amber-200 font-bold cursor-pointer"
+                >
+                  Mot de passe oublié ?
+                </button>
+              )}
+
               {authError && <p className="text-[11px] text-rose-400 font-bold">{authError}</p>}
+              {resetMsg && <p className="text-[11px] text-emerald-300 font-bold">{resetMsg}</p>}
 
               <button
                 type="submit"
@@ -261,6 +314,79 @@ export const AccountDrawer: React.FC<AccountDrawerProps> = ({
                   : authMode === 'register'
                     ? 'Créer mon compte'
                     : 'Se connecter'}
+              </button>
+            </form>
+          )}
+
+          {/* FORMULAIRE MOT DE PASSE OUBLIÉ */}
+          {authMode === 'reset' && !authUser && (
+            <form onSubmit={handleResetSubmit} className="p-3.5 rounded-2xl bg-[#121824] border border-white/20 space-y-2.5">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-black text-white">Mot de passe oublié</span>
+                <button type="button" onClick={() => { setAuthMode('login'); setAuthError(null); setResetMsg(null); }} className="text-slate-400 hover:text-white cursor-pointer">
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+              <p className="text-[11px] text-slate-400 leading-relaxed">
+                {resetSent
+                  ? 'Entrez le code à 6 chiffres reçu par e-mail, puis votre nouveau mot de passe.'
+                  : 'Entrez l’adresse e-mail de votre compte : vous recevrez un code de réinitialisation (valide 1 heure).'}
+              </p>
+              <input
+                type="email"
+                required
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                placeholder="Adresse e-mail"
+                className="w-full bg-black/50 border border-white/15 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-white/40"
+              />
+              {resetSent && (
+                <>
+                  <input
+                    type="text"
+                    required
+                    inputMode="numeric"
+                    maxLength={6}
+                    value={resetCode}
+                    onChange={(e) => setResetCode(e.target.value.replace(/[^0-9]/g, ''))}
+                    placeholder="Code à 6 chiffres"
+                    className="w-full bg-black/50 border border-white/15 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-white/40 tracking-[0.3em] text-center font-black"
+                  />
+                  <input
+                    type="password"
+                    required
+                    minLength={4}
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    placeholder="Nouveau mot de passe (4+ caractères)"
+                    className="w-full bg-black/50 border border-white/15 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-white/40"
+                  />
+                  <input
+                    type="password"
+                    required
+                    minLength={4}
+                    value={confirmPassword}
+                    onChange={(e) => setConfirmPassword(e.target.value)}
+                    placeholder="Confirmer le nouveau mot de passe"
+                    className="w-full bg-black/50 border border-white/15 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-white/40"
+                  />
+                </>
+              )}
+              {authError && <p className="text-[11px] text-rose-400 font-bold">{authError}</p>}
+              {resetMsg && <p className="text-[11px] text-emerald-300 font-bold">{resetMsg}</p>}
+              <button
+                type="submit"
+                disabled={isSubmitting}
+                className="w-full py-2.5 rounded-xl bg-white text-black font-black text-xs cursor-pointer disabled:opacity-60"
+              >
+                {isSubmitting ? 'Chargement...' : resetSent ? 'Réinitialiser le mot de passe' : 'Recevoir le code par e-mail'}
+              </button>
+              <button
+                type="button"
+                onClick={() => { setAuthMode('login'); setAuthError(null); setResetMsg(null); }}
+                className="w-full text-[11px] text-slate-300 hover:text-white font-bold cursor-pointer"
+              >
+                Retour à la connexion
               </button>
             </form>
           )}

@@ -10,6 +10,7 @@ import {
   likeRealComment,
   RealComment,
 } from '../services/api';
+import { trackEvent } from '../services/analytics';
 import { setNativeOrientation } from '../services/otaUpdate';
 import { getUserSettings, resolveMaxHlsHeightCap } from '../services/userSettings';
 import { extractStreamLocally } from '../services/nativeStreamExtractor';
@@ -438,17 +439,8 @@ export const MediaDetailScreen: React.FC<MediaDetailScreenProps> = ({
       ...(selectedEpisode?.embedUrl && selectedEpisode.embedUrl !== selectedEpisode?.directVideoUrl ? [{ embedUrl: selectedEpisode.embedUrl, name: /vostfr/i.test(selectedEpisode.embedUrl) ? 'VOSTFR' : 'VF' }] : []),
       ...epServers,
     ];
-    const mediaServers = activeMedia.servers || [];
-    const allServers = [
-      ...epLevelServers,
-      ...mediaServers.filter((ms) => {
-        const mu = ms.embedUrl || ms.directUrl || '';
-        return urlMatchesEpisode(mu, epNumForFilter) && !epLevelServers.some((es) => (es.embedUrl || es.directUrl) === mu);
-      }),
-    ];
 
-    const primaryLangServers = allServers.filter((s) => detectServerLanguage(s) === selectedLanguage);
-    const fallbackLangServers = allServers.filter((s) => detectServerLanguage(s) !== selectedLanguage);
+    const mediaServers = activeMedia.servers || [];
 
     const scoreCandidate = (u: string) => {
       const l = u.toLowerCase();
@@ -475,21 +467,38 @@ export const MediaDetailScreen: React.FC<MediaDetailScreenProps> = ({
       return [...raw].sort((a, b) => scoreCandidate(a) - scoreCandidate(b));
     };
 
-    const primaryLangUrls = extractUniqueUrls(primaryLangServers);
-    const fallbackLangUrls = extractUniqueUrls(fallbackLangServers);
+    // PALIERS STRICTS : les URLs de l'épisode passent AVANT celles de la série dans la même
+    // langue, et le tri par score ne s'applique qu'à l'intérieur de chaque palier.
+    // (Avant : le tri global faisait gagner l'URL "série" de l'épisode 1 sur tous les épisodes.)
+    const isPrimaryLang = (srv: any) => detectServerLanguage(srv) === selectedLanguage;
+    const epPrimaryUrls = extractUniqueUrls(epLevelServers.filter(isPrimaryLang));
+    const epFallbackUrls = extractUniqueUrls(epLevelServers.filter((srv) => !isPrimaryLang(srv)));
+    const mediaPrimaryUrls = extractUniqueUrls(mediaServers.filter((ms) => isPrimaryLang(ms) && urlMatchesEpisode(ms.embedUrl || ms.directUrl || '', epNumForFilter)));
+    const mediaFallbackUrls = extractUniqueUrls(mediaServers.filter((ms) => !isPrimaryLang(ms) && urlMatchesEpisode(ms.embedUrl || ms.directUrl || '', epNumForFilter)));
+    const mergeDedupe = (...lists: string[][]) => {
+      const seen = new Set<string>();
+      const out: string[] = [];
+      for (const l of lists) for (const u of l) if (!seen.has(u)) { seen.add(u); out.push(u); }
+      return out;
+    };
+    const primaryLangUrls = mergeDedupe(epPrimaryUrls, mediaPrimaryUrls);
+    const fallbackLangUrls = mergeDedupe(epFallbackUrls, mediaFallbackUrls);
 
-    // Push episode/media directVideoUrl only into the matching language bucket (and after better Anime-Sama hosts)
+    // Push episode/media directVideoUrl into the EPISODE tier bucket only (no cross-tier sort)
     const directFallbackUrl = selectedEpisode?.directVideoUrl || (urlMatchesEpisode(activeMedia.directVideoUrl || '', epNumForFilter) ? (activeMedia.directVideoUrl || '') : '');
     if (directFallbackUrl && directFallbackUrl.startsWith('http') && !directFallbackUrl.includes('/sample.mp4')) {
       const directIsVost = /vostfr/i.test(directFallbackUrl);
       const belongsToPrimary =
         (selectedLanguage === 'VOSTFR' && directIsVost) ||
         (selectedLanguage === 'VF' && !directIsVost);
-      if (belongsToPrimary && !primaryLangUrls.includes(directFallbackUrl)) {
-        primaryLangUrls.push(directFallbackUrl);
-        primaryLangUrls.sort((a, b) => scoreCandidate(a) - scoreCandidate(b));
-      } else if (!belongsToPrimary && !fallbackLangUrls.includes(directFallbackUrl)) {
-        fallbackLangUrls.push(directFallbackUrl);
+      const epBucket = belongsToPrimary ? epPrimaryUrls : epFallbackUrls;
+      const allBucket = belongsToPrimary ? primaryLangUrls : fallbackLangUrls;
+      if (!allBucket.includes(directFallbackUrl)) {
+        epBucket.push(directFallbackUrl);
+        epBucket.sort((a, b) => scoreCandidate(a) - scoreCandidate(b));
+        const merged = mergeDedupe(belongsToPrimary ? epPrimaryUrls : epFallbackUrls, belongsToPrimary ? mediaPrimaryUrls : mediaFallbackUrls);
+        allBucket.length = 0;
+        allBucket.push(...merged);
       }
     }
 
@@ -683,6 +692,18 @@ export const MediaDetailScreen: React.FC<MediaDetailScreenProps> = ({
       isCancelled = true;
     };
   }, [media.id, selectedEpisode?.id, selectedLanguage, isHydrated, hydratedMedia]);
+
+  const lastTrackedPlayRef = useRef<string>('');
+  useEffect(() => {
+    if (!resolvedStreamUrl) return;
+    const key = selectedEpisode ? `${media.id}-${selectedEpisode.id}` : media.id;
+    if (lastTrackedPlayRef.current === key) return;
+    lastTrackedPlayRef.current = key;
+    trackEvent('play', {
+      mediaId: media.id,
+      title: selectedEpisode ? `${media.title} — Épisode ${selectedEpisode.episodeNumber}` : media.title,
+    });
+  }, [resolvedStreamUrl, selectedEpisode?.id, media.id, media.title]);
 
   // Silent inline automatic failover to next backup server / proxy (NEVER auto-enlarges to fullscreen!)
   const switchToNextBackupServer = async (): Promise<boolean> => {

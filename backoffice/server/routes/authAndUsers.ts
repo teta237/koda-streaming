@@ -18,6 +18,10 @@ import {
   dbReadCommentsMap,
   dbReadRecentPaymentTxs,
   dbReadUsers,
+  dbGetAnalyticsOverview,
+  dbGetUserNotifications,
+  dbInsertUserNotification,
+  dbMarkUserNotificationRead,
   dbSaveCommentsForMedia,
   dbUpdatePaymentTxStatus,
   dbUpsertUser,
@@ -190,6 +194,194 @@ export function registerAuthAndUserRoutes(app: express.Express, deps: AuthRoutes
       entitlements: publicUser.entitlements,
     });
   });
+
+  // --- Réinitialisation mot de passe (code 6 chiffres + lien, valides 1h) ---
+  const sha256hex = (v: string) => crypto.createHash('sha256').update(String(v)).digest('hex');
+  async function sendResetEmail(emailAddr: string, code: string, link: string): Promise<boolean> {
+    const smtpUser = (process.env.SMTP_USER || process.env.GMAIL_USER || '').trim();
+    const smtpPass = (process.env.SMTP_PASS || process.env.GMAIL_APP_PASSWORD || '').trim();
+    if (!smtpUser || !smtpPass) {
+      console.log(`[AUTH-DEV] Reset mot de passe pour ${emailAddr} — lien: ${link} — code: ${code}`);
+      return false;
+    }
+    try {
+      const nodemailer = (await import('nodemailer')).default;
+      const port = Number(process.env.SMTP_PORT || 465);
+      const transporter = nodemailer.createTransport({
+        host: process.env.SMTP_HOST || 'smtp.gmail.com',
+        port,
+        secure: port === 465,
+        auth: { user: smtpUser, pass: smtpPass },
+      });
+      await transporter.sendMail({
+        from: process.env.SMTP_FROM || smtpUser,
+        to: emailAddr,
+        subject: 'Koda — Réinitialisation de votre mot de passe',
+        text: `Bonjour,\n\nVotre code de réinitialisation Koda est : ${code}\n\nOu ouvrez ce lien (valide 1 heure) :\n${link}\n\nSi vous n'avez pas demandé ce changement, ignorez cet email.`,
+      });
+      return true;
+    } catch (e: any) {
+      console.error('[AUTH] échec envoi email reset:', e?.message || e);
+      return false;
+    }
+  }
+  const applyPasswordReset = (user: any, newPassword: string) => {
+    dbUpsertUser({ ...user, passwordHash: hashPassword(newPassword), resetTokenHash: '', resetCodeHash: '', resetExpiresAt: 0, resetAttempts: 0 });
+  };
+
+  app.post('/api/auth/forgot-password', async (req, res) => {
+    const email = String(req.body?.email || '').trim().toLowerCase();
+    const succeed = () => res.json({ success: true, message: 'Si un compte existe avec cet email, un code de réinitialisation vient de lui être envoyé.' });
+    if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      return res.status(400).json({ success: false, error: 'Adresse e-mail invalide.' });
+    }
+    const user: any = dbGetUserByEmail(email);
+    if (!user || user.status === 'banned') return succeed();
+    const token = crypto.randomBytes(32).toString('hex');
+    const code = String(Math.floor(100000 + Math.random() * 900000));
+    const expires = Date.now() + 3600000;
+    dbUpsertUser({ ...user, resetTokenHash: sha256hex(token), resetCodeHash: sha256hex(code), resetExpiresAt: expires, resetAttempts: 0 });
+    const proto = String(req.headers['x-forwarded-proto'] || (req.secure ? 'https' : 'http')).split(',')[0].trim();
+    const host = String(req.headers['x-forwarded-host'] || req.headers.host || 'localhost');
+    const link = `${proto}://${host}/api/auth/reset-password?token=${token}`;
+    await sendResetEmail(email, code, link);
+    return succeed();
+  });
+
+  app.post('/api/auth/reset-password', (req, res) => {
+    const token = String(req.body?.token || '').trim();
+    const newPassword = String(req.body?.newPassword || '');
+    if (newPassword.length < 4) return res.status(400).json({ success: false, error: 'Mot de passe trop court (4+ caractères).' });
+    if (!token) return res.status(400).json({ success: false, error: 'Lien invalide ou expiré.' });
+    const hash = sha256hex(token);
+    const user: any = dbReadUsers().find((u: any) => u.resetTokenHash && u.resetTokenHash === hash);
+    if (!user || !user.resetExpiresAt || Date.now() > Number(user.resetExpiresAt)) {
+      return res.status(400).json({ success: false, error: 'Lien invalide ou expiré. Redemandez un code.' });
+    }
+    applyPasswordReset(user, newPassword);
+    return res.json({ success: true, message: 'Mot de passe réinitialisé. Connectez-vous.' });
+  });
+
+  app.post('/api/auth/reset-with-code', (req, res) => {
+    const email = String(req.body?.email || '').trim().toLowerCase();
+    const code = String(req.body?.code || '').trim();
+    const newPassword = String(req.body?.newPassword || '');
+    if (newPassword.length < 4) return res.status(400).json({ success: false, error: 'Mot de passe trop court (4+ caractères).' });
+    const user: any = dbGetUserByEmail(email);
+    if (!user || !user.resetCodeHash) return res.status(400).json({ success: false, error: 'Code invalide ou expiré.' });
+    if (Number(user.resetAttempts || 0) >= 5) {
+      dbUpsertUser({ ...user, resetTokenHash: '', resetCodeHash: '', resetExpiresAt: 0, resetAttempts: 0 });
+      return res.status(400).json({ success: false, error: 'Trop de tentatives. Redemandez un code.' });
+    }
+    if (!user.resetExpiresAt || Date.now() > Number(user.resetExpiresAt)) {
+      return res.status(400).json({ success: false, error: 'Code expiré. Redemandez un code.' });
+    }
+    if (sha256hex(code) !== String(user.resetCodeHash)) {
+      dbUpsertUser({ ...user, resetAttempts: Number(user.resetAttempts || 0) + 1 });
+      return res.status(400).json({ success: false, error: 'Code incorrect.' });
+    }
+    applyPasswordReset(user, newPassword);
+    return res.json({ success: true, message: 'Mot de passe réinitialisé. Connectez-vous.' });
+  });
+
+  app.get('/api/auth/reset-password', (req, res) => {
+    const token = String(req.query.token || '').replace(/"/g, '&quot;');
+    res.set('Content-Type', 'text/html; charset=utf-8');
+    res.send(`<!doctype html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Koda — Nouveau mot de passe</title>
+<style>body{margin:0;background:#070a11;color:#fff;font-family:system-ui,sans-serif;display:flex;min-height:100vh;align-items:center;justify-content:center;padding:20px}.card{width:100%;max-width:360px;background:#121824;border:1px solid rgba(255,255,255,.12);border-radius:20px;padding:24px}h1{font-size:19px;margin:0 0 6px}p{color:#94a3b8;font-size:13px}label{display:block;font-size:12px;font-weight:700;margin:14px 0 6px}input{width:100%;box-sizing:border-box;background:#000;border:1px solid rgba(255,255,255,.18);border-radius:12px;padding:12px;color:#fff}button{width:100%;margin-top:18px;background:#f59e0b;color:#000;font-weight:900;border:0;border-radius:12px;padding:13px;cursor:pointer}#msg{margin-top:12px;font-size:13px;font-weight:700}</style></head>
+<body><form class="card" id="f"><h1>Nouveau mot de passe</h1><p>Choisissez un nouveau mot de passe pour votre compte Koda.</p>
+<label>Nouveau mot de passe</label><input id="p1" type="password" minlength="4" required>
+<label>Confirmer</label><input id="p2" type="password" minlength="4" required>
+<button type="submit">Réinitialiser le mot de passe</button><div id="msg"></div></form>
+<script>
+document.getElementById('f').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const msg = document.getElementById('msg');
+  const p1 = document.getElementById('p1').value, p2 = document.getElementById('p2').value;
+  if (p1 !== p2) { msg.style.color = '#fb7185'; msg.textContent = 'Les mots de passe ne correspondent pas.'; return; }
+  try {
+    const r = await fetch('/api/auth/reset-password', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ token: ${JSON.stringify(token)}, newPassword: p1 }) });
+    const d = await r.json().catch(() => ({}));
+    msg.style.color = d.success ? '#34d399' : '#fb7185';
+    msg.textContent = d.message || d.error || 'Erreur.';
+  } catch { msg.style.color = '#fb7185'; msg.textContent = 'Erreur réseau.'; }
+});
+</script></body></html>`);
+  });
+
+  // --- Analytics d'usage (ingestion publique, lecture admin) ---
+  const ANALYTICS_TYPES = new Set(['app_open', 'play', 'episode_play', 'channel_play', 'search', 'download_start']);
+  app.post('/api/analytics/event', (req, res) => {
+    try {
+      const type = String(req.body?.eventType || req.body?.type || '').trim();
+      if (!ANALYTICS_TYPES.has(type)) return res.json({ success: true });
+      const jwtUser = extractUserJwt(req as any);
+      const userId = String(req.body?.userId || jwtUser?.sub || '') || undefined;
+      const deviceId = String(req.body?.deviceId || req.headers['x-device-id'] || '') || undefined;
+      const mediaId = String(req.body?.mediaId || '') || undefined;
+      const title = String(req.body?.title || '').slice(0, 160);
+      dbLogAnalyticsEvent(type, { deviceId, userId, mediaId, payload: title ? { title } : undefined });
+    } catch {}
+    return res.json({ success: true });
+  });
+
+  app.get('/api/admin/analytics/overview', (req, res) => {
+    try {
+      const ov = dbGetAnalyticsOverview();
+      const catalog = deps.readCatalogDb();
+      const titleById = new Map<string, string>();
+      (Array.isArray(catalog) ? catalog : []).forEach((m: any) => { if (m?.id) titleById.set(String(m.id), String(m.title || m.id)); });
+      const topMedia = ov.topMedia.map((t: any) => ({ mediaId: t.mediaId, title: titleById.get(t.mediaId) || t.title || t.mediaId, plays: t.plays }));
+      const leastMedia = (Array.isArray(catalog) ? catalog : [])
+        .map((m: any) => ({ mediaId: String(m.id), title: String(m.title || m.id), plays: ov.mediaCounts[String(m.id)] || 0 }))
+        .sort((a: any, b: any) => a.plays - b.plays)
+        .slice(0, 10);
+      return res.json({
+        success: true,
+        usersTotal: dbReadUsers().length,
+        playsToday: ov.playsToday,
+        plays7d: ov.plays7d,
+        plays30d: ov.plays30d,
+        onlineNow: ov.onlineNow,
+        daily: ov.daily,
+        topMedia,
+        leastMedia,
+      });
+    } catch (err: any) {
+      return res.status(500).json({ success: false, error: err.message });
+    }
+  });
+
+  app.post('/api/admin/users/:id/notify', (req, res) => {
+    const userId = String(req.params.id || '');
+    const user: any = dbGetUserById(userId);
+    if (!user) return res.status(404).json({ success: false, error: 'Utilisateur introuvable.' });
+    const title = String(req.body?.title || '').trim().slice(0, 120);
+    const body = String(req.body?.body || '').trim().slice(0, 500);
+    if (!title) return res.status(400).json({ success: false, error: 'Titre requis.' });
+    const id = `notif_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+    dbInsertUserNotification({ id, userId, title, body, type: 'direct' });
+    try { broadcastMobileSync('user_notification', { userId, notificationId: id, title, body }); } catch {}
+    return res.json({ success: true, id });
+  });
+
+  app.get('/api/notifications/mine', (req, res) => {
+    const jwt: any = extractUserJwt(req as any);
+    const userId = String(jwt?.sub || req.query.userId || '');
+    if (!userId) return res.status(401).json({ success: false, error: 'Authentification requise.' });
+    const list = dbGetUserNotifications(userId, Number(req.query.limit || 20) || 20);
+    return res.json({ success: true, notifications: list });
+  });
+
+  app.post('/api/notifications/read', (req, res) => {
+    const jwt: any = extractUserJwt(req as any);
+    const userId = String(jwt?.sub || req.body?.userId || '');
+    const id = String(req.body?.id || '');
+    if (!userId || !id) return res.status(401).json({ success: false, error: 'Authentification requise.' });
+    dbMarkUserNotificationRead(id, userId);
+    return res.json({ success: true });
+  });
+
 
   app.post('/api/auth/login', async (req, res) => {
     const { email, password } = req.body || {};
@@ -1269,17 +1461,35 @@ export function registerAuthAndUserRoutes(app: express.Express, deps: AuthRoutes
   });
 
   // --- ADMIN: Users & Moderation (Protected by adminAuthGuard) ---
-  app.get('/api/admin/users', (_req, res) => {
+  app.get('/api/admin/users', (req, res) => {
     const appConfig = readAppConfig();
-    const users = dbReadUsers();
+    let users = dbReadUsers();
+    const q = String(req.query.q || '').trim().toLowerCase();
+    if (q) users = users.filter((u: any) => `${u.username} ${u.email}`.toLowerCase().includes(q));
     const formatted = users
       .map((u) => formatPublicUser(u, appConfig))
       .sort((a, b) => new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime());
-    res.json({
+    const vipCount = formatted.filter((u) => u.vipActive).length;
+    const bannedCount = formatted.filter((u) => u.status === 'banned').length;
+    // Pagination optionnelle (?page=&pageSize=) ; sans paramètres, retourne tout (compat UI existante)
+    if (req.query.page !== undefined || req.query.pageSize !== undefined) {
+      const page = Math.max(1, Number(req.query.page || 1) || 1);
+      const pageSize = Math.max(5, Math.min(200, Number(req.query.pageSize || 25) || 25));
+      return res.json({
+        success: true,
+        total: formatted.length,
+        vipCount,
+        bannedCount,
+        page,
+        pageSize,
+        users: formatted.slice((page - 1) * pageSize, page * pageSize),
+      });
+    }
+    return res.json({
       success: true,
       total: formatted.length,
-      vipCount: formatted.filter((u) => u.vipActive).length,
-      bannedCount: formatted.filter((u) => u.status === 'banned').length,
+      vipCount,
+      bannedCount,
       users: formatted,
     });
   });

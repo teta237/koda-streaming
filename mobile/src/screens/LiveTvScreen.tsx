@@ -22,6 +22,7 @@ import {
 } from 'lucide-react';
 import Hls from 'hls.js';
 import { getBaseApiUrl } from '../services/api';
+import { trackEvent } from '../services/analytics';
 import { AppLanguage } from '../services/userSettings';
 
 export interface LiveTvConfig {
@@ -274,6 +275,7 @@ const LiveTvFull: React.FC<{ lang: AppLanguage; onBack: () => void }> = ({ lang,
   const [playerError, setPlayerError] = useState('');
   const [isPlayingUI, setIsPlayingUI] = useState(false);
   const [theatre, setTheatre] = useState(false);
+  const lastTrackedChannelRef = useRef<string>('');
   const [badMap, setBadMap] = useState<Record<string, number>>(() => {
     try { return JSON.parse(localStorage.getItem(LIVETV_BAD_KEY) || '{}'); } catch { return {}; }
   });
@@ -587,6 +589,10 @@ const LiveTvFull: React.FC<{ lang: AppLanguage; onBack: () => void }> = ({ lang,
               onClick={togglePlay}
               onPlaying={() => {
                 setPlayerLoading(false); setIsPlayingUI(true); setPlayerError('');
+                if (playing && lastTrackedChannelRef.current !== playing.id) {
+                  lastTrackedChannelRef.current = playing.id;
+                  trackEvent('channel_play', { mediaId: playing.id, title: playing.name });
+                }
                 if (playing && badMap[playing.id]) {
                   setBadMap((prev) => {
                     const next = { ...prev };
