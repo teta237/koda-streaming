@@ -27,6 +27,14 @@ import {
   migrateLegacyJsonToSqlite,
 } from './server/db';
 import { adminAuthGuard, registerAdminLoginRoutes } from './server/auth';
+import {
+  startFrenchStreamIndex,
+  ensureFrenchStreamIndex,
+  searchFrenchStreamIndex,
+  enrichFrenchStreamHits,
+  frenchStreamIndexStatus,
+  refreshFrenchStreamIndex,
+} from './server/frenchStreamIndex';
 import { registerAuthAndUserRoutes } from './server/routes/authAndUsers';
 
 migrateLegacyJsonToSqlite();
@@ -4233,10 +4241,38 @@ app.post('/api/multi-search', async (req, res) => {
     const results: any[] = [];
     const seenTitles = new Set<string>();
 
-    // 1. Search French-Stream first (primary comprehensive index)
+    // 1. Search French-Stream first via the local sitemap index (legacy AJAX search is blocked: 403)
+    try {
+      await ensureFrenchStreamIndex(60000);
+      const idxHits = searchFrenchStreamIndex(cleanQuery, { mediaType }).slice(0, Math.min(Number(maxResults) || 30, 40));
+      const idxEnriched = await enrichFrenchStreamHits(idxHits, 8);
+      for (const it of idxEnriched) {
+        const titleNorm = normalizeMediaTitle(it.title);
+        if (seenTitles.has(titleNorm)) continue;
+        seenTitles.add(titleNorm);
+        const official = findOfficialCover(it.title);
+        const existingMatch = findExistingMedia({ newsId: it.newsId, title: it.title, type: it.isSeries ? 'series' : 'movie' }, currentCatalog);
+        results.push({
+          sourceId: 'french-stream',
+          sourceName: 'French-Stream',
+          newsId: it.newsId,
+          title: it.title,
+          year: it.year,
+          poster: it.poster || official?.poster || 'https://images.unsplash.com/photo-1546776310-eef45dd6d63c?w=800&auto=format&fit=crop&q=80',
+          url: it.url,
+          type: it.isSeries ? 'series' : 'movie',
+          quality: '1080p FHD',
+          alreadyImported: Boolean(existingMatch),
+          existingCatalogTitle: existingMatch?.title,
+          availableHosts: ['VIDZY (1080p)', 'FSVid', 'Streamtape', 'Doodstream']
+        });
+      }
+    } catch (e) {
+      console.warn('[Multi-Search] FS index warning:', e);
+    }
     try {
       const searchPostData = `query=${encodeURIComponent(cleanQuery)}`;
-      const searchHtml = await new Promise<string>((resolve) => {
+      const searchHtml = results.length > 0 ? '' : await new Promise<string>((resolve) => {
         const reqPost = https.request({
           hostname: 'french-stream.net',
           port: 443,
@@ -15224,10 +15260,60 @@ app.post('/api/search-source', async (req, res) => {
         }
       }
     } else if (query && typeof query === 'string' && query.trim().length > 0) {
-      // Mode B: Search by Keywords or Actor/Actress name with deep pagination
+      // Mode B: Recherche par mots-clés via l'INDEX LOCAL des sitemaps officiels French-Stream.
+      // (french-stream.net bloque désormais /engine/ajax/search.php et do=search aux robots : 403)
       const cleanQuery = query.trim();
+      const PAGE_SIZE = Math.min(Math.max(Number(maxResults) || 35, 5), 60);
+      let indexTotal = 0;
+      try {
+        await ensureFrenchStreamIndex(60000);
+        const hits = searchFrenchStreamIndex(cleanQuery, { mediaType });
+        indexTotal = hits.length;
+        const pageHits = hits.slice((pageNum - 1) * PAGE_SIZE, pageNum * PAGE_SIZE);
+        const enriched = await enrichFrenchStreamHits(pageHits, 8);
+        for (const it of enriched) {
+          if (!it || seenNewsIds.has(it.newsId)) continue;
+          seenNewsIds.add(it.newsId);
+          const candidate = { newsId: it.newsId, title: it.title, seriesBaseTitle: it.seriesBaseTitle, type: it.isSeries ? 'series' : 'movie' };
+          const existingMatch = findExistingMedia(candidate, currentCatalog);
+          const officialCover = findOfficialCover(it.title) || findOfficialCover(it.seriesBaseTitle);
+          const finalPoster = it.poster || officialCover?.poster || 'https://images.unsplash.com/photo-1546776310-eef45dd6d63c?w=800&auto=format&fit=crop&q=80';
+          const detectedPlatforms = detectPlatformsForItem(candidate);
+          results.push({
+            newsId: it.newsId,
+            title: it.title,
+            seriesBaseTitle: it.seriesBaseTitle,
+            seasonNumber: it.seasonNumber,
+            year: it.year,
+            poster: finalPoster,
+            url: it.url,
+            type: it.isSeries ? 'series' : 'movie',
+            quality: '1080p FHD',
+            platform: detectedPlatforms[0] || undefined,
+            platforms: detectedPlatforms.length > 0 ? detectedPlatforms : undefined,
+            alreadyImported: Boolean(existingMatch),
+            existingCatalogTitle: existingMatch?.title
+          });
+        }
+      } catch (idxErr: any) {
+        console.warn('[Search] Index sitemap French-Stream indisponible:', idxErr?.message);
+      }
+      const indexTotalPages = Math.max(1, Math.ceil(indexTotal / PAGE_SIZE));
+      return res.json({
+        success: true,
+        page: pageNum,
+        count: results.length,
+        total: indexTotal,
+        hasMore: pageNum < indexTotalPages,
+        totalPages: indexTotalPages,
+        mediaType,
+        searchEngine: 'fs-sitemap-index',
+        indexStatus: frenchStreamIndexStatus(),
+        results
+      });
 
-      // Step 1: For page 1, query AJAX quick search
+      // ---- Ancien code (endpoints désormais bloqués par french-stream.net), conservé désactivé ----
+      // eslint-disable-next-line no-unreachable
       if (pageNum === 1) {
         try {
           const searchPostData = `query=${encodeURIComponent(cleanQuery)}`;
@@ -15619,6 +15705,15 @@ app.post('/api/grab-batch', async (req, res) => {
   });
 });
 
+// 6b. French-Stream search index: statut & rafraîchissement manuel
+app.get('/api/french-stream/index-status', (_req, res) => {
+  res.json({ success: true, ...frenchStreamIndexStatus() });
+});
+app.post('/api/french-stream/index-refresh', async (_req, res) => {
+  await refreshFrenchStreamIndex(true);
+  res.json({ success: true, ...frenchStreamIndexStatus() });
+});
+
 // 7. Web Radar Resolve Source Endpoint with real official covers
 app.post('/api/web-radar/resolve-source', async (req, res) => {
   try {
@@ -15636,8 +15731,25 @@ app.post('/api/web-radar/resolve-source', async (req, res) => {
 
     // Search via internal search logic (French-Stream AJAX or POST)
     try {
-      const ajaxUrl = `https://french-stream.net/engine/ajax/controller.php?mod=search&query=${encodeURIComponent(query)}`;
-      const ajaxHtml = await fetchFromFS(ajaxUrl).catch(() => '');
+      await ensureFrenchStreamIndex(60000);
+      const idxHits = searchFrenchStreamIndex(query, { mediaType: type === 'movie' ? 'movie' : type === 'series' ? 'series' : 'all' }).slice(0, 6);
+      const idxEnriched = await enrichFrenchStreamHits(idxHits, 6);
+      for (const it of idxEnriched) {
+        const existingMatch = findExistingMedia({ newsId: it.newsId, title: it.title, type: it.isSeries ? 'series' : 'movie' }, currentCatalog);
+        const candOfficial = findOfficialCover(it.title) || officialCover;
+        candidates.push({
+          newsId: it.newsId,
+          title: it.title,
+          seasonNumber: it.seasonNumber,
+          poster: it.poster || (candOfficial ? candOfficial.poster : 'https://images.unsplash.com/photo-1546776310-eef45dd6d63c?w=800&auto=format&fit=crop&q=80'),
+          url: it.url,
+          type: it.isSeries ? 'series' : 'movie',
+          quality: '1080p FHD',
+          alreadyImported: Boolean(existingMatch),
+          existingCatalogTitle: existingMatch?.title
+        });
+      }
+      const ajaxHtml: string = ''; // ancien endpoint controller.php bloqué (403) -> remplacé par l'index sitemap
 
       if (ajaxHtml) {
         const matches = [...ajaxHtml.matchAll(/<a[^>]+href=["']([^"']+)["'][^>]*>([\s\S]*?)<\/a>/gi)];
@@ -20253,6 +20365,9 @@ async function startServer() {
 
   app.listen(port, '0.0.0.0', () => {
     console.log(`[CinéStream Server] Dev server listening on http://0.0.0.0:${port}`);
+
+    // Index de recherche French-Stream (sitemaps officiels) : chargement disque + rafraîchissement auto
+    try { startFrenchStreamIndex(); } catch (e: any) { console.warn('[FS-Index] start error:', e?.message); }
 
     setTimeout(() => {
       try {
