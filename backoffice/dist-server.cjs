@@ -35,8 +35,8 @@ var __toCommonJS = (mod) => __copyProps(__defProp({}, "__esModule", { value: tru
 // node_modules/dotenv/lib/main.js
 var require_main = __commonJS({
   "node_modules/dotenv/lib/main.js"(exports2, module2) {
-    var fs6 = require("fs");
-    var path5 = require("path");
+    var fs7 = require("fs");
+    var path6 = require("path");
     var os3 = require("os");
     var crypto11 = require("crypto");
     var TIPS = [
@@ -167,7 +167,7 @@ var require_main = __commonJS({
       if (options && options.path && options.path.length > 0) {
         if (Array.isArray(options.path)) {
           for (const filepath of options.path) {
-            if (fs6.existsSync(filepath)) {
+            if (fs7.existsSync(filepath)) {
               possibleVaultPath = filepath.endsWith(".vault") ? filepath : `${filepath}.vault`;
             }
           }
@@ -175,15 +175,15 @@ var require_main = __commonJS({
           possibleVaultPath = options.path.endsWith(".vault") ? options.path : `${options.path}.vault`;
         }
       } else {
-        possibleVaultPath = path5.resolve(process.cwd(), ".env.vault");
+        possibleVaultPath = path6.resolve(process.cwd(), ".env.vault");
       }
-      if (fs6.existsSync(possibleVaultPath)) {
+      if (fs7.existsSync(possibleVaultPath)) {
         return possibleVaultPath;
       }
       return null;
     }
     function _resolveHome(envPath) {
-      return envPath[0] === "~" ? path5.join(os3.homedir(), envPath.slice(1)) : envPath;
+      return envPath[0] === "~" ? path6.join(os3.homedir(), envPath.slice(1)) : envPath;
     }
     function _configVault(options) {
       const debug = parseBoolean(process.env.DOTENV_CONFIG_DEBUG || options && options.debug);
@@ -200,7 +200,7 @@ var require_main = __commonJS({
       return { parsed };
     }
     function configDotenv(options) {
-      const dotenvPath = path5.resolve(process.cwd(), ".env");
+      const dotenvPath = path6.resolve(process.cwd(), ".env");
       let encoding = "utf8";
       let processEnv = process.env;
       if (options && options.processEnv != null) {
@@ -226,17 +226,17 @@ var require_main = __commonJS({
           }
         }
       }
-      let lastError;
+      let lastError2;
       const parsedAll = {};
-      for (const path6 of optionPaths) {
+      for (const path7 of optionPaths) {
         try {
-          const parsed = DotenvModule.parse(fs6.readFileSync(path6, { encoding }));
+          const parsed = DotenvModule.parse(fs7.readFileSync(path7, { encoding }));
           DotenvModule.populate(parsedAll, parsed, options);
         } catch (e) {
           if (debug) {
-            _debug(`failed to load ${path6} ${e.message}`);
+            _debug(`failed to load ${path7} ${e.message}`);
           }
-          lastError = e;
+          lastError2 = e;
         }
       }
       const populated = DotenvModule.populate(processEnv, parsedAll, options);
@@ -247,19 +247,19 @@ var require_main = __commonJS({
         const shortPaths = [];
         for (const filePath of optionPaths) {
           try {
-            const relative = path5.relative(process.cwd(), filePath);
+            const relative = path6.relative(process.cwd(), filePath);
             shortPaths.push(relative);
           } catch (e) {
             if (debug) {
               _debug(`failed to load ${filePath} ${e.message}`);
             }
-            lastError = e;
+            lastError2 = e;
           }
         }
         _log(`injected env (${keysCount}) from ${shortPaths.join(",")} ${dim(`// tip: ${_getRandomTip()}`)}`);
       }
-      if (lastError) {
-        return { parsed: parsedAll, error: lastError };
+      if (lastError2) {
+        return { parsed: parsedAll, error: lastError2 };
       } else {
         return { parsed: parsedAll };
       }
@@ -1023,9 +1023,9 @@ var init_cookies = __esm({
         if (a !== b && !a.endsWith("." + b) && !b.endsWith("." + a)) {
           return false;
         }
-        const path5 = cookie.path || "/";
+        const path6 = cookie.path || "/";
         const storedPath = stored.path || "/";
-        return path5 === storedPath || path5.startsWith(storedPath) && (storedPath.endsWith("/") || path5.charAt(storedPath.length) === "/");
+        return path6 === storedPath || path6.startsWith(storedPath) && (storedPath.endsWith("/") || path6.charAt(storedPath.length) === "/");
       }
       /**
        * Checks if a cookie is expired
@@ -1047,11 +1047,11 @@ var init_cookies = __esm({
       getPath(pathname) {
         const pathParts = (pathname || "/").split("/");
         pathParts.pop();
-        const path5 = pathParts.join("/").trim();
-        if (path5.charAt(0) !== "/") {
+        const path6 = pathParts.join("/").trim();
+        if (path6.charAt(0) !== "/") {
           return "/";
         }
-        return path5;
+        return path6;
       }
     };
     cookies_default = Cookies;
@@ -14316,10 +14316,10 @@ module.exports = __toCommonJS(server_exports);
 
 // server.ts
 var import_express = __toESM(require("express"), 1);
-var import_path2 = __toESM(require("path"), 1);
+var import_path3 = __toESM(require("path"), 1);
 var import_https2 = __toESM(require("https"), 1);
 var import_http = __toESM(require("http"), 1);
-var import_fs2 = __toESM(require("fs"), 1);
+var import_fs3 = __toESM(require("fs"), 1);
 var import_zlib = __toESM(require("zlib"), 1);
 var import_crypto3 = __toESM(require("crypto"), 1);
 var import_dns = __toESM(require("dns"), 1);
@@ -16826,6 +16826,304 @@ var adminAuthGuard = (req, res, next) => {
   return next();
 };
 
+// server/frenchStreamIndex.ts
+var import_fs2 = __toESM(require("fs"), 1);
+var import_path2 = __toESM(require("path"), 1);
+var FS_BASE = "https://french-stream.net";
+var INDEX_FILE = import_path2.default.resolve("data/fs_sitemap_index.json");
+var REFRESH_MS = 6 * 60 * 60 * 1e3;
+var MIN_VALID_ENTRIES = 5e3;
+var UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
+var entries = [];
+var byId = /* @__PURE__ */ new Map();
+var builtAt = 0;
+var lastError = "";
+var refreshing = null;
+var enrichCache = /* @__PURE__ */ new Map();
+var STOP = /* @__PURE__ */ new Set(["film", "streaming", "complet", "vf", "vostfr", "serie", "series", "en", "html"]);
+function stripAccents(s) {
+  return s.normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+}
+function dropAccented(s) {
+  return s.replace(/[^\x00-\x7F]/g, "");
+}
+function normText(s) {
+  return stripAccents(String(s || "").toLowerCase()).replace(/[’'`]/g, " ").replace(/[^a-z0-9]+/g, " ").trim();
+}
+function parseEntry(loc, lastmod) {
+  const m = loc.match(/^https?:\/\/[^/]+(\/(\d+)-([^/]+?)\.html)$/i);
+  if (!m) return null;
+  const [, p, id, rawSlug] = m;
+  let slug = rawSlug.toLowerCase().replace(/-film-streaming-complet-vf$/, "").replace(/-streaming-complet-vf$/, "");
+  const seasonM = slug.match(/-saison-(\d+)(?:-(\d{4}))?$/);
+  let season;
+  let year;
+  let baseSlug = slug;
+  if (seasonM) {
+    season = parseInt(seasonM[1], 10);
+    if (seasonM[2]) year = parseInt(seasonM[2], 10);
+    baseSlug = slug.slice(0, seasonM.index);
+  }
+  const words = baseSlug.split("-").filter(Boolean);
+  const tokens = words.filter((w) => !STOP.has(w));
+  const base2 = tokens.join(" ");
+  if (!base2 && !season) return null;
+  const pretty = words.map((w) => w.charAt(0).toUpperCase() + w.slice(1)).join(" ");
+  return {
+    id,
+    path: p,
+    title: season ? `${pretty} - Saison ${season}` : pretty,
+    tokens,
+    compact: tokens.join(""),
+    base: base2,
+    isSeries: Boolean(season),
+    season,
+    year,
+    lastmod
+  };
+}
+async function httpGet(url, timeoutMs = 45e3) {
+  const ctrl = new AbortController();
+  const t = setTimeout(() => ctrl.abort(), timeoutMs);
+  try {
+    const r = await fetch(url, {
+      signal: ctrl.signal,
+      redirect: "follow",
+      headers: { "User-Agent": UA, "Accept": "text/html,application/xml;q=0.9,*/*;q=0.8", "Accept-Language": "fr-FR,fr;q=0.9" }
+    });
+    if (!r.ok) throw new Error(`HTTP ${r.status} ${url}`);
+    return await r.text();
+  } finally {
+    clearTimeout(t);
+  }
+}
+function setIndex(list, at) {
+  list.sort((a, b) => Number(b.id) - Number(a.id));
+  entries = list;
+  byId = new Map(list.map((e) => [e.id, e]));
+  builtAt = at;
+}
+async function buildFromSitemaps() {
+  const indexXml = await httpGet(`${FS_BASE}/sitemap.xml`, 2e4);
+  let childUrls = [...indexXml.matchAll(/<sitemap>[\s\S]*?<loc>\s*([^<\s]+)\s*<\/loc>/g)].map((m) => m[1]);
+  if (childUrls.length === 0 && /<urlset/i.test(indexXml)) childUrls = [`${FS_BASE}/sitemap.xml`];
+  if (childUrls.length === 0) throw new Error("sitemap.xml ne contient aucun sous-sitemap");
+  const seen = /* @__PURE__ */ new Set();
+  const out = [];
+  for (const u of childUrls) {
+    let xml = "";
+    for (let attempt = 1; attempt <= 3 && !xml; attempt++) {
+      try {
+        xml = await httpGet(u);
+      } catch (e) {
+        if (attempt === 3) console.warn(`[FS-Index] \xC9chec ${u}: ${e.message}`);
+        else await new Promise((r) => setTimeout(r, 1500 * attempt));
+      }
+    }
+    if (!xml) continue;
+    for (const m of xml.matchAll(/<url>\s*<loc>\s*([^<\s]+)\s*<\/loc>(?:\s*<lastmod>\s*([^<\s]+)\s*<\/lastmod>)?/g)) {
+      const e = parseEntry(m[1], m[2]);
+      if (e && !seen.has(e.id)) {
+        seen.add(e.id);
+        out.push(e);
+      }
+    }
+  }
+  return out;
+}
+async function refreshFrenchStreamIndex(force = false) {
+  if (refreshing) return refreshing;
+  if (!force && entries.length > 0 && Date.now() - builtAt < REFRESH_MS) return;
+  refreshing = (async () => {
+    const t0 = Date.now();
+    try {
+      const list = await buildFromSitemaps();
+      if (list.length < MIN_VALID_ENTRIES && entries.length >= MIN_VALID_ENTRIES) {
+        throw new Error(`index incomplet (${list.length} fiches) \u2014 ancien index conserv\xE9 (${entries.length})`);
+      }
+      if (list.length === 0) throw new Error("aucune fiche trouv\xE9e dans les sitemaps");
+      setIndex(list, Date.now());
+      lastError = "";
+      try {
+        import_fs2.default.mkdirSync(import_path2.default.dirname(INDEX_FILE), { recursive: true });
+        const tmp = INDEX_FILE + ".tmp";
+        import_fs2.default.writeFileSync(tmp, JSON.stringify({ builtAt, entries: list.map((e) => [e.id, e.path, e.lastmod || ""]) }));
+        import_fs2.default.renameSync(tmp, INDEX_FILE);
+      } catch (we) {
+        console.warn("[FS-Index] Sauvegarde disque impossible:", we.message);
+      }
+      console.log(`[FS-Index] ${list.length} fiches index\xE9es en ${((Date.now() - t0) / 1e3).toFixed(1)}s`);
+    } catch (e) {
+      lastError = e.message;
+      console.warn("[FS-Index] Rafra\xEEchissement \xE9chou\xE9:", e.message);
+    } finally {
+      refreshing = null;
+    }
+  })();
+  return refreshing;
+}
+function loadFromDisk() {
+  try {
+    if (!import_fs2.default.existsSync(INDEX_FILE)) return;
+    const raw = JSON.parse(import_fs2.default.readFileSync(INDEX_FILE, "utf-8"));
+    const list = [];
+    for (const [id, p, lm] of raw.entries || []) {
+      const e = parseEntry(`${FS_BASE}${p}`, lm || void 0);
+      if (e && e.id === id) list.push(e);
+    }
+    if (list.length) {
+      setIndex(list, Number(raw.builtAt) || 0);
+      console.log(`[FS-Index] ${list.length} fiches charg\xE9es depuis le disque`);
+    }
+  } catch (e) {
+    console.warn("[FS-Index] Lecture disque impossible:", e.message);
+  }
+}
+var started = false;
+function startFrenchStreamIndex() {
+  if (started) return;
+  started = true;
+  loadFromDisk();
+  void refreshFrenchStreamIndex(false);
+  setInterval(() => void refreshFrenchStreamIndex(true), REFRESH_MS).unref?.();
+}
+async function ensureFrenchStreamIndex(maxWaitMs = 6e4) {
+  if (entries.length > 0) {
+    if (Date.now() - builtAt > REFRESH_MS) void refreshFrenchStreamIndex(false);
+    return true;
+  }
+  const p = refreshFrenchStreamIndex(true);
+  await Promise.race([p, new Promise((r) => setTimeout(r, maxWaitMs))]);
+  return entries.length > 0;
+}
+function frenchStreamIndexStatus() {
+  return {
+    entries: entries.length,
+    series: entries.reduce((n, e) => n + (e.isSeries ? 1 : 0), 0),
+    builtAt: builtAt ? new Date(builtAt).toISOString() : null,
+    ageMinutes: builtAt ? Math.round((Date.now() - builtAt) / 6e4) : null,
+    refreshing: Boolean(refreshing),
+    lastError: lastError || null,
+    method: "sitemaps officiels french-stream.net (recherche locale)"
+  };
+}
+function searchFrenchStreamIndex(query, opts = {}) {
+  const q = String(query || "").trim();
+  if (!q || entries.length === 0) return [];
+  const mediaType = opts.mediaType || "all";
+  const idM = q.match(/french-stream\.[a-z]+\/(\d+)-/i) || q.match(/newsid=(\d+)/i) || q.match(/^(\d{2,9})$/);
+  if (idM && byId.has(idM[1])) return [{ ...byId.get(idM[1]), score: 1e3 }];
+  const seasonQ = q.match(/\b(?:saison|season|s)\s*0*(\d{1,2})\b/i);
+  const wantedSeason = seasonQ ? parseInt(seasonQ[1], 10) : void 0;
+  const yearQ = q.match(/\b(19\d{2}|20\d{2})\b/);
+  const wantedYear = yearQ ? parseInt(yearQ[1], 10) : void 0;
+  let core = q;
+  if (seasonQ) core = core.replace(seasonQ[0], " ");
+  const lowered = core.toLowerCase();
+  const tokA = normText(lowered).split(" ").filter(Boolean);
+  const tokB = normText(dropAccented(lowered.replace(/[’'`]/g, ""))).split(" ").filter(Boolean);
+  const qTokens = tokA.filter((t) => !(wantedYear && t === String(wantedYear) && tokA.length > 1));
+  if (qTokens.length === 0) return [];
+  const variantsFor = (i) => {
+    const v = /* @__PURE__ */ new Set([qTokens[i]]);
+    if (tokB[i]) v.add(tokB[i]);
+    return [...v].filter(Boolean);
+  };
+  const qBase = qTokens.join(" ");
+  const qCompactA = qTokens.join("");
+  const qCompactB = tokB.filter((t) => !(wantedYear && t === String(wantedYear) && tokB.length > 1)).join("");
+  const hits = [];
+  for (const e of entries) {
+    if (mediaType === "movie" && e.isSeries) continue;
+    if (mediaType === "series" && !e.isSeries) continue;
+    let score = 0;
+    let allMatched = true;
+    for (let i = 0; i < qTokens.length; i++) {
+      const vars = variantsFor(i);
+      let best = 0;
+      for (const v of vars) {
+        if (e.tokens.includes(v)) {
+          best = Math.max(best, 3);
+          break;
+        }
+        if (v.length >= 2 && e.tokens.some((t) => t.startsWith(v))) best = Math.max(best, 2);
+        else if (v.length >= 4 && e.compact.includes(v)) best = Math.max(best, 1);
+      }
+      if (best === 0) {
+        allMatched = false;
+        break;
+      }
+      score += best;
+    }
+    if (!allMatched) {
+      if (qCompactA.length >= 4 && e.compact.includes(qCompactA) || qCompactB.length >= 4 && e.compact.includes(qCompactB)) {
+        score = qTokens.length * 2;
+      } else continue;
+    }
+    if (e.base === qBase || e.compact === qCompactA || e.compact === qCompactB) score += 12;
+    else if (e.base.startsWith(qBase + " ") || e.compact.startsWith(qCompactA)) score += 5;
+    score -= Math.max(0, e.tokens.length - qTokens.length) * 0.35;
+    if (wantedSeason !== void 0) score += e.season === wantedSeason ? 8 : -6;
+    if (wantedYear !== void 0 && e.year === wantedYear) score += 3;
+    hits.push({ ...e, score });
+  }
+  hits.sort((a, b) => {
+    if (b.score !== a.score) return b.score - a.score;
+    if (a.isSeries && b.isSeries && a.base === b.base) return (a.season || 0) - (b.season || 0);
+    return Number(b.id) - Number(a.id);
+  });
+  return hits;
+}
+function decodeHtml(s) {
+  return s.replace(/&amp;/g, "&").replace(/&#0?39;|&apos;/g, "'").replace(/&quot;/g, '"').replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&nbsp;/g, " ");
+}
+async function enrichFrenchStreamHit(hit) {
+  const cached = enrichCache.get(hit.id);
+  if (cached && Date.now() - cached.at < 24 * 3600 * 1e3) return cached.data;
+  const url = `${FS_BASE}${hit.path}`;
+  let title = hit.title;
+  let poster = "";
+  let year = hit.year || 0;
+  try {
+    const html = await httpGet(url, 12e3);
+    const og = (html.match(/property=["']og:title["']\s+content=["']([^"']+)/i) || [])[1];
+    const h1 = (html.match(/<h1[^>]*>([\s\S]*?)<\/h1>/i) || [])[1];
+    const h1Text = h1 ? decodeHtml(h1.replace(/<span[\s\S]*?<\/span>/gi, "").replace(/<[^>]+>/g, "")).replace(/\s+/g, " ").trim() : "";
+    title = decodeHtml((og || h1Text || title).trim()) || title;
+    poster = (html.match(/<img[^>]+src=["']([^"']+)["'][^>]*class=["'][^"']*dvd-thumbnail/i) || html.match(/class=["'][^"']*dvd-thumbnail[^"']*["'][^>]*src=["']([^"']+)["']/i) || html.match(/<img[^>]+src=["'](https:\/\/image\.tmdb\.org\/[^"']+)["']/i) || [])[1] || "";
+    if (poster && !/^https?:/i.test(poster)) poster = `${FS_BASE}${poster.startsWith("/") ? "" : "/"}${poster}`;
+    const y = (html.match(/xfname=date-de-sortie[^"']*xf=(\d{4})/i) || html.match(/<title>[^<]*\((\d{4})\)/i) || [])[1];
+    if (y) year = parseInt(y, 10);
+  } catch {
+  }
+  const isSeries = hit.isSeries || /saison\s*\d+/i.test(title);
+  const seasonNumber = hit.season || (title.match(/saison\s*(\d+)/i) ? parseInt(title.match(/saison\s*(\d+)/i)[1], 10) : void 0);
+  const data = {
+    newsId: hit.id,
+    url,
+    title,
+    seriesBaseTitle: isSeries ? title.replace(/\s*-\s*saison\s*\d+.*$/i, "").replace(/\s*saison\s*\d+.*$/i, "").trim() : title,
+    year: year || (/* @__PURE__ */ new Date()).getFullYear(),
+    poster,
+    isSeries,
+    seasonNumber
+  };
+  enrichCache.set(hit.id, { data, at: Date.now() });
+  if (enrichCache.size > 5e3) enrichCache.delete(enrichCache.keys().next().value);
+  return data;
+}
+async function enrichFrenchStreamHits(hits, concurrency = 6) {
+  const out = new Array(hits.length);
+  let i = 0;
+  await Promise.all(Array.from({ length: Math.min(concurrency, hits.length) }, async () => {
+    while (i < hits.length) {
+      const idx = i++;
+      out[idx] = await enrichFrenchStreamHit(hits[idx]);
+    }
+  }));
+  return out;
+}
+
 // server/routes/authAndUsers.ts
 var import_crypto2 = __toESM(require("crypto"), 1);
 var import_https = __toESM(require("https"), 1);
@@ -18292,11 +18590,11 @@ app.use((req, res, next) => {
   next();
 });
 var firestoreDb = null;
-var QUOTA_MARKER_PATH = import_path2.default.resolve(".firestore_quota_marker.json");
+var QUOTA_MARKER_PATH = import_path3.default.resolve(".firestore_quota_marker.json");
 function isQuotaExceededToday() {
   try {
-    if (import_fs2.default.existsSync(QUOTA_MARKER_PATH)) {
-      const data = JSON.parse(import_fs2.default.readFileSync(QUOTA_MARKER_PATH, "utf-8"));
+    if (import_fs3.default.existsSync(QUOTA_MARKER_PATH)) {
+      const data = JSON.parse(import_fs3.default.readFileSync(QUOTA_MARKER_PATH, "utf-8"));
       const today = (/* @__PURE__ */ new Date()).toISOString().slice(0, 10);
       if (data && data.exceeded && data.date === today) {
         return true;
@@ -18309,7 +18607,7 @@ function isQuotaExceededToday() {
 function markQuotaExceededOnDisk(reasonMsg) {
   try {
     const today = (/* @__PURE__ */ new Date()).toISOString().slice(0, 10);
-    import_fs2.default.writeFileSync(QUOTA_MARKER_PATH, JSON.stringify({
+    import_fs3.default.writeFileSync(QUOTA_MARKER_PATH, JSON.stringify({
       exceeded: true,
       date: today,
       reason: reasonMsg || "Free daily write units per project (free tier database) quota exceeded",
@@ -18340,7 +18638,7 @@ function checkQuotaError(err) {
 }
 try {
   if (ENABLE_FIRESTORE_SYNC) {
-    const firebaseConfig = JSON.parse(import_fs2.default.readFileSync(import_path2.default.resolve("firebase-applet-config.json"), "utf-8"));
+    const firebaseConfig = JSON.parse(import_fs3.default.readFileSync(import_path3.default.resolve("firebase-applet-config.json"), "utf-8"));
     const firebaseApp = (0, import_app.getApps)().length === 0 ? (0, import_app.initializeApp)(firebaseConfig) : (0, import_app.getApps)()[0];
     firestoreDb = (0, import_firestore.getFirestore)(firebaseApp, firebaseConfig.firestoreDatabaseId || "(default)");
     console.log("[Firebase] Cloud Firestore initialized on server. Project:", firebaseConfig.projectId);
@@ -18483,8 +18781,8 @@ function safeFirestoreDelete(collectionName, docId) {
     checkQuotaError(e);
   }
 }
-var CATALOG_DB_PATH = import_path2.default.resolve("catalog_db.json");
-var CATALOG_BACKUP_PATH = import_path2.default.resolve("catalog_db_backup.json");
+var CATALOG_DB_PATH = import_path3.default.resolve("catalog_db.json");
+var CATALOG_BACKUP_PATH = import_path3.default.resolve("catalog_db_backup.json");
 var mobileSseClients = /* @__PURE__ */ new Set();
 function broadcastMobileSync(eventType, payload) {
   const data = JSON.stringify({ type: eventType, ...payload, timestamp: Date.now() });
@@ -18525,7 +18823,7 @@ var DEAD_SHORT_IDS = /* @__PURE__ */ new Set([
   "flextv-735",
   "flextv-765"
 ]);
-var DELETED_MEDIA_IDS_PATH = import_path2.default.resolve("data/deleted_media_ids.json");
+var DELETED_MEDIA_IDS_PATH = import_path3.default.resolve("data/deleted_media_ids.json");
 var _deletedMediaIdsCache = null;
 function readDeletedMediaIds() {
   if (_deletedMediaIdsCache) return _deletedMediaIdsCache;
@@ -18535,8 +18833,8 @@ function readDeletedMediaIds() {
       _deletedMediaIdsCache = new Set(stored.map((x) => String(x || "").trim()).filter(Boolean));
       return _deletedMediaIdsCache;
     }
-    if (import_fs2.default.existsSync(DELETED_MEDIA_IDS_PATH)) {
-      const parsed = JSON.parse(import_fs2.default.readFileSync(DELETED_MEDIA_IDS_PATH, "utf8"));
+    if (import_fs3.default.existsSync(DELETED_MEDIA_IDS_PATH)) {
+      const parsed = JSON.parse(import_fs3.default.readFileSync(DELETED_MEDIA_IDS_PATH, "utf8"));
       if (Array.isArray(parsed)) {
         _deletedMediaIdsCache = new Set(parsed.map((x) => String(x || "").trim()).filter(Boolean));
         dbSetKv("deleted_media_ids", Array.from(_deletedMediaIdsCache));
@@ -18823,13 +19121,13 @@ function normalizePlatformId(raw) {
   if (s.includes("starz")) return "starz";
   return "";
 }
-var PLATFORM_INDEX_PATH = import_path2.default.resolve("data/platform_index.json");
+var PLATFORM_INDEX_PATH = import_path3.default.resolve("data/platform_index.json");
 var _platformIndexCache = null;
 function readPlatformIndex() {
   if (_platformIndexCache) return _platformIndexCache;
   try {
-    if (import_fs2.default.existsSync(PLATFORM_INDEX_PATH)) {
-      const parsed = JSON.parse(import_fs2.default.readFileSync(PLATFORM_INDEX_PATH, "utf8"));
+    if (import_fs3.default.existsSync(PLATFORM_INDEX_PATH)) {
+      const parsed = JSON.parse(import_fs3.default.readFileSync(PLATFORM_INDEX_PATH, "utf8"));
       if (parsed && typeof parsed === "object") {
         _platformIndexCache = {
           newsIdMap: parsed.newsIdMap && typeof parsed.newsIdMap === "object" ? parsed.newsIdMap : {},
@@ -18847,8 +19145,8 @@ function readPlatformIndex() {
 function writePlatformIndex(store) {
   _platformIndexCache = store;
   try {
-    import_fs2.default.mkdirSync(import_path2.default.dirname(PLATFORM_INDEX_PATH), { recursive: true });
-    import_fs2.default.writeFileSync(PLATFORM_INDEX_PATH, JSON.stringify(store, null, 2), "utf8");
+    import_fs3.default.mkdirSync(import_path3.default.dirname(PLATFORM_INDEX_PATH), { recursive: true });
+    import_fs3.default.writeFileSync(PLATFORM_INDEX_PATH, JSON.stringify(store, null, 2), "utf8");
   } catch (err) {
     console.warn("[Platform Index] Erreur \xE9criture:", err?.message);
   }
@@ -18938,8 +19236,8 @@ async function fetchPlatformHtml(url) {
     return "";
   }
 }
-var ACTOR_PHOTOS_CACHE_PATH = import_path2.default.resolve("data/actor_photos_cache.json");
-var MEDIA_DETAILS_CACHE_PATH = import_path2.default.resolve("data/media_details_cache.json");
+var ACTOR_PHOTOS_CACHE_PATH = import_path3.default.resolve("data/actor_photos_cache.json");
+var MEDIA_DETAILS_CACHE_PATH = import_path3.default.resolve("data/media_details_cache.json");
 var _actorPhotosCache = null;
 var _mediaDetailsCache = null;
 var _actorCacheWriteTimer = null;
@@ -18947,8 +19245,8 @@ var _mediaCacheWriteTimer = null;
 function readActorPhotosCache() {
   if (_actorPhotosCache) return _actorPhotosCache;
   try {
-    if (import_fs2.default.existsSync(ACTOR_PHOTOS_CACHE_PATH)) {
-      const parsed = JSON.parse(import_fs2.default.readFileSync(ACTOR_PHOTOS_CACHE_PATH, "utf8"));
+    if (import_fs3.default.existsSync(ACTOR_PHOTOS_CACHE_PATH)) {
+      const parsed = JSON.parse(import_fs3.default.readFileSync(ACTOR_PHOTOS_CACHE_PATH, "utf8"));
       if (parsed && typeof parsed === "object") {
         _actorPhotosCache = parsed;
         return _actorPhotosCache;
@@ -18964,8 +19262,8 @@ function scheduleWriteActorPhotosCache() {
   _actorCacheWriteTimer = setTimeout(() => {
     _actorCacheWriteTimer = null;
     try {
-      import_fs2.default.mkdirSync(import_path2.default.dirname(ACTOR_PHOTOS_CACHE_PATH), { recursive: true });
-      import_fs2.default.writeFileSync(ACTOR_PHOTOS_CACHE_PATH, JSON.stringify(_actorPhotosCache || {}), "utf8");
+      import_fs3.default.mkdirSync(import_path3.default.dirname(ACTOR_PHOTOS_CACHE_PATH), { recursive: true });
+      import_fs3.default.writeFileSync(ACTOR_PHOTOS_CACHE_PATH, JSON.stringify(_actorPhotosCache || {}), "utf8");
     } catch {
     }
   }, 1500);
@@ -18973,8 +19271,8 @@ function scheduleWriteActorPhotosCache() {
 function readMediaDetailsCache() {
   if (_mediaDetailsCache) return _mediaDetailsCache;
   try {
-    if (import_fs2.default.existsSync(MEDIA_DETAILS_CACHE_PATH)) {
-      const parsed = JSON.parse(import_fs2.default.readFileSync(MEDIA_DETAILS_CACHE_PATH, "utf8"));
+    if (import_fs3.default.existsSync(MEDIA_DETAILS_CACHE_PATH)) {
+      const parsed = JSON.parse(import_fs3.default.readFileSync(MEDIA_DETAILS_CACHE_PATH, "utf8"));
       if (parsed && typeof parsed === "object") {
         _mediaDetailsCache = parsed;
         return _mediaDetailsCache;
@@ -18990,8 +19288,8 @@ function scheduleWriteMediaDetailsCache() {
   _mediaCacheWriteTimer = setTimeout(() => {
     _mediaCacheWriteTimer = null;
     try {
-      import_fs2.default.mkdirSync(import_path2.default.dirname(MEDIA_DETAILS_CACHE_PATH), { recursive: true });
-      import_fs2.default.writeFileSync(MEDIA_DETAILS_CACHE_PATH, JSON.stringify(_mediaDetailsCache || {}), "utf8");
+      import_fs3.default.mkdirSync(import_path3.default.dirname(MEDIA_DETAILS_CACHE_PATH), { recursive: true });
+      import_fs3.default.writeFileSync(MEDIA_DETAILS_CACHE_PATH, JSON.stringify(_mediaDetailsCache || {}), "utf8");
     } catch {
     }
   }, 1500);
@@ -19991,7 +20289,7 @@ function normalizeMediaGenres(rawGenres, title = "", synopsis = "") {
   }
   return Array.from(result);
 }
-var HOST_HEALTH_CACHE_PATH = import_path2.default.resolve("data/host_health_cache.json");
+var HOST_HEALTH_CACHE_PATH = import_path3.default.resolve("data/host_health_cache.json");
 var MONITORED_STREAM_HOSTS = [
   "vidzy.org",
   "vidzy.live",
@@ -21515,7 +21813,7 @@ app.post("/api/catalog/reclassify", (req, res) => {
     res.status(500).json({ success: false, error: err.message });
   }
 });
-var SOURCES_DB_PATH = import_path2.default.resolve("sources_db.json");
+var SOURCES_DB_PATH = import_path3.default.resolve("sources_db.json");
 var DEFAULT_SOURCES = [
   {
     id: "french-stream",
@@ -21651,7 +21949,7 @@ async function checkSingleSourceHealth(src) {
     });
     let status = "online";
     let statusDetails = `\u{1F7E2} En ligne (${pingRes.ping}ms) - Op\xE9rationnel`;
-    let lastError = void 0;
+    let lastError2 = void 0;
     if (!pingRes.ok) {
       if (pingRes.status === 403 || pingRes.status === 503) {
         status = "degraded";
@@ -21659,7 +21957,7 @@ async function checkSingleSourceHealth(src) {
       } else {
         status = "dead";
         statusDetails = `\u{1F534} Inaccessible (Code ${pingRes.status || "DNS"} - ${pingRes.error || "Domaine indisponible"}) - V\xE9rifier nouveau domaine miroir`;
-        lastError = pingRes.error || `Erreur HTTP ${pingRes.status}`;
+        lastError2 = pingRes.error || `Erreur HTTP ${pingRes.status}`;
       }
     } else if (pingRes.ping > 1200) {
       status = "degraded";
@@ -21670,7 +21968,7 @@ async function checkSingleSourceHealth(src) {
       pingMs: pingRes.ping,
       status,
       statusDetails,
-      lastError,
+      lastError: lastError2,
       lastTested: (/* @__PURE__ */ new Date()).toISOString()
     };
   } catch (err) {
@@ -21890,8 +22188,36 @@ app.post("/api/multi-search", async (req, res) => {
     const results = [];
     const seenTitles = /* @__PURE__ */ new Set();
     try {
+      await ensureFrenchStreamIndex(6e4);
+      const idxHits = searchFrenchStreamIndex(cleanQuery, { mediaType }).slice(0, Math.min(Number(maxResults) || 30, 40));
+      const idxEnriched = await enrichFrenchStreamHits(idxHits, 8);
+      for (const it of idxEnriched) {
+        const titleNorm = normalizeMediaTitle(it.title);
+        if (seenTitles.has(titleNorm)) continue;
+        seenTitles.add(titleNorm);
+        const official2 = findOfficialCover(it.title);
+        const existingMatch = findExistingMedia({ newsId: it.newsId, title: it.title, type: it.isSeries ? "series" : "movie" }, currentCatalog);
+        results.push({
+          sourceId: "french-stream",
+          sourceName: "French-Stream",
+          newsId: it.newsId,
+          title: it.title,
+          year: it.year,
+          poster: it.poster || official2?.poster || "https://images.unsplash.com/photo-1546776310-eef45dd6d63c?w=800&auto=format&fit=crop&q=80",
+          url: it.url,
+          type: it.isSeries ? "series" : "movie",
+          quality: "1080p FHD",
+          alreadyImported: Boolean(existingMatch),
+          existingCatalogTitle: existingMatch?.title,
+          availableHosts: ["VIDZY (1080p)", "FSVid", "Streamtape", "Doodstream"]
+        });
+      }
+    } catch (e) {
+      console.warn("[Multi-Search] FS index warning:", e);
+    }
+    try {
       const searchPostData = `query=${encodeURIComponent(cleanQuery)}`;
-      const searchHtml = await new Promise((resolve3) => {
+      const searchHtml = results.length > 0 ? "" : await new Promise((resolve3) => {
         const reqPost = import_https2.default.request({
           hostname: "french-stream.net",
           port: 443,
@@ -26915,16 +27241,16 @@ async function fetchDramaPopsEpisodes(dramaId, epCountFallback = 50, posterFallb
   }
   return { episodes, realEpCount: total, poster: realPoster };
 }
-var DRAMAWAVE_CATALOG_PATH = import_path2.default.resolve("data/dramawave_catalog.json");
-var DRAMAPOPS_CATALOG_PATH = import_path2.default.resolve("data/dramapops_catalog.json");
+var DRAMAWAVE_CATALOG_PATH = import_path3.default.resolve("data/dramawave_catalog.json");
+var DRAMAPOPS_CATALOG_PATH = import_path3.default.resolve("data/dramapops_catalog.json");
 function getFullPlatformCatalog() {
   let list = VERIFIED_PLATFORM_CATALOG.filter(
     (x) => x.source === "flextv" || x.source === "dramawave"
   );
   for (const catalogPath of [DRAMAWAVE_CATALOG_PATH, DRAMAPOPS_CATALOG_PATH]) {
     try {
-      if (import_fs2.default.existsSync(catalogPath)) {
-        const extra = JSON.parse(import_fs2.default.readFileSync(catalogPath, "utf8"));
+      if (import_fs3.default.existsSync(catalogPath)) {
+        const extra = JSON.parse(import_fs3.default.readFileSync(catalogPath, "utf8"));
         if (Array.isArray(extra)) {
           const existingIds = new Set(list.map((x) => x.id));
           for (const item of extra) {
@@ -28071,7 +28397,7 @@ app.post("/api/dramas/scrape-url", async (req, res) => {
     return res.status(500).json({ success: false, error: err.message });
   }
 });
-var AD_CONFIG_FILE = import_path2.default.resolve("ad_config.json");
+var AD_CONFIG_FILE = import_path3.default.resolve("ad_config.json");
 function readAdConfig() {
   try {
     const stored = dbGetKv("ad_config", null);
@@ -28272,7 +28598,7 @@ app.all(["/api/ads/track/:event", "/ads/track/:event"], (req, res) => {
   console.log(`[Ad Telemetry] ExoPlayer / Mobile Event: ${event} from ${req.ip}`);
   res.status(204).end();
 });
-var APP_CONFIG_FILE = import_path2.default.resolve("app_config.json");
+var APP_CONFIG_FILE = import_path3.default.resolve("app_config.json");
 function getDefaultAppConfig() {
   return {
     appName: "Koda",
@@ -28432,10 +28758,10 @@ var livetvCache = null;
 var livetvCacheMtime = 0;
 var livetvRefreshing = false;
 function loadLivetvCache() {
-  const fp = import_path2.default.resolve("livetv_channels.json");
-  const st = import_fs2.default.statSync(fp);
+  const fp = import_path3.default.resolve("livetv_channels.json");
+  const st = import_fs3.default.statSync(fp);
   if (!livetvCache || st.mtimeMs !== livetvCacheMtime) {
-    livetvCache = JSON.parse(import_fs2.default.readFileSync(fp, "utf-8"));
+    livetvCache = JSON.parse(import_fs3.default.readFileSync(fp, "utf-8"));
     livetvCacheMtime = st.mtimeMs;
   }
   return livetvCache;
@@ -28446,7 +28772,7 @@ async function refreshLivetvCatalogue() {
   try {
     const { execFile } = await import("child_process");
     await new Promise((resolve3, reject) => {
-      execFile(process.execPath, [import_path2.default.resolve("scripts/generate_livetv.cjs")], { cwd: import_path2.default.resolve("."), timeout: 15 * 60 * 1e3, maxBuffer: 4 * 1024 * 1024 }, (err, stdout) => {
+      execFile(process.execPath, [import_path3.default.resolve("scripts/generate_livetv.cjs")], { cwd: import_path3.default.resolve("."), timeout: 15 * 60 * 1e3, maxBuffer: 4 * 1024 * 1024 }, (err, stdout) => {
         if (err) return reject(err);
         console.log("[LiveTV] catalogue r\xE9g\xE9n\xE9r\xE9:", String(stdout).split("\n").slice(-3).join(" | "));
         livetvCache = null;
@@ -28461,7 +28787,7 @@ async function refreshLivetvCatalogue() {
 }
 function maybeRefreshLivetvCatalogue() {
   try {
-    const st = import_fs2.default.statSync(import_path2.default.resolve("livetv_channels.json"));
+    const st = import_fs3.default.statSync(import_path3.default.resolve("livetv_channels.json"));
     if ((Date.now() - st.mtimeMs) / 36e5 > 20) void refreshLivetvCatalogue();
   } catch {
   }
@@ -28479,7 +28805,7 @@ app.get("/api/livetv/channels", (req, res) => {
 });
 app.get(["/api/firebase-config", "/firebase-config"], (req, res) => {
   try {
-    const raw = import_fs2.default.readFileSync(import_path2.default.resolve("firebase-applet-config.json"), "utf-8");
+    const raw = import_fs3.default.readFileSync(import_path3.default.resolve("firebase-applet-config.json"), "utf-8");
     const config = JSON.parse(raw);
     res.json({
       success: true,
@@ -28497,7 +28823,7 @@ app.get(["/api/firebase-config", "/firebase-config"], (req, res) => {
     res.status(500).json({ success: false, error: err.message });
   }
 });
-var ANALYTICS_FILE = import_path2.default.resolve("analytics_db.json");
+var ANALYTICS_FILE = import_path3.default.resolve("analytics_db.json");
 var liveMobileSessions = /* @__PURE__ */ new Map();
 function readAnalyticsData() {
   try {
@@ -28539,7 +28865,7 @@ var SAMPLE_REGIONS = [
   { city: "Douala", region: "Littoral", country: "Cameroun", countryCode: "CM", flagEmoji: "\u{1F1E8}\u{1F1F2}", lat: 4.0511, lng: 9.7679, isp: "MTN Cameroon" },
   { city: "Kinshasa", region: "Kinshasa", country: "RDC", countryCode: "CD", flagEmoji: "\u{1F1E8}\u{1F1E9}", lat: -4.4419, lng: 15.2663, isp: "Vodacom Congo" }
 ];
-var BLOCKED_CLIENTS_FILE = import_path2.default.resolve("blocked_clients.json");
+var BLOCKED_CLIENTS_FILE = import_path3.default.resolve("blocked_clients.json");
 function readBlockedClients() {
   try {
     const parsed = dbGetKv("blocked_clients", null);
@@ -28888,8 +29214,8 @@ app.get("/api/analytics/stats", (req, res) => {
     res.status(500).json({ success: false, error: err.message });
   }
 });
-var PUSH_DB_FILE = import_path2.default.resolve("push_notifications_db.json");
-var INAPP_DB_FILE = import_path2.default.resolve("in_app_announcements_db.json");
+var PUSH_DB_FILE = import_path3.default.resolve("push_notifications_db.json");
+var INAPP_DB_FILE = import_path3.default.resolve("in_app_announcements_db.json");
 function readPushDb() {
   try {
     const parsed = dbGetKv("push_notifications", null);
@@ -28979,7 +29305,7 @@ app.get("/api/announcements/push", (req, res) => {
   const pushes = readPushDb();
   res.json({ success: true, pushes });
 });
-var PUSH_TOKENS_PATH = import_path2.default.resolve("data/push_tokens.json");
+var PUSH_TOKENS_PATH = import_path3.default.resolve("data/push_tokens.json");
 function readPushTokens() {
   try {
     const parsed = dbGetKv("push_tokens", null);
@@ -28994,10 +29320,10 @@ function writePushTokens(tokens) {
   } catch {
   }
 }
-var OTA_DIST_DIR = import_path2.default.resolve("ota-dist");
-var LEGACY_MOBILE_DIST_DIR = import_path2.default.resolve("../mobile/dist");
-var MOBILE_DIST_DIR = import_fs2.default.existsSync(OTA_DIST_DIR) || !import_fs2.default.existsSync(LEGACY_MOBILE_DIST_DIR) ? OTA_DIST_DIR : LEGACY_MOBILE_DIST_DIR;
-var OTA_MANIFEST_PATH = import_path2.default.resolve("data/ota_manifest.json");
+var OTA_DIST_DIR = import_path3.default.resolve("ota-dist");
+var LEGACY_MOBILE_DIST_DIR = import_path3.default.resolve("../mobile/dist");
+var MOBILE_DIST_DIR = import_fs3.default.existsSync(OTA_DIST_DIR) || !import_fs3.default.existsSync(LEGACY_MOBILE_DIST_DIR) ? OTA_DIST_DIR : LEGACY_MOBILE_DIST_DIR;
+var OTA_MANIFEST_PATH = import_path3.default.resolve("data/ota_manifest.json");
 var OTA_EXCLUDED_FILES = /* @__PURE__ */ new Set(["sample.mp4", "ref_moviebox.jpg", "view_ref.html", "_redirects", "koda-build.json"]);
 var OTA_EXCLUDED_DIRS = /* @__PURE__ */ new Set(["posters"]);
 app.use("/ota-files", (req, res, next) => {
@@ -29010,55 +29336,55 @@ app.use("/ota-files", (req, res, next) => {
 });
 function readOtaManifest() {
   try {
-    if (import_fs2.default.existsSync(OTA_MANIFEST_PATH)) {
-      return JSON.parse(import_fs2.default.readFileSync(OTA_MANIFEST_PATH, "utf8"));
+    if (import_fs3.default.existsSync(OTA_MANIFEST_PATH)) {
+      return JSON.parse(import_fs3.default.readFileSync(OTA_MANIFEST_PATH, "utf8"));
     }
   } catch {
   }
   return { version: "1.0.0", notes: "Version initiale Koda", publishedAt: "" };
 }
 function listDistFilesRecursively(dir, baseDir = dir) {
-  if (!import_fs2.default.existsSync(dir)) return [];
+  if (!import_fs3.default.existsSync(dir)) return [];
   const results = [];
-  for (const entry of import_fs2.default.readdirSync(dir, { withFileTypes: true })) {
-    const fullPath = import_path2.default.join(dir, entry.name);
+  for (const entry of import_fs3.default.readdirSync(dir, { withFileTypes: true })) {
+    const fullPath = import_path3.default.join(dir, entry.name);
     if (entry.isDirectory()) {
       if (OTA_EXCLUDED_DIRS.has(entry.name.toLowerCase())) continue;
       results.push(...listDistFilesRecursively(fullPath, baseDir));
     } else {
       const baseName = entry.name.toLowerCase();
       if (OTA_EXCLUDED_FILES.has(baseName) || baseName.endsWith(".map")) continue;
-      results.push(import_path2.default.relative(baseDir, fullPath).replace(/\\/g, "/"));
+      results.push(import_path3.default.relative(baseDir, fullPath).replace(/\\/g, "/"));
     }
   }
   return results;
 }
 function syncDistToOtaDir(srcDir, destDir) {
-  if (!import_fs2.default.existsSync(srcDir) || import_path2.default.resolve(srcDir) === import_path2.default.resolve(destDir)) return;
-  import_fs2.default.mkdirSync(destDir, { recursive: true });
+  if (!import_fs3.default.existsSync(srcDir) || import_path3.default.resolve(srcDir) === import_path3.default.resolve(destDir)) return;
+  import_fs3.default.mkdirSync(destDir, { recursive: true });
   const keepPaths = new Set(listDistFilesRecursively(srcDir));
   for (const existing of listDistFilesRecursively(destDir)) {
     if (!keepPaths.has(existing)) {
       try {
-        import_fs2.default.unlinkSync(import_path2.default.join(destDir, existing));
+        import_fs3.default.unlinkSync(import_path3.default.join(destDir, existing));
       } catch {
       }
     }
   }
   for (const extra of OTA_EXCLUDED_FILES) {
-    const extraPath = import_path2.default.join(destDir, extra);
-    if (import_fs2.default.existsSync(extraPath)) {
+    const extraPath = import_path3.default.join(destDir, extra);
+    if (import_fs3.default.existsSync(extraPath)) {
       try {
-        import_fs2.default.unlinkSync(extraPath);
+        import_fs3.default.unlinkSync(extraPath);
       } catch {
       }
     }
   }
   for (const relPath of keepPaths) {
-    const srcFile = import_path2.default.join(srcDir, relPath);
-    const dstFile = import_path2.default.join(destDir, relPath);
-    import_fs2.default.mkdirSync(import_path2.default.dirname(dstFile), { recursive: true });
-    import_fs2.default.copyFileSync(srcFile, dstFile);
+    const srcFile = import_path3.default.join(srcDir, relPath);
+    const dstFile = import_path3.default.join(destDir, relPath);
+    import_fs3.default.mkdirSync(import_path3.default.dirname(dstFile), { recursive: true });
+    import_fs3.default.copyFileSync(srcFile, dstFile);
   }
 }
 function compareSemver(a, b) {
@@ -29129,7 +29455,7 @@ app.get("/api/mobile/ota/check", (req, res) => {
     files
   });
 });
-var PUSH_TOKEN_VERSIONS_PATH = import_path2.default.resolve("push_token_versions.json");
+var PUSH_TOKEN_VERSIONS_PATH = import_path3.default.resolve("push_token_versions.json");
 function readPushTokenVersions() {
   try {
     const parsed = dbGetKv("push_token_versions", null);
@@ -29405,9 +29731,9 @@ async function sendFcmV1Batch(deviceTokens, tokenVersions, payload, skippedUpToD
     );
     return stats;
   }
-  const saPath = import_path2.default.resolve(process.env.FIREBASE_SERVICE_ACCOUNT_PATH || "firebase-service-account.json");
+  const saPath = import_path3.default.resolve(process.env.FIREBASE_SERVICE_ACCOUNT_PATH || "firebase-service-account.json");
   const saEnvJson = process.env.FIREBASE_SERVICE_ACCOUNT_JSON || "";
-  if (!saEnvJson && !import_fs2.default.existsSync(saPath)) {
+  if (!saEnvJson && !import_fs3.default.existsSync(saPath)) {
     const msg = `Service account Firebase introuvable (${saPath})`;
     console.warn(`[FCM v1] Warning: ${msg}`);
     stats.failed = uniqueTargeted.length;
@@ -29415,7 +29741,7 @@ async function sendFcmV1Batch(deviceTokens, tokenVersions, payload, skippedUpToD
     return stats;
   }
   try {
-    const sa = saEnvJson ? JSON.parse(saEnvJson) : JSON.parse(import_fs2.default.readFileSync(saPath, "utf8"));
+    const sa = saEnvJson ? JSON.parse(saEnvJson) : JSON.parse(import_fs3.default.readFileSync(saPath, "utf8"));
     if (!sa?.project_id) {
       throw new Error("Service account Firebase invalide (project_id manquant)");
     }
@@ -29665,8 +29991,8 @@ app.post("/api/mobile/ota/publish", async (req, res) => {
   try {
     const { version: version2, notes = "Nouvelles fonctionnalit\xE9s et am\xE9liorations Koda", skipBuild = false } = req.body || {};
     const targetVersion = String(version2 || "").trim() || `1.0.${Date.now().toString().slice(-4)}`;
-    const mobileDir = import_path2.default.resolve("../mobile");
-    if (!skipBuild && import_fs2.default.existsSync(import_path2.default.join(mobileDir, "package.json"))) {
+    const mobileDir = import_path3.default.resolve("../mobile");
+    if (!skipBuild && import_fs3.default.existsSync(import_path3.default.join(mobileDir, "package.json"))) {
       const { exec } = await import("child_process");
       await new Promise((resolve3, reject) => {
         exec("npm run build", { cwd: mobileDir }, (err, _stdout, stderr) => {
@@ -29674,15 +30000,15 @@ app.post("/api/mobile/ota/publish", async (req, res) => {
           resolve3();
         });
       });
-      syncDistToOtaDir(import_path2.default.join(mobileDir, "dist"), MOBILE_DIST_DIR);
+      syncDistToOtaDir(import_path3.default.join(mobileDir, "dist"), MOBILE_DIST_DIR);
     }
     const manifest = {
       version: targetVersion,
       notes,
       publishedAt: (/* @__PURE__ */ new Date()).toISOString()
     };
-    import_fs2.default.mkdirSync(import_path2.default.dirname(OTA_MANIFEST_PATH), { recursive: true });
-    import_fs2.default.writeFileSync(OTA_MANIFEST_PATH, JSON.stringify(manifest, null, 2), "utf8");
+    import_fs3.default.mkdirSync(import_path3.default.dirname(OTA_MANIFEST_PATH), { recursive: true });
+    import_fs3.default.writeFileSync(OTA_MANIFEST_PATH, JSON.stringify(manifest, null, 2), "utf8");
     broadcastMobileSync("ota_update_available", manifest);
     dispatchSystemPushToMobiles({
       title: `\u26A1 Mise \xE0 jour rapide Koda v${targetVersion}`,
@@ -29697,9 +30023,9 @@ app.post("/api/mobile/ota/publish", async (req, res) => {
     res.status(500).json({ success: false, error: err.message });
   }
 });
-var APK_STORAGE_PATH = import_path2.default.resolve("public/koda-latest.apk");
-var APK_PART_PATH = import_path2.default.resolve("public/koda-latest.apk.part");
-var APK_TMP_PATH = import_path2.default.resolve("public/koda-latest.apk.tmp");
+var APK_STORAGE_PATH = import_path3.default.resolve("public/koda-latest.apk");
+var APK_PART_PATH = import_path3.default.resolve("public/koda-latest.apk.part");
+var APK_TMP_PATH = import_path3.default.resolve("public/koda-latest.apk.tmp");
 var EXPECTED_KODA_PACKAGE = "com.cinestream.moviebox";
 function parseAndroidManifestBinary(buf) {
   try {
@@ -29802,8 +30128,8 @@ function parseAndroidManifestBinary(buf) {
 }
 function extractKodaBuildInfoFromApk(apkPath) {
   try {
-    if (!import_fs2.default.existsSync(apkPath)) return null;
-    const buf = import_fs2.default.readFileSync(apkPath);
+    if (!import_fs3.default.existsSync(apkPath)) return null;
+    const buf = import_fs3.default.readFileSync(apkPath);
     const searchStart = Math.max(0, buf.length - 65557);
     let eocdPos = -1;
     for (let i = buf.length - 22; i >= searchStart; i--) {
@@ -29878,9 +30204,9 @@ function extractKodaBuildInfoFromApk(apkPath) {
 async function publishApkReleaseMetadata(stagedApkPath, requestedVersion, changelog, forceUpdate, sizeBytes) {
   const buildInfo = extractKodaBuildInfoFromApk(stagedApkPath);
   if (!buildInfo || !buildInfo.packageName) {
-    if (import_path2.default.resolve(stagedApkPath) !== import_path2.default.resolve(APK_STORAGE_PATH)) {
+    if (import_path3.default.resolve(stagedApkPath) !== import_path3.default.resolve(APK_STORAGE_PATH)) {
       try {
-        import_fs2.default.unlinkSync(stagedApkPath);
+        import_fs3.default.unlinkSync(stagedApkPath);
       } catch {
       }
     }
@@ -29891,9 +30217,9 @@ async function publishApkReleaseMetadata(stagedApkPath, requestedVersion, change
     };
   }
   if (buildInfo.packageName !== EXPECTED_KODA_PACKAGE) {
-    if (import_path2.default.resolve(stagedApkPath) !== import_path2.default.resolve(APK_STORAGE_PATH)) {
+    if (import_path3.default.resolve(stagedApkPath) !== import_path3.default.resolve(APK_STORAGE_PATH)) {
       try {
-        import_fs2.default.unlinkSync(stagedApkPath);
+        import_fs3.default.unlinkSync(stagedApkPath);
       } catch {
       }
     }
@@ -29903,9 +30229,9 @@ async function publishApkReleaseMetadata(stagedApkPath, requestedVersion, change
       error: `Mauvais fichier APK : cet APK appartient \xE0 "${buildInfo.packageName}" et non \xE0 Koda (${EXPECTED_KODA_PACKAGE}). Veuillez s\xE9lectionner le fichier app-debug.apk de Koda.`
     };
   }
-  import_fs2.default.mkdirSync(import_path2.default.dirname(APK_STORAGE_PATH), { recursive: true });
-  if (import_path2.default.resolve(stagedApkPath) !== import_path2.default.resolve(APK_STORAGE_PATH)) {
-    import_fs2.default.renameSync(stagedApkPath, APK_STORAGE_PATH);
+  import_fs3.default.mkdirSync(import_path3.default.dirname(APK_STORAGE_PATH), { recursive: true });
+  if (import_path3.default.resolve(stagedApkPath) !== import_path3.default.resolve(APK_STORAGE_PATH)) {
+    import_fs3.default.renameSync(stagedApkPath, APK_STORAGE_PATH);
   }
   const currentConfig = readAppConfig();
   const resolvedVersion = buildInfo.apkVersion || String(requestedVersion || "").trim() || currentConfig.latestAppVersion || "1.0.17";
@@ -29958,8 +30284,8 @@ async function publishApkReleaseMetadata(stagedApkPath, requestedVersion, change
 }
 app.post("/api/mobile/apk/init", (_req, res) => {
   try {
-    import_fs2.default.mkdirSync(import_path2.default.dirname(APK_PART_PATH), { recursive: true });
-    import_fs2.default.writeFileSync(APK_PART_PATH, Buffer.alloc(0));
+    import_fs3.default.mkdirSync(import_path3.default.dirname(APK_PART_PATH), { recursive: true });
+    import_fs3.default.writeFileSync(APK_PART_PATH, Buffer.alloc(0));
     return res.json({ success: true });
   } catch (err) {
     return res.status(500).json({ success: false, error: err.message });
@@ -29974,21 +30300,21 @@ app.post("/api/mobile/apk/upload-chunk", import_express.default.raw({ type: "*/*
     if (!Buffer.isBuffer(buf) || buf.length === 0) {
       return res.status(400).json({ success: false, error: "Chunk vide." });
     }
-    import_fs2.default.mkdirSync(import_path2.default.dirname(APK_PART_PATH), { recursive: true });
+    import_fs3.default.mkdirSync(import_path3.default.dirname(APK_PART_PATH), { recursive: true });
     if (hasOffset && Number.isFinite(chunkOffset) && chunkOffset >= 0) {
-      if (!import_fs2.default.existsSync(APK_PART_PATH)) {
-        import_fs2.default.writeFileSync(APK_PART_PATH, Buffer.alloc(0));
+      if (!import_fs3.default.existsSync(APK_PART_PATH)) {
+        import_fs3.default.writeFileSync(APK_PART_PATH, Buffer.alloc(0));
       }
-      const fd = import_fs2.default.openSync(APK_PART_PATH, "r+");
+      const fd = import_fs3.default.openSync(APK_PART_PATH, "r+");
       try {
-        import_fs2.default.writeSync(fd, buf, 0, buf.length, chunkOffset);
+        import_fs3.default.writeSync(fd, buf, 0, buf.length, chunkOffset);
       } finally {
-        import_fs2.default.closeSync(fd);
+        import_fs3.default.closeSync(fd);
       }
     } else if (chunkIndex === 0) {
-      import_fs2.default.writeFileSync(APK_PART_PATH, buf);
+      import_fs3.default.writeFileSync(APK_PART_PATH, buf);
     } else {
-      import_fs2.default.appendFileSync(APK_PART_PATH, buf);
+      import_fs3.default.appendFileSync(APK_PART_PATH, buf);
     }
     return res.json({ success: true, chunkIndex, offset: chunkOffset, bytes: buf.length });
   } catch (err) {
@@ -30013,8 +30339,8 @@ app.post("/api/mobile/apk/publish-url", async (req, res) => {
     if (buf.length < 1e5) {
       return res.status(400).json({ success: false, error: "Le fichier t\xE9l\xE9charg\xE9 est trop petit pour \xEAtre un APK valide." });
     }
-    import_fs2.default.mkdirSync(import_path2.default.dirname(APK_TMP_PATH), { recursive: true });
-    import_fs2.default.writeFileSync(APK_TMP_PATH, buf);
+    import_fs3.default.mkdirSync(import_path3.default.dirname(APK_TMP_PATH), { recursive: true });
+    import_fs3.default.writeFileSync(APK_TMP_PATH, buf);
     const outcome = await publishApkReleaseMetadata(APK_TMP_PATH, String(version2 || "").trim(), String(changelog), Boolean(forceUpdate), buf.length);
     if (!outcome.ok) {
       return res.status(outcome.status || 400).json({ success: false, error: outcome.error });
@@ -30026,10 +30352,10 @@ app.post("/api/mobile/apk/publish-url", async (req, res) => {
 });
 app.post("/api/mobile/apk/finalize", async (req, res) => {
   try {
-    if (!import_fs2.default.existsSync(APK_PART_PATH)) {
+    if (!import_fs3.default.existsSync(APK_PART_PATH)) {
       return res.status(400).json({ success: false, error: "Aucun fichier APK en attente." });
     }
-    const stat = import_fs2.default.statSync(APK_PART_PATH);
+    const stat = import_fs3.default.statSync(APK_PART_PATH);
     const { version: version2 = "1.0.17", changelog = "Nouvelle mise \xE0 jour Koda disponible.", forceUpdate = false } = req.body || {};
     const outcome = await publishApkReleaseMetadata(APK_PART_PATH, String(version2 || "").trim(), String(changelog), Boolean(forceUpdate), stat.size);
     if (!outcome.ok) {
@@ -30046,8 +30372,8 @@ app.post("/api/mobile/apk/upload", import_express.default.raw({ type: "*/*", lim
     if (!Buffer.isBuffer(buf) || buf.length < 1e3) {
       return res.status(400).json({ success: false, error: "Fichier APK invalide ou vide." });
     }
-    import_fs2.default.mkdirSync(import_path2.default.dirname(APK_TMP_PATH), { recursive: true });
-    import_fs2.default.writeFileSync(APK_TMP_PATH, buf);
+    import_fs3.default.mkdirSync(import_path3.default.dirname(APK_TMP_PATH), { recursive: true });
+    import_fs3.default.writeFileSync(APK_TMP_PATH, buf);
     const version2 = decodeURIComponent(String(req.headers["x-apk-version"] || "1.0.17")).trim();
     const changelog = decodeURIComponent(String(req.headers["x-apk-changelog"] || "Nouvelle mise \xE0 jour Koda disponible.")).trim();
     const forceUpdate = String(req.headers["x-apk-force"] || "false") === "true";
@@ -30062,7 +30388,7 @@ app.post("/api/mobile/apk/upload", import_express.default.raw({ type: "*/*", lim
 });
 app.post("/api/mobile/apk/notify", async (_req, res) => {
   try {
-    if (!import_fs2.default.existsSync(APK_STORAGE_PATH)) {
+    if (!import_fs3.default.existsSync(APK_STORAGE_PATH)) {
       return res.status(404).json({ success: false, error: "Aucun APK Koda publi\xE9 sur le serveur." });
     }
     const buildInfo = extractKodaBuildInfoFromApk(APK_STORAGE_PATH);
@@ -30104,15 +30430,15 @@ app.post("/api/mobile/apk/notify", async (_req, res) => {
   }
 });
 app.get("/api/mobile/apk/download", (req, res) => {
-  if (!import_fs2.default.existsSync(APK_STORAGE_PATH)) {
+  if (!import_fs3.default.existsSync(APK_STORAGE_PATH)) {
     return res.status(404).json({ success: false, error: "Aucun APK publi\xE9 sur le serveur." });
   }
-  const stat = import_fs2.default.statSync(APK_STORAGE_PATH);
+  const stat = import_fs3.default.statSync(APK_STORAGE_PATH);
   res.setHeader("Content-Type", "application/vnd.android.package-archive");
   res.setHeader("Content-Disposition", 'attachment; filename="koda-latest.apk"');
   res.setHeader("Content-Length", String(stat.size));
   res.setHeader("Cache-Control", "no-store");
-  import_fs2.default.createReadStream(APK_STORAGE_PATH).pipe(res);
+  import_fs3.default.createReadStream(APK_STORAGE_PATH).pipe(res);
 });
 app.post("/api/mobile/register-push-token", (req, res) => {
   try {
@@ -31864,6 +32190,54 @@ app.post("/api/search-source", async (req, res) => {
       }
     } else if (query && typeof query === "string" && query.trim().length > 0) {
       const cleanQuery = query.trim();
+      const PAGE_SIZE = Math.min(Math.max(Number(maxResults) || 35, 5), 60);
+      let indexTotal = 0;
+      try {
+        await ensureFrenchStreamIndex(6e4);
+        const hits = searchFrenchStreamIndex(cleanQuery, { mediaType });
+        indexTotal = hits.length;
+        const pageHits = hits.slice((pageNum - 1) * PAGE_SIZE, pageNum * PAGE_SIZE);
+        const enriched = await enrichFrenchStreamHits(pageHits, 8);
+        for (const it of enriched) {
+          if (!it || seenNewsIds.has(it.newsId)) continue;
+          seenNewsIds.add(it.newsId);
+          const candidate = { newsId: it.newsId, title: it.title, seriesBaseTitle: it.seriesBaseTitle, type: it.isSeries ? "series" : "movie" };
+          const existingMatch = findExistingMedia(candidate, currentCatalog);
+          const officialCover = findOfficialCover(it.title) || findOfficialCover(it.seriesBaseTitle);
+          const finalPoster = it.poster || officialCover?.poster || "https://images.unsplash.com/photo-1546776310-eef45dd6d63c?w=800&auto=format&fit=crop&q=80";
+          const detectedPlatforms = detectPlatformsForItem(candidate);
+          results.push({
+            newsId: it.newsId,
+            title: it.title,
+            seriesBaseTitle: it.seriesBaseTitle,
+            seasonNumber: it.seasonNumber,
+            year: it.year,
+            poster: finalPoster,
+            url: it.url,
+            type: it.isSeries ? "series" : "movie",
+            quality: "1080p FHD",
+            platform: detectedPlatforms[0] || void 0,
+            platforms: detectedPlatforms.length > 0 ? detectedPlatforms : void 0,
+            alreadyImported: Boolean(existingMatch),
+            existingCatalogTitle: existingMatch?.title
+          });
+        }
+      } catch (idxErr) {
+        console.warn("[Search] Index sitemap French-Stream indisponible:", idxErr?.message);
+      }
+      const indexTotalPages = Math.max(1, Math.ceil(indexTotal / PAGE_SIZE));
+      return res.json({
+        success: true,
+        page: pageNum,
+        count: results.length,
+        total: indexTotal,
+        hasMore: pageNum < indexTotalPages,
+        totalPages: indexTotalPages,
+        mediaType,
+        searchEngine: "fs-sitemap-index",
+        indexStatus: frenchStreamIndexStatus(),
+        results
+      });
       if (pageNum === 1) {
         try {
           const searchPostData = `query=${encodeURIComponent(cleanQuery)}`;
@@ -32211,6 +32585,13 @@ app.post("/api/grab-batch", async (req, res) => {
     logs
   });
 });
+app.get("/api/french-stream/index-status", (_req, res) => {
+  res.json({ success: true, ...frenchStreamIndexStatus() });
+});
+app.post("/api/french-stream/index-refresh", async (_req, res) => {
+  await refreshFrenchStreamIndex(true);
+  res.json({ success: true, ...frenchStreamIndexStatus() });
+});
 app.post("/api/web-radar/resolve-source", async (req, res) => {
   try {
     const { title, defaultSearchQuery, type } = req.body;
@@ -32222,8 +32603,25 @@ app.post("/api/web-radar/resolve-source", async (req, res) => {
     const officialCover = findOfficialCover(title) || findOfficialCover(query);
     let candidates = [];
     try {
-      const ajaxUrl = `https://french-stream.net/engine/ajax/controller.php?mod=search&query=${encodeURIComponent(query)}`;
-      const ajaxHtml = await fetchFromFS(ajaxUrl).catch(() => "");
+      await ensureFrenchStreamIndex(6e4);
+      const idxHits = searchFrenchStreamIndex(query, { mediaType: type === "movie" ? "movie" : type === "series" ? "series" : "all" }).slice(0, 6);
+      const idxEnriched = await enrichFrenchStreamHits(idxHits, 6);
+      for (const it of idxEnriched) {
+        const existingMatch = findExistingMedia({ newsId: it.newsId, title: it.title, type: it.isSeries ? "series" : "movie" }, currentCatalog);
+        const candOfficial = findOfficialCover(it.title) || officialCover;
+        candidates.push({
+          newsId: it.newsId,
+          title: it.title,
+          seasonNumber: it.seasonNumber,
+          poster: it.poster || (candOfficial ? candOfficial.poster : "https://images.unsplash.com/photo-1546776310-eef45dd6d63c?w=800&auto=format&fit=crop&q=80"),
+          url: it.url,
+          type: it.isSeries ? "series" : "movie",
+          quality: "1080p FHD",
+          alreadyImported: Boolean(existingMatch),
+          existingCatalogTitle: existingMatch?.title
+        });
+      }
+      const ajaxHtml = "";
       if (ajaxHtml) {
         const matches = [...ajaxHtml.matchAll(/<a[^>]+href=["']([^"']+)["'][^>]*>([\s\S]*?)<\/a>/gi)];
         for (const m of matches) {
@@ -32474,8 +32872,8 @@ async function scrapeAnimeSamaLiveItem(urlOrSlug, publishImmediately = true) {
       if (varMatches.length === 0) continue;
       const rawArrays = [];
       for (const vm of varMatches) {
-        const entries = vm[2].split(",").map((s) => s.trim().replace(/^['"]|['"]$/g, "")).filter(Boolean);
-        if (entries.length > 0) rawArrays.push({ varName: vm[1], entries });
+        const entries2 = vm[2].split(",").map((s) => s.trim().replace(/^['"]|['"]$/g, "")).filter(Boolean);
+        if (entries2.length > 0) rawArrays.push({ varName: vm[1], entries: entries2 });
       }
       if (rawArrays.length === 0) continue;
       const lang = sub.isVF ? "VF" : "VOSTFR";
@@ -34257,12 +34655,12 @@ registerAuthAndUserRoutes(app, {
     }
   }
 });
-var ADULT_CATALOG_PATH = import_path2.default.resolve("data/adult_catalog_db.json");
-var ADULT_CATEGORIES_PATH = import_path2.default.resolve("data/adult_categories_db.json");
-var PORNHUB_CATEGORIES_PATH = import_path2.default.resolve("data/pornhub_categories_db.json");
-var ADULT_PINS_PATH = import_path2.default.resolve("data/adult_pins_db.json");
-var ADULT_CONFIG_PATH = import_path2.default.resolve("data/adult_config.json");
-var ADULT_THUMBS_DIR = import_path2.default.resolve("public/adult-thumbs");
+var ADULT_CATALOG_PATH = import_path3.default.resolve("data/adult_catalog_db.json");
+var ADULT_CATEGORIES_PATH = import_path3.default.resolve("data/adult_categories_db.json");
+var PORNHUB_CATEGORIES_PATH = import_path3.default.resolve("data/pornhub_categories_db.json");
+var ADULT_PINS_PATH = import_path3.default.resolve("data/adult_pins_db.json");
+var ADULT_CONFIG_PATH = import_path3.default.resolve("data/adult_config.json");
+var ADULT_THUMBS_DIR = import_path3.default.resolve("public/adult-thumbs");
 var ADULT_SAFETY_BLOCKLIST_REGEX = /\b(teen|teens|school|schoolgirl|schoolboy|young|minor|underage|child|kid|kids|lolita|loli|shota|freshmen|freshman|barely.?legal|high.?school|college.?girl|18yo|rape|forced|noncon|incest|stepdaughter|stepson|daughter|son|preteen|pedo|cp|bestiality|zoophilia|animal|scat|snuff|abuse|belle.?fille|beau.?fils|beau.?p[eè]re|belle.?m[eè]re|belle.?s[oœ]ur|jeune|18\s*ans|[eé]cole|fac|fantasme\s+familial|baby.?sitter|inceste|mineur)\b/i;
 function isSafeAdultText(text) {
   const normalized2 = String(text || "").toLowerCase().replace(/[_-]+/g, " ");
@@ -34789,10 +35187,10 @@ async function persistPornhubThumb(vkey, candidateUrl) {
   if (candidateUrl && candidateUrl.startsWith("/api/adult/thumb/")) {
     return candidateUrl;
   }
-  import_fs2.default.mkdirSync(ADULT_THUMBS_DIR, { recursive: true });
-  const filePath = import_path2.default.join(ADULT_THUMBS_DIR, `ph-${safeVkey}.jpg`);
+  import_fs3.default.mkdirSync(ADULT_THUMBS_DIR, { recursive: true });
+  const filePath = import_path3.default.join(ADULT_THUMBS_DIR, `ph-${safeVkey}.jpg`);
   try {
-    if (import_fs2.default.existsSync(filePath) && import_fs2.default.statSync(filePath).size > 1500) {
+    if (import_fs3.default.existsSync(filePath) && import_fs3.default.statSync(filePath).size > 1500) {
       return `/api/adult/thumb/ph/${safeVkey}`;
     }
   } catch {
@@ -34820,7 +35218,7 @@ async function persistPornhubThumb(vkey, candidateUrl) {
       if (!resp.ok) continue;
       const buf = Buffer.from(await resp.arrayBuffer());
       if (buf.length > 1500) {
-        import_fs2.default.writeFileSync(filePath, buf);
+        import_fs3.default.writeFileSync(filePath, buf);
         return `/api/adult/thumb/ph/${safeVkey}`;
       }
     } catch {
@@ -34837,7 +35235,7 @@ async function persistPornhubThumb(vkey, candidateUrl) {
         if (resp.ok) {
           const buf = Buffer.from(await resp.arrayBuffer());
           if (buf.length > 1500) {
-            import_fs2.default.writeFileSync(filePath, buf);
+            import_fs3.default.writeFileSync(filePath, buf);
             return `/api/adult/thumb/ph/${safeVkey}`;
           }
         }
@@ -34850,10 +35248,10 @@ async function persistPornhubThumb(vkey, candidateUrl) {
 async function persistAdultThumbFromUrl(fileName, candidateUrl, referer = "https://www.xvideos.com/") {
   const cleanUrl = String(candidateUrl || "").trim();
   if (!cleanUrl || !cleanUrl.startsWith("http")) return false;
-  import_fs2.default.mkdirSync(ADULT_THUMBS_DIR, { recursive: true });
-  const filePath = import_path2.default.join(ADULT_THUMBS_DIR, fileName);
+  import_fs3.default.mkdirSync(ADULT_THUMBS_DIR, { recursive: true });
+  const filePath = import_path3.default.join(ADULT_THUMBS_DIR, fileName);
   try {
-    if (import_fs2.default.existsSync(filePath) && import_fs2.default.statSync(filePath).size > 1e3) return true;
+    if (import_fs3.default.existsSync(filePath) && import_fs3.default.statSync(filePath).size > 1e3) return true;
   } catch {
   }
   try {
@@ -34870,7 +35268,7 @@ async function persistAdultThumbFromUrl(fileName, candidateUrl, referer = "https
     if (ct && !ct.startsWith("image/")) return false;
     const buf = Buffer.from(await resp.arrayBuffer());
     if (buf.length > 1e3) {
-      import_fs2.default.writeFileSync(filePath, buf);
+      import_fs3.default.writeFileSync(filePath, buf);
       return true;
     }
   } catch {
@@ -34972,10 +35370,10 @@ app.get("/api/adult/categories", (req, res) => {
 });
 function detectImageMimeFromFile(filePath) {
   try {
-    const fd = import_fs2.default.openSync(filePath, "r");
+    const fd = import_fs3.default.openSync(filePath, "r");
     const buf = Buffer.alloc(16);
-    const bytesRead = import_fs2.default.readSync(fd, buf, 0, 16, 0);
-    import_fs2.default.closeSync(fd);
+    const bytesRead = import_fs3.default.readSync(fd, buf, 0, 16, 0);
+    import_fs3.default.closeSync(fd);
     if (bytesRead >= 12 && buf.slice(0, 4).toString("ascii") === "RIFF" && buf.slice(8, 12).toString("ascii") === "WEBP") {
       return "image/webp";
     }
@@ -34994,12 +35392,12 @@ app.get("/api/adult/thumb/ph/:vkey", async (req, res) => {
   if (!/^[a-zA-Z0-9_-]{4,32}$/.test(vkey)) {
     return res.status(400).end();
   }
-  const filePath = import_path2.default.join(ADULT_THUMBS_DIR, `ph-${vkey}.jpg`);
+  const filePath = import_path3.default.join(ADULT_THUMBS_DIR, `ph-${vkey}.jpg`);
   try {
-    if (!import_fs2.default.existsSync(filePath) || import_fs2.default.statSync(filePath).size <= 1500) {
+    if (!import_fs3.default.existsSync(filePath) || import_fs3.default.statSync(filePath).size <= 1500) {
       await persistPornhubThumb(vkey);
     }
-    if (import_fs2.default.existsSync(filePath) && import_fs2.default.statSync(filePath).size > 1500) {
+    if (import_fs3.default.existsSync(filePath) && import_fs3.default.statSync(filePath).size > 1500) {
       res.setHeader("Content-Type", detectImageMimeFromFile(filePath));
       res.setHeader("Cache-Control", "public, max-age=31536000, immutable");
       res.setHeader("Access-Control-Allow-Origin", "*");
@@ -35012,9 +35410,9 @@ app.get("/api/adult/thumb/ph/:vkey", async (req, res) => {
 app.get("/api/adult/thumb/cat/:slug", async (req, res) => {
   const slug = String(req.params.slug || "").replace(/[^a-zA-Z0-9_-]/g, "").toLowerCase();
   if (!slug) return res.status(400).end();
-  const filePath = import_path2.default.join(ADULT_THUMBS_DIR, `cat-${slug}.jpg`);
+  const filePath = import_path3.default.join(ADULT_THUMBS_DIR, `cat-${slug}.jpg`);
   try {
-    if (import_fs2.default.existsSync(filePath) && import_fs2.default.statSync(filePath).size > 1e3) {
+    if (import_fs3.default.existsSync(filePath) && import_fs3.default.statSync(filePath).size > 1e3) {
       res.setHeader("Content-Type", detectImageMimeFromFile(filePath));
       res.setHeader("Cache-Control", "public, max-age=31536000, immutable");
       res.setHeader("Access-Control-Allow-Origin", "*");
@@ -35027,15 +35425,15 @@ app.get("/api/adult/thumb/cat/:slug", async (req, res) => {
 app.get("/api/adult/thumb/xv/:vid", async (req, res) => {
   const vid = String(req.params.vid || "").replace(/[^a-zA-Z0-9_-]/g, "");
   if (!vid) return res.status(400).end();
-  const filePath = import_path2.default.join(ADULT_THUMBS_DIR, `xv-${vid}.jpg`);
+  const filePath = import_path3.default.join(ADULT_THUMBS_DIR, `xv-${vid}.jpg`);
   try {
-    if (!import_fs2.default.existsSync(filePath) || import_fs2.default.statSync(filePath).size <= 1e3) {
+    if (!import_fs3.default.existsSync(filePath) || import_fs3.default.statSync(filePath).size <= 1e3) {
       const found = readAdultCatalog().find((v) => v.id === `xv-${vid}` || v.id === vid || v.sourceId === vid);
       if (found?.thumbnail?.startsWith("http")) {
         await persistAdultThumbFromUrl(`xv-${vid}.jpg`, found.thumbnail, "https://www.xvideos.com/");
       }
     }
-    if (import_fs2.default.existsSync(filePath) && import_fs2.default.statSync(filePath).size > 1e3) {
+    if (import_fs3.default.existsSync(filePath) && import_fs3.default.statSync(filePath).size > 1e3) {
       res.setHeader("Content-Type", detectImageMimeFromFile(filePath));
       res.setHeader("Cache-Control", "public, max-age=31536000, immutable");
       res.setHeader("Access-Control-Allow-Origin", "*");
@@ -36028,8 +36426,8 @@ async function startServer() {
   } catch (err) {
     console.warn("[Startup] Erreur lors de la normalisation des genres:", err);
   }
-  const mobileWebDir = import_path2.default.resolve("mobile-web");
-  if (import_fs2.default.existsSync(mobileWebDir)) {
+  const mobileWebDir = import_path3.default.resolve("mobile-web");
+  if (import_fs3.default.existsSync(mobileWebDir)) {
     app.use((req, res, next) => {
       if (req.url === "/app" || req.url.startsWith("/app?")) {
         return res.redirect(301, req.url.replace(/^\/app/, "/app/"));
@@ -36041,14 +36439,14 @@ async function startServer() {
       if (/\.(js|mjs|css|map|png|jpg|jpeg|webp|svg|ico|woff2?|json)$/i.test(req.path)) {
         return res.status(404).end();
       }
-      res.sendFile(import_path2.default.join(mobileWebDir, "index.html"));
+      res.sendFile(import_path3.default.join(mobileWebDir, "index.html"));
     });
   }
   const isProd2 = process.env.NODE_ENV === "production";
   if (isProd2) {
-    app.use(import_express.default.static(import_path2.default.resolve("dist")));
+    app.use(import_express.default.static(import_path3.default.resolve("dist")));
     app.get("*", (req, res) => {
-      res.sendFile(import_path2.default.resolve("dist/index.html"));
+      res.sendFile(import_path3.default.resolve("dist/index.html"));
     });
   } else {
     const { createServer: createViteServer } = await import("vite");
@@ -36060,6 +36458,11 @@ async function startServer() {
   }
   app.listen(port, "0.0.0.0", () => {
     console.log(`[Cin\xE9Stream Server] Dev server listening on http://0.0.0.0:${port}`);
+    try {
+      startFrenchStreamIndex();
+    } catch (e) {
+      console.warn("[FS-Index] start error:", e?.message);
+    }
     setTimeout(() => {
       try {
         buildMobileCatalogLiteCache();
