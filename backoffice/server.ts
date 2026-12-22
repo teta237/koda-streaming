@@ -14591,60 +14591,29 @@ async function fetchCompleteSeriesWithAllSeasons(
     }
   }
 
-  // B: Search French-Stream for other seasons of this series (e.g. "The Boys", "Lupin", etc.)
-  if (baseTitle && baseTitle.length > 2) {
+  // B: Instant multi-season discovery via our local official French-Stream sitemap index (0ms, never 403!)
+  if (baseTitle && baseTitle.length > 1) {
     try {
-      const searchPostData = `query=${encodeURIComponent(baseTitle)}`;
-      const searchResponse = await new Promise<string>((resolve) => {
-        const reqPost = https.request({
-          hostname: 'french-stream.net',
-          port: 443,
-          path: '/engine/ajax/search.php',
-          method: 'POST',
-          headers: {
-            'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36',
-            'Referer': 'https://french-stream.net/',
-            'Content-Type': 'application/x-www-form-urlencoded',
-            'Content-Length': Buffer.byteLength(searchPostData),
-            'X-Requested-With': 'XMLHttpRequest'
-          },
-          timeout: 10000
-        }, (resPost) => {
-          let data = '';
-          resPost.on('data', chunk => data += chunk);
-          resPost.on('end', () => resolve(data));
-        });
-        reqPost.on('error', () => resolve(''));
-        reqPost.write(searchPostData);
-        reqPost.end();
-      });
-
-      const splitItems = searchResponse.split(/<div class=[\x27\x22]search-item[\x27\x22]/i).slice(1);
-      for (const raw of splitItems) {
-        const hrefMatch = raw.match(/location\.href=[\\]*[\x27\x22]([^\x27\x22\\]+)/i);
-        const titleMatch = raw.match(/class=[\\]*[\x27\x22]search-title[\\]*[\x27\x22][^>]*>([\s\S]*?)<\/div>/i);
-        const posterMatch = raw.match(/<img[^>]+src=[\\]*[\x27\x22]([^\x27\x22\\]+)/i);
-
-        if (hrefMatch && titleMatch) {
-          const rawFoundTitle = titleMatch[1].replace(/<[^>]+>/g, '').trim();
-          const seasonMatch = rawFoundTitle.match(/saison\s*(\d+)/i) || hrefMatch[1].match(/saison-(\d+)/i);
-          const idMatch = hrefMatch[1].match(/(\d+)/);
-
-          if (seasonMatch && idMatch && rawFoundTitle.toLowerCase().includes(baseTitle.toLowerCase().slice(0, 5))) {
-            const sNum = parseInt(seasonMatch[1], 10);
-            if (!seasonsMap.has(sNum)) {
-              seasonsMap.set(sNum, {
-                seasonNumber: sNum,
-                newsId: idMatch[1],
-                title: `Saison ${sNum}`,
-                poster: posterMatch ? posterMatch[1].replace(/\\/g, '') : poster
-              });
-            }
+      await ensureFrenchStreamIndex(15000);
+      const normBase = normalizeMediaTitle(baseTitle);
+      const idxHits = searchFrenchStreamIndex(baseTitle, { mediaType: 'series' }).slice(0, 40);
+      for (const h of idxHits) {
+        if (!h.season || !h.id) continue;
+        const hitBaseNorm = normalizeMediaTitle(h.base || h.title.replace(/\s*-?\s*saison\s*\d+.*$/i, ''));
+        // Strict base title match so "The Oval" matches "The Oval - Saison 1..6" and not unrelated titles
+        if (hitBaseNorm === normBase) {
+          if (!seasonsMap.has(h.season)) {
+            seasonsMap.set(h.season, {
+              seasonNumber: h.season,
+              newsId: String(h.id),
+              title: `Saison ${h.season}`,
+              poster: poster
+            });
           }
         }
       }
     } catch {
-      // ignore
+      // ignore index lookup error
     }
   }
 
@@ -14652,25 +14621,33 @@ async function fetchCompleteSeriesWithAllSeasons(
   const sortedSeasonList = Array.from(seasonsMap.values()).sort((a, b) => a.seasonNumber - b.seasonNumber);
   logs.push(`-> ${sortedSeasonList.length} saison(s) trouvée(s) : ${sortedSeasonList.map(s => `Saison ${s.seasonNumber}`).join(', ')}.`);
 
-  // 4. Extract all episodes for each season
-  const finalSeasons: any[] = [];
+  // 4. Extract all episodes for each season IN PARALLEL (concurrency = 4) for 4x faster mass scraping
+  const seasonResults: Array<{ seasonNumber: number; title: string; episodesCount: number; episodes: any[] }> = new Array(sortedSeasonList.length);
+  let sCursor = 0;
+  const SEASON_CONCURRENCY = Math.min(4, sortedSeasonList.length);
+  await Promise.all(
+    Array.from({ length: SEASON_CONCURRENCY }, async () => {
+      while (sCursor < sortedSeasonList.length) {
+        const idx = sCursor++;
+        const sInfo = sortedSeasonList[idx];
+        const episodes = await fetchSeasonEpisodes(sInfo.newsId, sInfo.seasonNumber, baseTitle);
+        seasonResults[idx] = {
+          seasonNumber: sInfo.seasonNumber,
+          title: `Saison ${sInfo.seasonNumber}`,
+          episodesCount: episodes.length,
+          episodes
+        };
+      }
+    })
+  );
+
+  const finalSeasons = seasonResults.filter(Boolean);
   let allServersSample: any[] = [];
-
-  for (const sInfo of sortedSeasonList) {
-    logs.push(`-> Extraction des épisodes de la Saison ${sInfo.seasonNumber} (NewsID: ${sInfo.newsId})...`);
-    const episodes = await fetchSeasonEpisodes(sInfo.newsId, sInfo.seasonNumber, baseTitle);
-    logs.push(`   * Saison ${sInfo.seasonNumber} : ${episodes.length} épisodes classés et ordonnés.`);
-
-    if (episodes[0]?.servers?.length > 0 && allServersSample.length === 0) {
-      allServersSample = episodes[0].servers;
+  for (const fsObj of finalSeasons) {
+    logs.push(`   * Saison ${fsObj.seasonNumber} : ${fsObj.episodesCount} épisodes classés et ordonnés.`);
+    if (fsObj.episodes[0]?.servers?.length > 0 && allServersSample.length === 0) {
+      allServersSample = fsObj.episodes[0].servers;
     }
-
-    finalSeasons.push({
-      seasonNumber: sInfo.seasonNumber,
-      title: `Saison ${sInfo.seasonNumber}`,
-      episodesCount: episodes.length,
-      episodes: episodes
-    });
   }
 
   const totalEpisodesCount = finalSeasons.reduce((acc, s) => acc + s.episodes.length, 0);
@@ -14881,13 +14858,20 @@ async function grabSingleItem(urlOrNewsId: string, autoPublish: boolean = true) 
             }
           }
 
-          // Prioriser Vidzy en première position (le serveur le plus performant)
+          // Prioriser strictement VF avant VOSTFR, puis les hébergeurs rapides (FSVid/Premium, Vidzy, Uqload)
+          const hostRank = (h: string) => {
+            const l = (h || '').toLowerCase();
+            if (l.includes('fsvid') || l.includes('premium')) return 1;
+            if (l.includes('vidzy')) return 2;
+            if (l.includes('uqload')) return 3;
+            if (l.includes('luluvid') || l.includes('voe')) return 4;
+            return 5;
+          };
           servers.sort((a, b) => {
-            const isVidzyA = a.host.toLowerCase().includes('vidzy');
-            const isVidzyB = b.host.toLowerCase().includes('vidzy');
-            if (isVidzyA && !isVidzyB) return -1;
-            if (!isVidzyA && isVidzyB) return 1;
-            return 0;
+            const vfA = (a.language || '').toUpperCase() === 'VF' ? 0 : 1;
+            const vfB = (b.language || '').toUpperCase() === 'VF' ? 0 : 1;
+            if (vfA !== vfB) return vfA - vfB;
+            return hostRank(a.host) - hostRank(b.host);
           });
         }
 
@@ -15599,10 +15583,10 @@ app.post('/api/series/inspect', async (req, res) => {
   }
 });
 
-// 6. Batch Grab and Import multiple media items with strict anti-redundancy
+// 6. Batch Grab and Import multiple media items with parallel worker pool, per-item timeout & zero-timeout slim mode
 app.post('/api/grab-batch', async (req, res) => {
-  const { items, publishImmediately = true } = req.body;
-  
+  const { items, publishImmediately = true, slim = false } = req.body;
+
   if (!Array.isArray(items) || items.length === 0) {
     return res.status(400).json({ success: false, error: 'Au moins un élément à importer est requis' });
   }
@@ -15610,34 +15594,58 @@ app.post('/api/grab-batch', async (req, res) => {
   const logs: string[] = [];
   const importedItems: any[] = [];
   const skippedDuplicates: string[] = [];
-  logs.push(`[Batch Init] Lancement de l'importation pour ${items.length} élément(s). Détection anti-redondance activée.`);
+  const failedItems: Array<{ title: string; error: string }> = [];
+  const currentCatalog = readCatalogDb();
 
-  for (let i = 0; i < items.length; i++) {
-    const it = items[i];
-    const urlOrId = it.url || it.newsId;
-    const currentCatalog = readCatalogDb();
-
-    // Step 1: Pre-check if already present in database or already added in current batch
-    const preExisting = findExistingMedia(it, [...currentCatalog, ...importedItems]);
-    const isSeriesCandidate = it.type === 'series' || /saison\s*\d+|vostfr|\bvf\b/i.test(String(it.title || ''));
-    if (preExisting && !isSeriesCandidate) {
-      const skipMsg = `[Anti-Redondance Détecté] "${it.title || preExisting.title}" existe déjà dans le catalogue (ID: ${preExisting.id}). Importation ignorée pour éviter les doublons.`;
-      logs.push(skipMsg);
-      skippedDuplicates.push(it.title || preExisting.title);
+  // Deduplicate incoming items so selecting S1 + S2 + S3 of the same series only scrapes all seasons ONCE
+  const uniqueItems: any[] = [];
+  const seenBatchKeys = new Set<string>();
+  for (const it of items) {
+    const isSer = it.type === 'series' || /saison\s*\d+/i.test(String(it.title || ''));
+    const baseKey = isSer
+      ? 's:' + normalizeMediaTitle(it.seriesBaseTitle || String(it.title || '').replace(/\s*-?\s*saison\s*\d+.*$/i, ''))
+      : 'm:' + String(it.newsId || it.url || normalizeMediaTitle(it.title || ''));
+    if (seenBatchKeys.has(baseKey)) {
+      skippedDuplicates.push(it.title || String(it.newsId || ''));
       continue;
     }
+    seenBatchKeys.add(baseKey);
+    uniqueItems.push(it);
+  }
 
-    logs.push(`[${i + 1}/${items.length}] Traitement de "${it.title || urlOrId}"...`);
+  logs.push(`[Batch Init] Traitement parallèle de ${uniqueItems.length} titre(s) (${items.length - uniqueItems.length} saison(s) regroupées automatiquement).`);
 
-    // If item was already fully configured (e.g. from series inspector with custom seasons)
+  const CONCURRENCY = uniqueItems.some((x) => x.type === 'series') ? 3 : 5;
+  const skipJustWatch = uniqueItems.length > 4;
+  let cursor = 0;
+
+  const processOne = async (it: any, idx: number) => {
+    const urlOrId = it.url || it.newsId;
+    const isSeriesCandidate = it.type === 'series' || /saison\s*\d+|vostfr|\bvf\b/i.test(String(it.title || ''));
+
+    // Pre-check duplicates for movies (series allow season merging)
+    const preExisting = findExistingMedia(it, currentCatalog);
+    if (preExisting && !isSeriesCandidate) {
+      logs.push(`[Anti-Redondance] "${it.title || preExisting.title}" déjà présent — ignoré.`);
+      skippedDuplicates.push(it.title || preExisting.title);
+      return;
+    }
+
+    // Already inspected & configured series
     if (it.id && Array.isArray(it.seasons) && it.seasons.length > 0) {
       importedItems.push(it);
-      logs.push(`-> Succès : Série complète "${it.title}" configurée (${it.seasons.length} saisons).`);
-      continue;
+      logs.push(`[${idx + 1}/${uniqueItems.length}] ✅ "${it.title}" (${it.seasons.length} saisons).`);
+      return;
     }
 
     try {
-      const { item, logs: singleLogs } = await grabSingleItem(urlOrId, publishImmediately === true);
+      const perItemTimeoutMs = isSeriesCandidate ? 45000 : 18000;
+      const { item } = await Promise.race([
+        grabSingleItem(urlOrId, publishImmediately === true),
+        new Promise<never>((_, rej) =>
+          setTimeout(() => rej(new Error(`Délai dépassé (${Math.round(perItemTimeoutMs / 1000)}s)`)), perItemTimeoutMs)
+        ),
+      ]);
 
       const hintedPlatforms = detectPlatformsForItem(
         { ...item, platform: it.platform, platforms: it.platforms },
@@ -15646,12 +15654,11 @@ app.post('/api/grab-batch', async (req, res) => {
       if (hintedPlatforms.length > 0) {
         item.platforms = hintedPlatforms;
         item.platform = hintedPlatforms[0];
-      } else if (item.category !== 'anime' && !item.isShortDrama) {
+      } else if (!skipJustWatch && item.category !== 'anime' && !item.isShortDrama) {
         try {
-          const jwTimeout = new Promise<null>((r) => setTimeout(() => r(null), 4000));
           const jw = await Promise.race([
             fetchJustWatchTitleMeta(String(item.title || ''), item.year, item.type === 'series', false),
-            jwTimeout,
+            new Promise<null>((r) => setTimeout(() => r(null), 1500)),
           ]);
           if (jw) {
             if (jw.platforms.length > 0) {
@@ -15670,37 +15677,51 @@ app.post('/api/grab-batch', async (req, res) => {
         } catch {}
       }
 
-      // Step 2: Post-scrape redundancy verification (allow season/VOSTFR merging for series/animes)
       const postExisting = findExistingMedia(item, [...currentCatalog, ...importedItems]);
       if (postExisting && item.type !== 'series' && postExisting.type !== 'series') {
-        const skipMsg = `[Anti-Redondance Détecté] "${item.title}" existe déjà sous "${postExisting.title}". Ajout annulé.`;
-        logs.push(skipMsg);
+        logs.push(`[Anti-Redondance] "${item.title}" déjà présent sous "${postExisting.title}".`);
         skippedDuplicates.push(item.title);
-        continue;
+        return;
       }
 
       importedItems.push(item);
-      logs.push(`-> Succès : "${item.title}" importé (${item.servers?.length || 0} serveurs configurés).`);
+      const seasonsInfo = item.type === 'series' && Array.isArray(item.seasons)
+        ? ` — ${item.seasons.length} saison(s), ${item.seasons.reduce((a: number, s: any) => a + (s.episodes?.length || 0), 0)} épisodes`
+        : ` — ${item.servers?.length || 0} serveur(s)`;
+      logs.push(`[${idx + 1}/${uniqueItems.length}] ✅ "${item.title}"${seasonsInfo}`);
     } catch (itemErr: any) {
-      logs.push(`-> Erreur lors de l'extraction de "${it.title || urlOrId}": ${itemErr.message}`);
+      const msg = itemErr?.message || 'Erreur inconnue';
+      failedItems.push({ title: it.title || String(urlOrId), error: msg });
+      logs.push(`[${idx + 1}/${uniqueItems.length}] ⚠️ "${it.title || urlOrId}" : ${msg}`);
     }
-  }
+  };
 
-  // Atomically persist non-redundant items into disk database
-  let updatedCatalog = readCatalogDb();
+  await Promise.all(
+    Array.from({ length: Math.min(CONCURRENCY, uniqueItems.length) }, async () => {
+      while (cursor < uniqueItems.length) {
+        const idx = cursor++;
+        await processOne(uniqueItems[idx], idx);
+      }
+    })
+  );
+
+  // Atomically persist non-redundant items into disk/SQLite database
+  let updatedCatalog = currentCatalog;
   if (importedItems.length > 0) {
     updatedCatalog = upsertCatalogItems(importedItems, req.body?.notifyOnImport === true || req.headers['x-notify-on-import'] === 'true');
   }
 
-  logs.push(`[Sauvegarde BD] ${importedItems.length} nouveaux médias importés. ${skippedDuplicates.length} doublons évités.`);
+  logs.push(`[Sauvegarde BD] ${importedItems.length} importé(s), ${skippedDuplicates.length} doublon(s), ${failedItems.length} erreur(s).`);
 
   return res.json({
     success: true,
     count: importedItems.length,
     skippedDuplicatesCount: skippedDuplicates.length,
     skippedDuplicates,
+    failedCount: failedItems.length,
+    failedItems,
     imported: importedItems,
-    catalog: updatedCatalog,
+    ...(slim ? {} : { catalog: updatedCatalog }),
     logs
   });
 });

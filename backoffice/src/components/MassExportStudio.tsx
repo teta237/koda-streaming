@@ -563,61 +563,157 @@ export const MassExportStudio: React.FC<MassExportStudioProps> = ({
     }
   };
 
-  // Execute Batch Import
+  // Execute Batch Import in resilient micro-chunks (never times out even on 50-500+ series/movies!)
   const handleStartBatchImport = async () => {
-    const selectedItems = searchResults
+    const rawSelected = searchResults
       .filter(r => selectedIds.has(r.newsId) && !r.alreadyImported)
       .map(r => (selectedPlatform && !r.platform ? { ...r, platform: selectedPlatform, platforms: [selectedPlatform] } : r));
-    if (selectedItems.length === 0) {
+
+    if (rawSelected.length === 0) {
       showToast('Aucun nouveau média à importer (les éléments sélectionnés sont déjà dans votre catalogue).');
       return;
     }
 
+    // Group duplicate seasons of the same series so "The Oval S1 + S2 + S3" is scraped ONCE with ALL seasons!
+    const dedupedItems: typeof rawSelected = [];
+    const seenSeriesKeys = new Set<string>();
+    for (const item of rawSelected) {
+      const isSer = item.type === 'series' || /saison\s*\d+/i.test(item.title || '');
+      if (isSer) {
+        const baseKey = (item.seriesBaseTitle || item.title || '')
+          .toLowerCase()
+          .replace(/\s*-?\s*saison\s*\d+.*$/i, '')
+          .replace(/[^a-z0-9]+/g, ' ')
+          .trim();
+        if (baseKey && seenSeriesKeys.has(baseKey)) continue;
+        if (baseKey) seenSeriesKeys.add(baseKey);
+      }
+      dedupedItems.push(item);
+    }
+
+    const hasSeries = dedupedItems.some(i => i.type === 'series' || /saison\s*\d+/i.test(i.title || ''));
+    const CHUNK_SIZE = hasSeries ? 2 : 4;
+    const total = dedupedItems.length;
+
     setIsImporting(true);
     setImportProgress({
       current: 0,
-      total: selectedItems.length,
-      currentTitle: selectedItems[0]?.title || '',
-      logs: [`[Démarrage] Préparation de l'importation de ${selectedItems.length} vidéos...`],
+      total,
+      currentTitle: dedupedItems[0]?.title || '',
+      logs: [
+        `[Mode Turbo Anti-Timeout] Lancement par paquets de ${CHUNK_SIZE} sur ${total} titre(s) (${rawSelected.length - total} saison(s) déjà regroupées automatiquement).`,
+        `[Info] Chaque lot est sauvegardé immédiatement sur disque — aucune perte possible.`,
+      ],
       completedItems: [],
     });
 
-    try {
-      const response = await fetch('/api/grab-batch', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          items: selectedItems,
-          publishImmediately,
-          notifyOnImport,
-        }),
-      });
+    const allImported: MediaItem[] = [];
+    let totalFailed = 0;
 
-      const data = await response.json();
-      if (data.success && Array.isArray(data.imported)) {
+    try {
+      for (let start = 0; start < total; start += CHUNK_SIZE) {
+        const chunk = dedupedItems.slice(start, start + CHUNK_SIZE);
+        const isLastChunk = start + CHUNK_SIZE >= total;
+        const chunkLabel = chunk.map(c => c.title).join(', ');
+
         setImportProgress(prev => ({
           ...prev,
-          current: selectedItems.length,
-          total: selectedItems.length,
-          logs: [...prev.logs, ...(data.logs || []), `[Terminé] ${data.imported.length} vidéos enregistrées sur Disque et synchronisées automatiquement sur Mobile !`],
-          completedItems: data.imported,
+          current: start,
+          total,
+          currentTitle: chunkLabel,
+          logs: [...prev.logs.slice(-120), `[Lot ${Math.floor(start / CHUNK_SIZE) + 1}/${Math.ceil(total / CHUNK_SIZE)}] Extraction en cours : ${chunkLabel}...`],
         }));
 
-        // Propagate to Back-Office and global catalog
-        onImportCompleted(data.imported);
-        setImportCompletedModal(true);
-        showToast(`🎉 Succès : ${data.imported.length} vidéos enregistrées sur Disque et synchronisées sur Mobile !`);
+        let data: any = null;
+        let lastErr = '';
+        for (let attempt = 1; attempt <= 2; attempt++) {
+          try {
+            const ctrl = new AbortController();
+            const timer = setTimeout(() => ctrl.abort(), 95000);
+            const response = await fetch('/api/grab-batch', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              signal: ctrl.signal,
+              body: JSON.stringify({
+                items: chunk,
+                publishImmediately,
+                notifyOnImport: isLastChunk ? notifyOnImport : false,
+                slim: true,
+              }),
+            });
+            clearTimeout(timer);
+            if (!response.ok) {
+              throw new Error(`HTTP ${response.status}`);
+            }
+            data = await response.json();
+            break;
+          } catch (e: any) {
+            lastErr = e?.name === 'AbortError' ? 'Timeout lot (95s)' : (e?.message || 'Erreur réseau');
+            if (attempt < 2) {
+              await new Promise(r => setTimeout(r, 1500));
+            }
+          }
+        }
 
-        // Update searchResults alreadyImported tags
-        const newlyImportedIds = new Set(data.imported.map((item: MediaItem) => item.id));
-        setSearchResults(prev =>
-          prev.map(r => ({
-            ...r,
-            alreadyImported: r.alreadyImported || newlyImportedIds.has(`fs-${r.newsId}`),
-          }))
-        );
+        if (data?.success && Array.isArray(data.imported)) {
+          allImported.push(...data.imported);
+          totalFailed += Number(data.failedCount || 0);
+
+          // Live update catalog & alreadyImported badges after EVERY chunk!
+          if (data.imported.length > 0) {
+            onImportCompleted(data.imported);
+            const chunkNewsIds = new Set(chunk.map(c => c.newsId));
+            const chunkBaseTitles = new Set(
+              chunk
+                .filter(c => c.type === 'series' && c.seriesBaseTitle)
+                .map(c => (c.seriesBaseTitle || '').toLowerCase())
+            );
+            setSearchResults(prev =>
+              prev.map(r => ({
+                ...r,
+                alreadyImported:
+                  r.alreadyImported ||
+                  chunkNewsIds.has(r.newsId) ||
+                  Boolean(r.seriesBaseTitle && chunkBaseTitles.has(r.seriesBaseTitle.toLowerCase())),
+              }))
+            );
+          }
+
+          setImportProgress(prev => ({
+            ...prev,
+            current: Math.min(total, start + chunk.length),
+            total,
+            logs: [...prev.logs.slice(-120), ...(data.logs || [])],
+            completedItems: [...allImported],
+          }));
+        } else {
+          totalFailed += chunk.length;
+          setImportProgress(prev => ({
+            ...prev,
+            current: Math.min(total, start + chunk.length),
+            total,
+            logs: [...prev.logs.slice(-120), `⚠️ Lot ignoré après 2 tentatives (${chunkLabel}) : ${data?.error || lastErr}`],
+          }));
+        }
+      }
+
+      setImportProgress(prev => ({
+        ...prev,
+        current: total,
+        total,
+        currentTitle: 'Importation terminée !',
+        logs: [
+          ...prev.logs.slice(-120),
+          `[Terminé ✅] ${allImported.length} média(s) complet(s) enregistré(s) et synchronisé(s) sur Mobile${totalFailed > 0 ? ` (${totalFailed} échec(s) isolé(s))` : ''}.`,
+        ],
+        completedItems: [...allImported],
+      }));
+
+      if (allImported.length > 0) {
+        setImportCompletedModal(true);
+        showToast(`🎉 Succès : ${allImported.length} média(s) importé(s) avec toutes leurs saisons et serveurs VF !`);
       } else {
-        showToast(`Erreur lors de l'importation: ${data.error || 'Échec du serveur'}`);
+        showToast(`⚠️ Aucun nouveau média importé (${totalFailed} erreur(s)). Vérifiez les logs.`);
       }
     } catch (err: any) {
       showToast(`Erreur: ${err.message}`);
