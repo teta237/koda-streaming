@@ -83,15 +83,24 @@ function parseEntry(loc: string, lastmod?: string): FsIndexEntry | null {
   const m = loc.match(/^https?:\/\/[^/]+(\/(\d+)-([^/]+?)\.html)$/i);
   if (!m) return null;
   const [, p, id, rawSlug] = m;
-  let slug = rawSlug.toLowerCase().replace(/-film-streaming-complet-vf$/, '').replace(/-streaming-complet-vf$/, '');
-  const seasonM = slug.match(/-saison-(\d+)(?:-(\d{4}))?$/);
+  let slug = rawSlug
+    .toLowerCase()
+    .replace(/-(?:film-)?(?:en-)?streaming(?:-complet)?(?:-vf)?(?:-vostfr)?$/i, '')
+    .replace(/-(?:complet|vf|vostfr|vo|hd|4k|gratuit)+$/i, '');
+
+  // Match "-saison-N" anywhere in the slug (handles -saison-1-streaming-complet-vf-vostfr, -saison-2-partie-2, -saison-3-en-streaming, etc.)
+  const seasonM = slug.match(/(?:^|-)saison-(\d+)(?:-(\d{4}))?/i);
   let season: number | undefined;
   let year: number | undefined;
   let baseSlug = slug;
   if (seasonM) {
     season = parseInt(seasonM[1], 10);
     if (seasonM[2]) year = parseInt(seasonM[2], 10);
-    baseSlug = slug.slice(0, seasonM.index);
+    baseSlug = slug.slice(0, seasonM.index).replace(/-+$/, '');
+  }
+  const trailingYearM = !year ? baseSlug.match(/-(19\d{2}|20\d{2})$/) : null;
+  if (trailingYearM) {
+    year = parseInt(trailingYearM[1], 10);
   }
   const words = baseSlug.split('-').filter(Boolean);
   const tokens = words.filter(w => !STOP.has(w));
@@ -105,7 +114,7 @@ function parseEntry(loc: string, lastmod?: string): FsIndexEntry | null {
     tokens,
     compact: tokens.join(''),
     base,
-    isSeries: Boolean(season),
+    isSeries: Boolean(season) || /(?:^|-)serie(?:-|$)/i.test(slug),
     season,
     year,
     lastmod,
