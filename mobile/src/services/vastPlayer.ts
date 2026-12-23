@@ -98,9 +98,13 @@ export async function resolveVastAd(
   const xmlText = await fetchVastXmlText(bustedUrl);
   if (!xmlText || !xmlText.includes('<VAST')) return null;
 
+  // Strip default XML namespaces (e.g. HilltopAds' xmlns="http://www.w3.org/2001/XMLSchema")
+  // so Chrome / Android WebView querySelectorAll('MediaFile') matches all tags!
+  const cleanXml = xmlText.replace(/\s+xmlns(?::[a-z0-9_-]+)?=["'][^"']*["']/gi, '');
+
   let doc: Document;
   try {
-    doc = new DOMParser().parseFromString(xmlText, 'text/xml');
+    doc = new DOMParser().parseFromString(cleanXml, 'text/xml');
     if (doc.querySelector('parsererror')) return null;
   } catch {
     return null;

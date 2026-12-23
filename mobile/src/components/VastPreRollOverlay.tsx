@@ -71,6 +71,19 @@ export const VastPreRollOverlay: React.FC<VastPreRollOverlayProps> = ({
     };
   }, [vastTagUrl]);
 
+  // Ensure playback starts reliably even if browser/WebView blocks unmuted autoplay after async fetch
+  useEffect(() => {
+    if (!ad || isLoading || !videoRef.current) return;
+    const v = videoRef.current;
+    v.play().catch((err) => {
+      if (err?.name === 'NotAllowedError') {
+        v.muted = true;
+        setIsMuted(true);
+        v.play().catch(() => {});
+      }
+    });
+  }, [ad, isLoading]);
+
   // Skip countdown timer (capped at 5 seconds max)
   useEffect(() => {
     if (!ad || isLoading) return;

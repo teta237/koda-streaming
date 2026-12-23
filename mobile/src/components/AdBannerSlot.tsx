@@ -108,19 +108,23 @@ export const AdBannerSlot: React.FC<AdBannerSlotProps> = ({
   const maxH = Math.min(Math.max(Number(slot?.maxHeightPx) || (hasHtml ? 112 : 84), 50), 120);
 
   return (
-    <div className={`w-full px-3 my-2.5 ${className}`}>
+    <div className={`w-full px-3 my-2 ${className}`}>
       <div
-        className="relative w-full overflow-hidden rounded-xl bg-[#0d1322] border border-white/10 shadow-md flex items-center justify-center"
-        style={{ maxHeight: `${maxH}px`, minHeight: hasHtml ? '100px' : undefined }}
+        className={`relative w-full overflow-hidden rounded-xl flex items-center justify-center ${
+          hasHtml ? 'bg-transparent' : 'bg-[#0d1322] border border-white/10 shadow-md'
+        }`}
+        style={{ maxHeight: `${maxH}px` }}
       >
-        <span className="pointer-events-none absolute top-1 right-1.5 z-10 px-1.5 py-0.5 rounded bg-black/65 text-[8px] font-bold uppercase tracking-wider text-slate-300">
-          Sponsorisé
-        </span>
+        {!hasHtml && (
+          <span className="pointer-events-none absolute top-1 right-1.5 z-10 px-1.5 py-0.5 rounded bg-black/65 text-[8px] font-bold uppercase tracking-wider text-slate-300">
+            Sponsorisé
+          </span>
+        )}
 
         {hasHtml ? (
           <div
             ref={containerRef}
-            className="w-full min-h-[100px] flex items-center justify-center overflow-hidden"
+            className="w-full flex items-center justify-center overflow-hidden"
             style={{ maxHeight: `${maxH}px` }}
           />
         ) : (
