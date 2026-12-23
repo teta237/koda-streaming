@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useCallback, useRef, Suspense, lazy } from 'react';
+import { CastModal } from './components/CastModal';
 import { MediaItem, Episode, AdConfig, SubscriptionPlan } from './types';
 import {
   fetchAllCatalog,
@@ -122,6 +123,13 @@ export const App: React.FC = () => {
     try { return sessionStorage.getItem('koda_free_vip_banner_dismissed') === '1'; } catch { return false; }
   });
   const [isSideMenuOpen, setIsSideMenuOpen] = useState<boolean>(false);
+  const [isGlobalCastOpen, setIsGlobalCastOpen] = useState<boolean>(false);
+
+  useEffect(() => {
+    const onOpenCast = () => setIsGlobalCastOpen(true);
+    window.addEventListener('koda:open-cast', onOpenCast);
+    return () => window.removeEventListener('koda:open-cast', onOpenCast);
+  }, []);
   const [adultPinStatus, setAdultPinStatus] = useState<AdultPinStatusResponse>({
     hasPin: false,
     adultZoneEnabled: true,
@@ -2060,6 +2068,12 @@ export const App: React.FC = () => {
             </div>
           </div>
         )}
+
+        {/* 📺 MODALE CAST SUR TV (ACCESSIBLE DEPUIS L'EN-TÊTE) */}
+        <CastModal
+          isOpen={isGlobalCastOpen}
+          onClose={() => setIsGlobalCastOpen(false)}
+        />
 
         {/* ✨ ONBOARDING PREMIER LANCEMENT */}
         {showOnboarding && (

@@ -2,6 +2,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import Hls from 'hls.js';
 import { Capacitor } from '@capacitor/core';
 import { AdBannerSlot } from '../components/AdBannerSlot';
+import { CastModal } from '../components/CastModal';
 import { MediaItem, Episode, AdConfig } from '../types';
 import {
   getBaseApiUrl,
@@ -53,7 +54,8 @@ import {
   Sparkles,
   ExternalLink,
   SkipForward,
-  Loader2
+  Loader2,
+  Cast,
 } from 'lucide-react';
 
 interface MediaDetailScreenProps {
@@ -225,6 +227,7 @@ export const MediaDetailScreen: React.FC<MediaDetailScreenProps> = ({
   // UI Tabs & Modals
   const [activeTab, setActiveTab] = useState<'pour-vous' | 'commentaires'>('pour-vous');
   const [showInfoModal, setShowInfoModal] = useState<boolean>(false);
+  const [isCastModalOpen, setIsCastModalOpen] = useState<boolean>(false);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
 
   // YouTube-Style Ad States (Pre-Roll, Mid-Roll, Pause Banner)
@@ -1426,15 +1429,29 @@ export const MediaDetailScreen: React.FC<MediaDetailScreenProps> = ({
             </span>
           </button>
 
-          {/* Badge HD (Gratuit) / 4K (VIP / Pro) à l'extrême droite */}
-          <div
-            className={`px-2 py-0.5 rounded bg-black/70 font-black text-[11px] shadow-md transition-colors ${
-              isVip
-                ? 'border border-amber-400/90 text-amber-300 shadow-amber-500/25'
-                : 'border border-emerald-500/80 text-emerald-400 shadow-emerald-500/20'
-            }`}
-          >
-            {isVip ? '4K' : 'HD'}
+          {/* Bouton Cast TV + Badge HD/4K à l'extrême droite */}
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                setIsCastModalOpen(true);
+              }}
+              className="flex items-center gap-1 px-2.5 py-1 rounded-full bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-400/50 text-emerald-300 text-[11px] font-bold active:scale-95 transition-all cursor-pointer"
+              title="Caster sur votre TV"
+            >
+              <Cast className="w-3.5 h-3.5" />
+              <span>TV</span>
+            </button>
+            <div
+              className={`px-2 py-0.5 rounded bg-black/70 font-black text-[11px] shadow-md transition-colors ${
+                isVip
+                  ? 'border border-amber-400/90 text-amber-300 shadow-amber-500/25'
+                  : 'border border-emerald-500/80 text-emerald-400 shadow-emerald-500/20'
+              }`}
+            >
+              {isVip ? '4K' : 'HD'}
+            </div>
           </div>
         </div>
 
@@ -1631,6 +1648,14 @@ export const MediaDetailScreen: React.FC<MediaDetailScreenProps> = ({
 
       {/* Bannière horizontale stratégique sous le lecteur (invisible si vide) */}
       <AdBannerSlot slotId="player_under" adConfig={adConfig} isVip={isVip} className="max-w-md mx-auto" />
+
+      {/* Modale Cast sur TV */}
+      <CastModal
+        isOpen={isCastModalOpen}
+        onClose={() => setIsCastModalOpen(false)}
+        videoElement={videoRef.current}
+        mediaTitle={media.title}
+      />
 
       {/* 2. DÉTAILS SOUS LE LECTEUR : TITRE + INFO > + MÉTADONNÉES EN LIGNE */}
       <div className="px-3.5 pt-3 space-y-2.5 max-w-md mx-auto">

@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { MediaItem } from '../types';
-import { Play, Tv, Search, Bell, Menu, ExternalLink } from 'lucide-react';
+import { Play, Tv, Search, Bell, Menu, ExternalLink, Cast } from 'lucide-react';
 import { optimizeImageUrl } from '../utils/imageOptim';
 
 interface HeroBannerProps {
@@ -286,6 +286,17 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
           className="bg-transparent text-[11px] text-white placeholder-slate-300/80 focus:outline-none w-full font-medium min-w-0"
         />
       </div>
+
+      {/* Bouton Cast TV visible en permanence dans l'en-tête */}
+      <button
+        type="button"
+        onClick={() => window.dispatchEvent(new CustomEvent('koda:open-cast'))}
+        className="p-1.5 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 active:scale-95 transition-all border border-emerald-500/35 shrink-0 cursor-pointer"
+        title="Caster sur votre TV"
+        aria-label="Caster sur votre TV"
+      >
+        <Cast className="w-4 h-4" />
+      </button>
 
       {onOpenNotifications && (
         <button
