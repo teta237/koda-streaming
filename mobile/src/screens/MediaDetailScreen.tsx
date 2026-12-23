@@ -1734,6 +1734,39 @@ export const MediaDetailScreen: React.FC<MediaDetailScreenProps> = ({
         {/* Aucune bannière superposée dans le lecteur : les bannières s'affichent proprement sous le lecteur */}
       </div>
 
+      {/* Bannière promo déplacée proprement sous le lecteur (au-dessus du titre, jamais dans le lecteur) */}
+      {!isVip && adConfig?.enabled && adConfig?.pauseBanner?.enabled && (
+        <div className="max-w-md mx-auto px-3.5 pt-2.5">
+          <div className="rounded-xl bg-[#111622] border border-white/10 px-3 py-2.5 flex items-center justify-between gap-2.5 shadow-md">
+            <div className="min-w-0">
+              <div className="flex items-center gap-1.5">
+                <span className="px-1.5 py-0.5 rounded bg-amber-400/20 text-amber-300 text-[9px] font-black uppercase shrink-0">
+                  PUB
+                </span>
+                <p className="text-[11px] font-extrabold text-white truncate">
+                  {(adConfig.pauseBanner.title || 'Offre Spéciale Koda PRO').replace(/MovieBox/gi, 'Koda')}
+                </p>
+              </div>
+              {adConfig.pauseBanner.subtitle && (
+                <p className="text-[10px] text-slate-400 truncate mt-0.5">
+                  {adConfig.pauseBanner.subtitle.replace(/MovieBox/gi, 'Koda')}
+                </p>
+              )}
+            </div>
+            {adConfig.pauseBanner.targetUrl && (
+              <a
+                href={adConfig.pauseBanner.targetUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="px-2.5 py-1.5 rounded-lg bg-amber-400 text-black text-[10px] font-black shrink-0"
+              >
+                {adConfig.pauseBanner.ctaText || 'Découvrir'}
+              </a>
+            )}
+          </div>
+        </div>
+      )}
+
       {/* Bannière horizontale stratégique sous le lecteur (invisible si vide) */}
       <AdBannerSlot slotId="player_under" adConfig={adConfig} isVip={isVip} className="max-w-md mx-auto" />
 

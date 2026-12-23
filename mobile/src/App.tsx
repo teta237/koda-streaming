@@ -338,7 +338,7 @@ export const App: React.FC = () => {
       .catch(() => {});
   }, [adultPinKey]);
 
-  const openAdultZoneFlow = useCallback(async () => {
+  const openAdultZoneFlow = useCallback(() => {
     setSelectedMediaDetail(null);
     setOverviewMedia(null);
     setSelectedPlatformId(null);
@@ -346,11 +346,17 @@ export const App: React.FC = () => {
       setActiveTab('adult');
       return;
     }
-    const st = await fetchAdultPinStatus(adultPinKey);
-    setAdultPinStatus(st);
-    if (!st.adultZoneEnabled) return;
+    if (adultPinStatus && adultPinStatus.adultZoneEnabled === false) return;
+    // Ouvrir le clavier PIN instantanément (0 ms) sans bloquer sur le réseau
     setAdultGateStep('pin');
-  }, [adultPinKey, isAdultUnlocked]);
+    // Rafraîchir le statut PIN en arrière-plan
+    fetchAdultPinStatus(adultPinKey)
+      .then((st) => {
+        setAdultPinStatus(st);
+        if (!st.adultZoneEnabled) setAdultGateStep(null);
+      })
+      .catch(() => {});
+  }, [adultPinKey, isAdultUnlocked, adultPinStatus]);
 
   const [bannedInfo, setBannedInfo] = useState<{ status: 'banned' | 'suspended'; reason: string } | null>(null);
 

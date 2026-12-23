@@ -19174,15 +19174,26 @@ function toPublicAdultThumbUrl(thumb: string | undefined, req: express.Request):
   return clean;
 }
 
+let adultCategoriesStatsCache: { data: any[]; expiresAt: number } | null = null;
 app.get('/api/adult/categories', (req, res) => {
   const cfg = readAdultConfig();
   if (!cfg.enabled) {
     return res.json({ success: true, enabled: false, proOnly: cfg.proOnly, freeVideoLimit: cfg.freeVideoLimit, categories: [] });
   }
-  const categories = computeAdultCategoriesWithStats().map((c) => ({
+  const now = Date.now();
+  const baseCats =
+    adultCategoriesStatsCache && adultCategoriesStatsCache.expiresAt > now
+      ? adultCategoriesStatsCache.data
+      : (() => {
+          const computed = computeAdultCategoriesWithStats();
+          adultCategoriesStatsCache = { data: computed, expiresAt: now + 60000 };
+          return computed;
+        })();
+  const categories = baseCats.map((c) => ({
     ...c,
     thumbnail: toPublicAdultThumbUrl(c.thumbnail, req),
   }));
+  res.setHeader('Cache-Control', 'public, max-age=30');
   res.json({
     success: true,
     enabled: true,

@@ -940,8 +940,39 @@ export const AdultVideoDetailScreen: React.FC<AdultVideoDetailScreenProps> = ({
         </div>
       </div>
 
-      {/* 2. TITLE, METADATA & ACTION BUTTONS (MIRRORS MediaDetailScreen) */}
-      <div className="px-3.5 pt-3.5 space-y-3">
+      {/* 2. BANNIÈRES SOUS LE LECTEUR (AU-DESSUS DU TITRE, JAMAIS DANS LE LECTEUR) + TITRE & ACTIONS */}
+      <div className="px-3.5 pt-3 space-y-3">
+        {/* Bannière promo déplacée proprement sous le lecteur (au-dessus du titre) */}
+        {!isVip && adConfig?.enabled && adConfig?.pauseBanner?.enabled && (
+          <div className="rounded-xl bg-[#111622] border border-white/10 px-3 py-2.5 flex items-center justify-between gap-2.5 shadow-md">
+            <div className="min-w-0">
+              <div className="flex items-center gap-1.5">
+                <span className="px-1.5 py-0.5 rounded bg-amber-400/20 text-amber-300 text-[9px] font-black uppercase shrink-0">
+                  PUB
+                </span>
+                <p className="text-[11px] font-extrabold text-white truncate">
+                  {(adConfig.pauseBanner.title || 'Offre Spéciale Koda PRO').replace(/MovieBox/gi, 'Koda')}
+                </p>
+              </div>
+              {adConfig.pauseBanner.subtitle && (
+                <p className="text-[10px] text-slate-400 truncate mt-0.5">
+                  {adConfig.pauseBanner.subtitle.replace(/MovieBox/gi, 'Koda')}
+                </p>
+              )}
+            </div>
+            {adConfig.pauseBanner.targetUrl && (
+              <a
+                href={adConfig.pauseBanner.targetUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="px-2.5 py-1.5 rounded-lg bg-amber-400 text-black text-[10px] font-black shrink-0"
+              >
+                {adConfig.pauseBanner.ctaText || 'Découvrir'}
+              </a>
+            )}
+          </div>
+        )}
+
         <ExoClickAdultBanner adConfig={adConfig} isVip={isVip} />
         <div>
           <h1 className="text-[15px] font-extrabold text-white leading-snug">{video.title}</h1>

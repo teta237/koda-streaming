@@ -89,6 +89,7 @@ interface AdultZoneScreenProps {
 
 const ADULT_FAV_KEY = 'koda_adult_favorites_v1';
 const ADULT_HIST_KEY = 'koda_adult_history_v1';
+const ADULT_CATS_CACHE_KEY = 'koda_adult_cats_cache_v1';
 
 export const AdultZoneScreen: React.FC<AdultZoneScreenProps> = ({
   pinKey,
@@ -101,8 +102,24 @@ export const AdultZoneScreen: React.FC<AdultZoneScreenProps> = ({
   onOpenVip,
 }) => {
   const [showProUpgradeModal, setShowProUpgradeModal] = useState<boolean>(false);
-  const [categories, setCategories] = useState<AdultCategoryItem[]>([]);
-  const [loadingCats, setLoadingCats] = useState<boolean>(true);
+  const [categories, setCategories] = useState<AdultCategoryItem[]>(() => {
+    try {
+      const cached = localStorage.getItem(ADULT_CATS_CACHE_KEY);
+      const parsed = cached ? JSON.parse(cached) : [];
+      return Array.isArray(parsed) ? parsed : [];
+    } catch {
+      return [];
+    }
+  });
+  const [loadingCats, setLoadingCats] = useState<boolean>(() => {
+    try {
+      const cached = localStorage.getItem(ADULT_CATS_CACHE_KEY);
+      const parsed = cached ? JSON.parse(cached) : [];
+      return !Array.isArray(parsed) || parsed.length === 0;
+    } catch {
+      return true;
+    }
+  });
   const [selectedCategory, setSelectedCategory] = useState<AdultCategoryItem | null>(null);
 
   const [viewMode, setViewMode] = useState<'categories' | 'videos' | 'favorites' | 'history'>('categories');
@@ -136,16 +153,44 @@ export const AdultZoneScreen: React.FC<AdultZoneScreenProps> = ({
     }
   });
 
+  const loadCategoriesWithRetry = async (showSpinner = false) => {
+    if (showSpinner) setLoadingCats(true);
+    try {
+      let cats = await fetchAdultCategories();
+      if (!cats || cats.length === 0) {
+        await new Promise((r) => setTimeout(r, 1200));
+        cats = await fetchAdultCategories();
+      }
+      if (cats && cats.length > 0) {
+        setCategories(cats);
+        try {
+          localStorage.setItem(ADULT_CATS_CACHE_KEY, JSON.stringify(cats));
+        } catch {}
+      }
+    } finally {
+      setLoadingCats(false);
+    }
+  };
+
   useEffect(() => {
     let cancelled = false;
-    setLoadingCats(true);
-    fetchAdultCategories()
-      .then((cats) => {
-        if (!cancelled) setCategories(cats);
-      })
-      .finally(() => {
+    (async () => {
+      try {
+        let cats = await fetchAdultCategories();
+        if ((!cats || cats.length === 0) && !cancelled) {
+          await new Promise((r) => setTimeout(r, 1200));
+          cats = await fetchAdultCategories();
+        }
+        if (!cancelled && cats && cats.length > 0) {
+          setCategories(cats);
+          try {
+            localStorage.setItem(ADULT_CATS_CACHE_KEY, JSON.stringify(cats));
+          } catch {}
+        }
+      } finally {
         if (!cancelled) setLoadingCats(false);
-      });
+      }
+    })();
     return () => {
       cancelled = true;
     };
@@ -372,11 +417,11 @@ export const AdultZoneScreen: React.FC<AdultZoneScreenProps> = ({
                 Pub
               </span>
               <p className="text-[11px] font-extrabold text-white truncate">
-                {adConfig.bottomOverlay?.text || adConfig.pauseBanner?.title || 'Accès gratuit financé par la publicité'}
+                {(adConfig.bottomOverlay?.text || adConfig.pauseBanner?.title || 'Accès gratuit financé par la publicité').replace(/MovieBox/gi, 'Koda')}
               </p>
             </div>
             <p className="text-[10px] text-slate-400 truncate mt-0.5">
-              {adConfig.pauseBanner?.subtitle || 'Passez à Koda PRO pour supprimer toutes les publicités.'}
+              {(adConfig.pauseBanner?.subtitle || 'Passez à Koda PRO pour supprimer toutes les publicités.').replace(/MovieBox/gi, 'Koda')}
             </p>
           </div>
           {adConfig.bottomOverlay?.targetUrl || adConfig.pauseBanner?.targetUrl ? (
@@ -411,8 +456,15 @@ export const AdultZoneScreen: React.FC<AdultZoneScreenProps> = ({
               <span>Chargement des catégories...</span>
             </div>
           ) : categories.length === 0 ? (
-            <div className="py-16 text-center text-xs text-slate-400 bg-white/5 rounded-2xl border border-white/10 p-5">
-              Aucune catégorie disponible pour le moment. Importez des vidéos depuis le Back-Office AdultZone.
+            <div className="py-12 text-center text-xs text-slate-400 bg-white/5 rounded-2xl border border-white/10 p-5 space-y-3">
+              <p>Impossible de charger les catégories pour le moment.</p>
+              <button
+                type="button"
+                onClick={() => loadCategoriesWithRetry(true)}
+                className="px-4 py-2 rounded-full bg-emerald-500 text-black font-black text-xs cursor-pointer active:scale-95"
+              >
+                Réessayer
+              </button>
             </div>
           ) : (
             <div className="grid grid-cols-2 gap-2.5">
