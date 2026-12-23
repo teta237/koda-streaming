@@ -431,22 +431,20 @@ export const MediaDetailScreen: React.FC<MediaDetailScreenProps> = ({
     }
   }, [adConfig?.enabled]);
 
-  // Timer automatique pour les publicités Pré-Roll et Mid-Roll (décompte actif)
+  // Timer automatique pour les publicités classiques uniquement (JAMAIS pour VAST qui joue jusqu'à la fin ou clic Ignorer)
   useEffect(() => {
-    if (!isAdActive) return;
+    if (!isAdActive || activeVastUrl) return;
     const timer = setInterval(() => {
       setAdCountdown((prev) => {
         if (prev <= 1) {
           setCanSkipAd(true);
-          setIsAdActive(false);
-          if (videoRef.current) videoRef.current.play().catch(() => {});
           return 0;
         }
         return prev - 1;
       });
     }, 1000);
     return () => clearInterval(timer);
-  }, [isAdActive]);
+  }, [isAdActive, activeVastUrl]);
 
   // 1. Stream URL Resolution (Priorité stricte VF -> VOSTFR et résolution automatique sans blocage)
   useEffect(() => {
@@ -1733,52 +1731,7 @@ export const MediaDetailScreen: React.FC<MediaDetailScreenProps> = ({
           </div>
         )}
 
-        {/* BANNIÈRE PAUSE CONFIGURÉE DANS LE BACK-OFFICE */}
-        {showPauseBanner && !isVip && adConfig?.enabled && adConfig?.pauseBanner?.enabled && (
-          <div className="absolute inset-0 z-35 bg-black/80 backdrop-blur-xs flex items-center justify-center p-3">
-            <div className="relative w-full max-w-[300px] p-3 rounded-2xl bg-[#121824] border border-amber-400/35 text-center space-y-2 shadow-2xl">
-              <button
-                onClick={() => setShowPauseBanner(false)}
-                className="absolute top-2 right-2 p-1 rounded-full bg-white/10 text-slate-300 hover:text-white"
-                title="Fermer"
-              >
-                <X className="w-3.5 h-3.5" />
-              </button>
-              {adConfig?.pauseBanner?.imageUrl && (
-                <img
-                  src={adConfig.pauseBanner.imageUrl}
-                  alt={adConfig.pauseBanner.title || 'Publicité'}
-                  className="w-full h-24 object-cover rounded-xl border border-white/10"
-                />
-              )}
-              <h4 className="text-xs font-black text-white pr-5">
-                {adConfig?.pauseBanner?.title || 'Koda Pass VIP'}
-              </h4>
-              <p className="text-[10px] text-slate-300 leading-snug">
-                {adConfig?.pauseBanner?.subtitle ||
-                  'Films et séries en 4K Ultra HD illimité et 100% sans aucune publicité.'}
-              </p>
-              <div className="flex items-center gap-2 pt-0.5">
-                {adConfig?.pauseBanner?.targetUrl && (
-                  <a
-                    href={adConfig.pauseBanner.targetUrl}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="flex-1 py-1.5 px-2 rounded-full bg-white/15 hover:bg-white/25 text-white font-bold text-[11px] truncate"
-                  >
-                    {adConfig.pauseBanner.ctaText || 'En savoir plus'}
-                  </a>
-                )}
-                <button
-                  onClick={togglePlayPause}
-                  className="flex-1 py-1.5 px-2 rounded-full bg-gradient-to-r from-[#dfab52] to-[#f7d692] text-black font-black text-[11px] active:scale-95 shadow-md"
-                >
-                  Reprendre ▶
-                </button>
-              </div>
-            </div>
-          </div>
-        )}
+        {/* Aucune bannière superposée dans le lecteur : les bannières s'affichent proprement sous le lecteur */}
       </div>
 
       {/* Bannière horizontale stratégique sous le lecteur (invisible si vide) */}
@@ -2062,62 +2015,112 @@ export const MediaDetailScreen: React.FC<MediaDetailScreenProps> = ({
 
         {/* 5. CONTENU DES ONGLETS */}
         <div className="pt-2">
-          {/* ONGLET 1: "POUR VOUS" (GRILLE À 3 COLONNES AVEC BADGE VF • VOSTFR ET NOTE EN BAS À GAUCHE) */}
+          {/* ONGLET 1: "POUR VOUS" (GRILLE À 3 COLONNES + BANNIÈRE STRATÉGIQUE ENTRE LES VIDÉOS SIMILAIRES) */}
           {activeTab === 'pour-vous' && (
-            <div className="grid grid-cols-3 gap-2.5 sm:gap-3">
-              {similarItems.map((item) => {
-                const epCount = item.seasons?.[0]?.episodes?.length || (item.type === 'series' ? 4 : null);
-                return (
-                  <div
-                    key={item.id}
-                    onClick={() => {
-                      scrollToPlayerTop();
-                      onSelectRelated(item);
-                    }}
-                    className="flex flex-col cursor-pointer group select-none active:scale-95 transition-transform"
-                  >
-                    {/* Affiche avec badges */}
-                    <div className="relative aspect-[2/3] w-full rounded-xl overflow-hidden bg-[#0d121c] shadow-lg border border-white/5">
-                      <img
-                        src={item.poster}
-                        alt={item.title}
-                        className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
-                        loading="lazy"
-                      />
-
-                      {/* Badge du haut : VF • VOSTFR avec bordure verte comme sur la capture */}
-                      <div className="absolute top-1.5 inset-x-1.5 flex justify-center pointer-events-none">
-                        <span className="px-1.5 py-0.5 rounded bg-black/75 border border-emerald-500/80 text-emerald-400 font-extrabold text-[8px] shadow-sm tracking-tight">
-                          VF • VOSTFR
-                        </span>
-                      </div>
-
-                      {/* Badge du bas à gauche : ⭐ Note & Épisodes */}
-                      <div className="absolute bottom-1.5 left-1.5 flex items-center gap-1 pointer-events-none">
-                        <div className="flex items-center gap-0.5 px-1 py-0.5 rounded bg-black/80 text-white font-bold text-[8.5px] shadow">
-                          <Star className="w-2 h-2 text-amber-400 fill-current" />
-                          <span>{item.rating || '8,5'}</span>
-                        </div>
-                        {epCount && (
-                          <span className="px-1 py-0.5 rounded bg-black/80 text-slate-300 font-semibold text-[8px] shadow">
-                            {epCount} Éps
+            <div className="space-y-3">
+              <div className="grid grid-cols-3 gap-2.5 sm:gap-3">
+                {similarItems.slice(0, 6).map((item) => {
+                  const epCount = item.seasons?.[0]?.episodes?.length || (item.type === 'series' ? 4 : null);
+                  return (
+                    <div
+                      key={item.id}
+                      onClick={() => {
+                        scrollToPlayerTop();
+                        onSelectRelated(item);
+                      }}
+                      className="flex flex-col cursor-pointer group select-none active:scale-95 transition-transform"
+                    >
+                      <div className="relative aspect-[2/3] w-full rounded-xl overflow-hidden bg-[#0d121c] shadow-lg border border-white/5">
+                        <img
+                          src={item.poster}
+                          alt={item.title}
+                          className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                          loading="lazy"
+                        />
+                        <div className="absolute top-1.5 inset-x-1.5 flex justify-center pointer-events-none">
+                          <span className="px-1.5 py-0.5 rounded bg-black/75 border border-emerald-500/80 text-emerald-400 font-extrabold text-[8px] shadow-sm tracking-tight">
+                            VF • VOSTFR
                           </span>
-                        )}
+                        </div>
+                        <div className="absolute bottom-1.5 left-1.5 flex items-center gap-1 pointer-events-none">
+                          <div className="flex items-center gap-0.5 px-1 py-0.5 rounded bg-black/80 text-white font-bold text-[8.5px] shadow">
+                            <Star className="w-2 h-2 text-amber-400 fill-current" />
+                            <span>{item.rating || '8,5'}</span>
+                          </div>
+                          {epCount && (
+                            <span className="px-1 py-0.5 rounded bg-black/80 text-slate-300 font-semibold text-[8px] shadow">
+                              {epCount} Éps
+                            </span>
+                          )}
+                        </div>
+                      </div>
+                      <div className="mt-1.5 px-0.5">
+                        <h4 className="text-[11px] font-bold text-white line-clamp-1 group-hover:text-emerald-400 transition-colors">
+                          {item.title}
+                        </h4>
+                        <p className="text-[9.5px] text-slate-400 line-clamp-1 mt-0.5">
+                          {item.year || 2024} • {item.genres?.[0] || 'Film'}
+                        </p>
                       </div>
                     </div>
+                  );
+                })}
+              </div>
 
-                    {/* Titre & Sous-titre sous l'affiche */}
-                    <div className="mt-1.5 px-0.5">
-                      <h4 className="text-[11px] font-bold text-white line-clamp-1 group-hover:text-emerald-400 transition-colors">
-                        {item.title}
-                      </h4>
-                      <p className="text-[9.5px] text-slate-400 line-clamp-1 mt-0.5">
-                        {item.year || 2024} • {item.genres?.[0] || 'Film'}
-                      </p>
-                    </div>
-                  </div>
-                );
-              })}
+              {similarItems.length > 6 && (
+                <AdBannerSlot slotId="player_similar" adConfig={adConfig} isVip={isVip} />
+              )}
+
+              {similarItems.length > 6 && (
+                <div className="grid grid-cols-3 gap-2.5 sm:gap-3">
+                  {similarItems.slice(6).map((item) => {
+                    const epCount = item.seasons?.[0]?.episodes?.length || (item.type === 'series' ? 4 : null);
+                    return (
+                      <div
+                        key={item.id}
+                        onClick={() => {
+                          scrollToPlayerTop();
+                          onSelectRelated(item);
+                        }}
+                        className="flex flex-col cursor-pointer group select-none active:scale-95 transition-transform"
+                      >
+                        <div className="relative aspect-[2/3] w-full rounded-xl overflow-hidden bg-[#0d121c] shadow-lg border border-white/5">
+                          <img
+                            src={item.poster}
+                            alt={item.title}
+                            className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                            loading="lazy"
+                          />
+                          <div className="absolute top-1.5 inset-x-1.5 flex justify-center pointer-events-none">
+                            <span className="px-1.5 py-0.5 rounded bg-black/75 border border-emerald-500/80 text-emerald-400 font-extrabold text-[8px] shadow-sm tracking-tight">
+                              VF • VOSTFR
+                            </span>
+                          </div>
+                          <div className="absolute bottom-1.5 left-1.5 flex items-center gap-1 pointer-events-none">
+                            <div className="flex items-center gap-0.5 px-1 py-0.5 rounded bg-black/80 text-white font-bold text-[8.5px] shadow">
+                              <Star className="w-2 h-2 text-amber-400 fill-current" />
+                              <span>{item.rating || '8,5'}</span>
+                            </div>
+                            {epCount && (
+                              <span className="px-1 py-0.5 rounded bg-black/80 text-slate-300 font-semibold text-[8px] shadow">
+                                {epCount} Éps
+                              </span>
+                            )}
+                          </div>
+                        </div>
+                        <div className="mt-1.5 px-0.5">
+                          <h4 className="text-[11px] font-bold text-white line-clamp-1 group-hover:text-emerald-400 transition-colors">
+                            {item.title}
+                          </h4>
+                          <p className="text-[9.5px] text-slate-400 line-clamp-1 mt-0.5">
+                            {item.year || 2024} • {item.genres?.[0] || 'Film'}
+                          </p>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
             </div>
           )}
 

@@ -5,6 +5,7 @@ export type BannerSlotId =
   | 'home_banner_1'
   | 'home_banner_2'
   | 'player_under'
+  | 'player_similar'
   | 'movies_banner'
   | 'series_banner'
   | 'dramas_banner'
@@ -105,13 +106,13 @@ export const AdBannerSlot: React.FC<AdBannerSlotProps> = ({
     return null;
   }
 
-  const maxH = Math.min(Math.max(Number(slot?.maxHeightPx) || (hasHtml ? 112 : 84), 50), 120);
+  const maxH = hasHtml ? 260 : Math.min(Math.max(Number(slot?.maxHeightPx) || 84, 50), 120);
 
   return (
     <div className={`w-full px-3 my-2 ${className}`}>
       <div
         className={`relative w-full overflow-hidden rounded-xl flex items-center justify-center ${
-          hasHtml ? 'bg-transparent' : 'bg-[#0d1322] border border-white/10 shadow-md'
+          hasHtml ? 'bg-transparent min-h-[1px]' : 'bg-[#0d1322] border border-white/10 shadow-md'
         }`}
         style={{ maxHeight: `${maxH}px` }}
       >
@@ -124,8 +125,7 @@ export const AdBannerSlot: React.FC<AdBannerSlotProps> = ({
         {hasHtml ? (
           <div
             ref={containerRef}
-            className="w-full flex items-center justify-center overflow-hidden"
-            style={{ maxHeight: `${maxH}px` }}
+            className="w-full flex items-center justify-center"
           />
         ) : (
             <a

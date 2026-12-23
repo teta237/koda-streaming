@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Volume2, VolumeX, ExternalLink, SkipForward, Loader2 } from 'lucide-react';
+import { Volume2, VolumeX, ExternalLink, SkipForward } from 'lucide-react';
 import { ParsedVastAd, resolveVastAd, fireVastBeacons } from '../services/vastPlayer';
 
 interface VastPreRollOverlayProps {
@@ -150,19 +150,8 @@ export const VastPreRollOverlay: React.FC<VastPreRollOverlayProps> = ({
     } catch {}
   };
 
-  if (isLoading) {
-    return (
-      <div
-        onClick={(e) => e.stopPropagation()}
-        className="absolute inset-0 z-50 bg-black/95 flex flex-col items-center justify-center gap-2"
-      >
-        <Loader2 className="w-7 h-7 animate-spin text-amber-400" />
-        <span className="text-[11px] font-bold text-slate-300">Chargement de la publicité...</span>
-      </div>
-    );
-  }
-
-  if (!ad) return null;
+  // Ne rien afficher pendant la résolution VAST (pas d'écran "Chargement de la publicité...")
+  if (isLoading || !ad) return null;
 
   return (
     <div
@@ -234,10 +223,10 @@ export const VastPreRollOverlay: React.FC<VastPreRollOverlayProps> = ({
           }`}
         >
           {countdown > 0 ? (
-            <span>Passer dans {countdown}s</span>
+            <span>Ignorer dans {countdown}s</span>
           ) : (
             <>
-              <span>Passer la pub</span>
+              <span>Ignorer</span>
               <SkipForward className="w-3.5 h-3.5" />
             </>
           )}

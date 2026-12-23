@@ -819,32 +819,7 @@ export const AdultVideoDetailScreen: React.FC<AdultVideoDetailScreenProps> = ({
           </div>
         )}
 
-        {/* Optional Pause Ad Banner (only when admin ads enabled and non-VIP) */}
-        {!isPlaying && hasStarted && !isResolving && !streamError && !isVip && adConfig?.enabled && adConfig?.pauseBanner?.enabled && (
-          <div
-            onClick={(e) => e.stopPropagation()}
-            className="absolute bottom-14 left-3 right-3 z-30 rounded-xl bg-black/90 border border-white/15 p-2.5 flex items-center justify-between gap-2 shadow-xl"
-          >
-            <div className="min-w-0">
-              <p className="text-[11px] font-black text-white truncate">
-                {adConfig.pauseBanner.title || 'Koda Pass VIP'}
-              </p>
-              {adConfig.pauseBanner.subtitle && (
-                <p className="text-[10px] text-slate-300 truncate">{adConfig.pauseBanner.subtitle}</p>
-              )}
-            </div>
-            {adConfig.pauseBanner.targetUrl && (
-              <a
-                href={adConfig.pauseBanner.targetUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="px-2.5 py-1 rounded-lg bg-amber-400 text-black text-[10px] font-black shrink-0"
-              >
-                {adConfig.pauseBanner.ctaText || 'Voir'}
-              </a>
-            )}
-          </div>
-        )}
+        {/* Aucune bannière superposée dans le lecteur 18+ : les bannières s'affichent proprement sous le lecteur et entre les similaires */}
 
         {/* AdultZone 18+ VAST Pre-Roll / Mid-Roll / Post-Roll (max 5s avant Passer) */}
         {isExoVastActive && exoVastUrl && !isVip && adConfig?.enabled && (

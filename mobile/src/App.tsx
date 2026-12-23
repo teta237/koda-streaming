@@ -1067,7 +1067,7 @@ export const App: React.FC = () => {
     },
     pauseBanner: {
       enabled: masterAdsEnabled && serverAdConfig?.pauseBanner?.enabled === true,
-      title: serverAdConfig?.pauseBanner?.title || "MovieBox VIP Pass",
+      title: serverAdConfig?.pauseBanner?.title || "Koda PRO",
       subtitle: serverAdConfig?.pauseBanner?.subtitle || "Regardez en 4K Ultra HD sans aucune publicité ni interruption",
       imageUrl: serverAdConfig?.pauseBanner?.imageUrl || "https://images.unsplash.com/photo-1518709268805-4e9042af9f23?w=800&auto=format&fit=crop&q=80",
       targetUrl: serverAdConfig?.pauseBanner?.targetUrl || "https://moviebox01.com",
