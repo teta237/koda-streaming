@@ -13,6 +13,8 @@ import {
   normalizeCategoryKey,
 } from '../utils/mediaClassification';
 
+import { AdBannerSlot } from '../components/AdBannerSlot';
+
 export type ExploreDefaultType = 'all' | 'movie' | 'series' | 'anime' | 'drama-short';
 
 interface ExploreScreenProps {
@@ -29,6 +31,7 @@ interface ExploreScreenProps {
   initialCategory?: string;
   defaultType?: ExploreDefaultType;
   pageTitle?: string;
+  adConfig?: any;
 }
 
 const GENERAL_CATEGORIES = [
@@ -75,6 +78,7 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
   initialCategory = 'all',
   defaultType = 'all',
   pageTitle,
+  adConfig,
 }) => {
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [selectedCategory, setSelectedCategory] = useState<string>(() =>
@@ -391,6 +395,14 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
             </button>
           )}
         </div>
+
+        {/* Bannière horizontale stratégique (Films / Séries / Animés — invisible si vide) */}
+        <AdBannerSlot
+          slotId={defaultType === 'series' ? 'series_banner' : defaultType === 'anime' ? 'animes_banner' : 'movies_banner'}
+          adConfig={adConfig}
+          isVip={isVip}
+          className="px-0"
+        />
 
         {/* Grid of Results */}
         {filteredItems.length > 0 ? (

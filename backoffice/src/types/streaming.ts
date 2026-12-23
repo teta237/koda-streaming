@@ -224,6 +224,15 @@ export interface AdSettings {
       scriptCode?: string;
     };
   };
+  bannerSlots?: Record<string, {
+    id: string;
+    enabled: boolean;
+    label?: string;
+    imageUrl?: string;
+    targetUrl?: string;
+    htmlCode?: string;
+    maxHeightPx?: number;
+  }>;
   customScripts?: {
     headerScript?: string;
     footerScript?: string;

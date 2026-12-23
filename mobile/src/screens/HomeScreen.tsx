@@ -17,6 +17,8 @@ const isAnimeItem = isAnimeSamaItem;
 const isRealSeries = isClassicSeries;
 const isRealMovie = isClassicMovie;
 
+import { AdBannerSlot } from '../components/AdBannerSlot';
+
 interface HomeScreenProps {
   catalog: MediaItem[];
   history: { item: MediaItem; progressPercent: number; timestamp: number }[];
@@ -33,6 +35,7 @@ interface HomeScreenProps {
   searchQuery: string;
   onSearchChange: (q: string) => void;
   isVip: boolean;
+  adConfig?: any;
 }
 
 export const HomeScreen: React.FC<HomeScreenProps> = ({
@@ -51,6 +54,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
   searchQuery,
   onSearchChange,
   isVip,
+  adConfig,
 }) => {
   const [selectedQuickFilter, setSelectedQuickFilter] = useState<string>('all');
   const [isSearchActive, setIsSearchActive] = useState<boolean>(false);
@@ -322,6 +326,9 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
         />
       )}
 
+      {/* Bannière horizontale stratégique #1 (invisible si vide) */}
+      <AdBannerSlot slotId="home_banner_1" adConfig={adConfig} isVip={isVip} />
+
       {/* 5. TRENDING SERIES (SÉRIES TENDANCES APRÈS LES FILMS) */}
       {(selectedQuickFilter === 'all' || selectedQuickFilter === 'series') && trendingSeries.length > 0 && (
         <MediaRow
@@ -331,6 +338,9 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
           onSeeAll={() => onSeeAllCategory('Trending Series')}
         />
       )}
+
+      {/* Bannière horizontale stratégique #2 (invisible si vide) */}
+      <AdBannerSlot slotId="home_banner_2" adConfig={adConfig} isVip={isVip} />
 
       {/* 6. DRAMAS SHORTS (SECTION DÉDIÉE AUX DRAMAS COURTS / DRAMABOX / DRAMAWAVE) */}
       {dramaShortsList.length > 0 && (

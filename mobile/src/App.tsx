@@ -1030,13 +1030,14 @@ export const App: React.FC = () => {
     maxAdsPerVideo: masterAdsEnabled ? serverAdConfig?.maxAdsPerVideo : 0,
     adNetworks: masterAdsEnabled ? (serverAdConfig as any)?.adNetworks : undefined,
     customScripts: masterAdsEnabled ? (serverAdConfig as any)?.customScripts : undefined,
+    bannerSlots: masterAdsEnabled ? (serverAdConfig as any)?.bannerSlots : undefined,
     preRoll: {
       enabled: masterAdsEnabled && serverAdConfig?.preRoll?.enabled === true,
       title: serverAdConfig?.preRoll?.title || "Partenaire Officiel Koda",
       videoUrl: serverAdConfig?.preRoll?.videoUrl || "https://media.w3.org/2010/05/sintel/trailer.mp4",
       poster: serverAdConfig?.preRoll?.poster || "https://images.unsplash.com/photo-1536440136628-849c177e76a1?w=1200&auto=format&fit=crop&q=80",
       targetUrl: serverAdConfig?.preRoll?.targetUrl || "https://moviebox01.com",
-      skipDelaySeconds: serverAdConfig?.preRoll?.skipDelaySeconds ?? 5,
+      skipDelaySeconds: Math.min(5, Math.max(1, Number(serverAdConfig?.preRoll?.skipDelaySeconds ?? 5))),
       durationSeconds: serverAdConfig?.preRoll?.durationSeconds ?? 15
     },
     midRoll: {
@@ -1265,6 +1266,7 @@ export const App: React.FC = () => {
               setSearchQuery(q);
             }}
             isVip={isVip}
+            adConfig={effectiveAdConfig}
           />
         );
 
@@ -1303,6 +1305,7 @@ export const App: React.FC = () => {
             onOpenVip={() => setActiveTab('vip')}
             onOpenMenu={() => setIsSideMenuOpen(true)}
             isVip={isVip}
+            adConfig={effectiveAdConfig}
           />
         );
       }
@@ -1324,6 +1327,7 @@ export const App: React.FC = () => {
             isVip={isVip}
             initialCategory={selectedCategoryFilter}
             defaultType="movie"
+            adConfig={effectiveAdConfig}
           />
         );
 
@@ -1344,6 +1348,7 @@ export const App: React.FC = () => {
             isVip={isVip}
             initialCategory="all"
             defaultType="series"
+            adConfig={effectiveAdConfig}
           />
         );
 
@@ -1366,6 +1371,7 @@ export const App: React.FC = () => {
             initialCategory="all"
             defaultType="anime"
             pageTitle="Animés & Mangas"
+            adConfig={effectiveAdConfig}
           />
         );
 
@@ -1387,6 +1393,7 @@ export const App: React.FC = () => {
             isVip={isVip}
             initialCategory={selectedCategoryFilter}
             defaultType="all"
+            adConfig={effectiveAdConfig}
           />
         );
 

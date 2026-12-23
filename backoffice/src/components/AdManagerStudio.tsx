@@ -805,9 +805,99 @@ export const AdManagerStudio: React.FC<AdManagerStudioProps> = ({
         </div>
       )}
 
-      {/* TAB 3: DISPLAY ADS (PAUSE BANNER & LOWER-THIRD TICKER) */}
+      {/* TAB 3: DISPLAY ADS (STRATEGIC APP BANNERS + PAUSE BANNER & LOWER-THIRD TICKER) */}
       {activeTab === 'display' && (
         <div className="space-y-6">
+          {/* 7 Strategic Horizontal Banner Slots (Silent when empty!) */}
+          <div className="p-6 rounded-2xl bg-[#12141e] border border-emerald-500/30 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-zinc-800 pb-3">
+              <div className="flex items-center gap-3">
+                <div className="p-2 rounded-lg bg-emerald-500/20 text-emerald-400">
+                  <Smartphone className="w-5 h-5" />
+                </div>
+                <div>
+                  <h3 className="font-bold text-base text-white">Zones Bannières Horizontales dans l'Application (7 emplacements)</h3>
+                  <p className="text-xs text-zinc-400">
+                    Bannières compactes non-intrusives (max 84px). <strong className="text-emerald-400">Invisible (0 px)</strong> tant que vous n'insérez pas une image ou un code de régie.
+                  </p>
+                </div>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 text-xs">
+              {[
+                { id: 'home_banner_1', title: 'Accueil — Bannière #1', desc: 'Juste après la ligne Trending Movies' },
+                { id: 'home_banner_2', title: 'Accueil — Bannière #2', desc: 'Juste après la ligne Trending Series' },
+                { id: 'player_under', title: 'Sous le Lecteur Vidéo', desc: 'Immédiatement sous le lecteur (Films, Séries & Animés)' },
+                { id: 'dramas_banner', title: 'Page Dramas & Shorts', desc: 'Entre le drama vedette et la grille Nouvelles vidéos' },
+                { id: 'movies_banner', title: 'Page Films', desc: 'En haut de la grille des films' },
+                { id: 'series_banner', title: 'Page Séries', desc: 'En haut de la grille des séries' },
+                { id: 'animes_banner', title: 'Page Animés & Mangas', desc: 'En haut de la grille des animés' },
+              ].map((meta) => {
+                const slot = (config.bannerSlots || {})[meta.id] || { id: meta.id, enabled: false, imageUrl: '', targetUrl: '', htmlCode: '', maxHeightPx: 84 };
+                const hasContent = Boolean(slot.imageUrl?.trim() || slot.htmlCode?.trim());
+                const isLive = Boolean(slot.enabled && hasContent);
+                const updateSlot = (patch: Record<string, any>) => {
+                  setConfig({
+                    ...config,
+                    bannerSlots: {
+                      ...(config.bannerSlots || {}),
+                      [meta.id]: { ...slot, id: meta.id, ...patch },
+                    },
+                  });
+                };
+                return (
+                  <div key={meta.id} className="p-4 rounded-xl bg-zinc-900/70 border border-zinc-800 space-y-3">
+                    <div className="flex items-start justify-between gap-2">
+                      <div>
+                        <div className="flex items-center gap-2">
+                          <span className="font-bold text-white">{meta.title}</span>
+                          <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${isLive ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/30' : 'bg-zinc-800 text-zinc-400'}`}>
+                            {isLive ? 'Visible dans l’app' : 'Masquée (0 espace vide)'}
+                          </span>
+                        </div>
+                        <p className="text-[11px] text-zinc-400 mt-0.5">{meta.desc}</p>
+                      </div>
+                      <label className="flex items-center gap-1.5 cursor-pointer shrink-0">
+                        <input
+                          type="checkbox"
+                          checked={Boolean(slot.enabled)}
+                          onChange={(e) => updateSlot({ enabled: e.target.checked })}
+                          className="w-4 h-4 text-emerald-500 rounded bg-zinc-950 cursor-pointer"
+                        />
+                        <span className="text-[11px] text-zinc-300 font-semibold">Actif</span>
+                      </label>
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                      <input
+                        type="text"
+                        placeholder="URL image bannière (ex: 728x90)"
+                        value={slot.imageUrl || ''}
+                        onChange={(e) => updateSlot({ imageUrl: e.target.value })}
+                        className="w-full px-3 py-2 rounded-lg bg-zinc-950 border border-zinc-800 text-zinc-200 focus:border-emerald-500 focus:outline-none"
+                      />
+                      <input
+                        type="text"
+                        placeholder="Lien au clic (https://...)"
+                        value={slot.targetUrl || ''}
+                        onChange={(e) => updateSlot({ targetUrl: e.target.value })}
+                        className="w-full px-3 py-2 rounded-lg bg-zinc-950 border border-zinc-800 text-zinc-200 focus:border-emerald-500 focus:outline-none"
+                      />
+                    </div>
+                    <textarea
+                      rows={2}
+                      placeholder="Ou collez le code HTML / Script / Iframe d'une régie (HilltopAds, Monetag, Adsterra, ExoClick)..."
+                      value={slot.htmlCode || ''}
+                      onChange={(e) => updateSlot({ htmlCode: e.target.value })}
+                      className="w-full px-3 py-2 rounded-lg bg-zinc-950 border border-zinc-800 text-zinc-200 font-mono text-[11px] focus:border-emerald-500 focus:outline-none"
+                    />
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+
           {/* Pause Banner */}
           <div className="p-6 rounded-2xl bg-[#12141e] border border-zinc-800/90 space-y-4">
             <div className="flex items-center justify-between border-b border-zinc-800 pb-3">

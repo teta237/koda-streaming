@@ -16,12 +16,15 @@ import {
   Menu,
 } from 'lucide-react';
 
+import { AdBannerSlot } from '../components/AdBannerSlot';
+
 interface ShortsHomeScreenProps {
   catalog: MediaItem[];
   onSelectDrama: (drama: MediaItem, episodeNum?: number, playImmediately?: boolean) => void;
   onOpenVip: () => void;
   onOpenMenu?: () => void;
   isVip: boolean;
+  adConfig?: any;
 }
 
 export const ShortsHomeScreen: React.FC<ShortsHomeScreenProps> = ({
@@ -30,6 +33,7 @@ export const ShortsHomeScreen: React.FC<ShortsHomeScreenProps> = ({
   onOpenVip,
   onOpenMenu,
   isVip,
+  adConfig,
 }) => {
   // Helper to identify short drama
   const isDramaShort = (m: MediaItem): boolean => {
@@ -472,6 +476,9 @@ export const ShortsHomeScreen: React.FC<ShortsHomeScreenProps> = ({
               </div>
             </div>
           )}
+
+          {/* Bannière horizontale stratégique Dramas (invisible si vide) */}
+          <AdBannerSlot slotId="dramas_banner" adConfig={adConfig} isVip={isVip} />
 
           {/* ── 3. SECTION "NOUVELLES VIDÉOS" (GRILLE 3 COLONNES AVEC BADGE HAUT DROITE) ── */}
           {newVideos.length > 0 && (

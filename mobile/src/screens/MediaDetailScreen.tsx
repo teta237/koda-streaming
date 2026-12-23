@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import Hls from 'hls.js';
 import { Capacitor } from '@capacitor/core';
+import { AdBannerSlot } from '../components/AdBannerSlot';
 import { MediaItem, Episode, AdConfig } from '../types';
 import {
   getBaseApiUrl,
@@ -917,7 +918,7 @@ export const MediaDetailScreen: React.FC<MediaDetailScreenProps> = ({
         adsShownCountRef.current += 1;
         setIsAdActive(true);
         setCurrentAdType('preroll');
-        setAdCountdown(adConfig.preRoll.skipDelaySeconds || 5);
+        setAdCountdown(Math.min(5, Math.max(1, Number(adConfig.preRoll.skipDelaySeconds || 5))));
         setCanSkipAd(false);
       } else {
         setIsBuffering(true);
@@ -1484,6 +1485,9 @@ export const MediaDetailScreen: React.FC<MediaDetailScreenProps> = ({
           </div>
         )}
       </div>
+
+      {/* Bannière horizontale stratégique sous le lecteur (invisible si vide) */}
+      <AdBannerSlot slotId="player_under" adConfig={adConfig} isVip={isVip} className="max-w-md mx-auto" />
 
       {/* 2. DÉTAILS SOUS LE LECTEUR : TITRE + INFO > + MÉTADONNÉES EN LIGNE */}
       <div className="px-3.5 pt-3 space-y-2.5 max-w-md mx-auto">

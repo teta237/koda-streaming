@@ -153,6 +153,7 @@ export interface AdConfig {
     };
   };
   adNetworks?: AdNetworkSlot[];
+  bannerSlots?: Record<string, any>;
   customScripts?: {
     headerScript?: string;
     footerScript?: string;

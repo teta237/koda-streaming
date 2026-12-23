@@ -145,7 +145,7 @@ export const NativeMovieBoxPlayer: React.FC<NativeMovieBoxPlayerProps> = ({
     return Boolean(adConfig.enabled && adConfig.preRoll?.enabled);
   });
   const [currentAdType, setCurrentAdType] = useState<'preroll' | 'midroll'>('preroll');
-  const [adCountdown, setAdCountdown] = useState<number>(adConfig.preRoll?.skipDelaySeconds || 5);
+  const [adCountdown, setAdCountdown] = useState<number>(Math.min(5, Math.max(1, Number(adConfig.preRoll?.skipDelaySeconds || 5))));
   const [canSkipAd, setCanSkipAd] = useState<boolean>(false);
   const [showPauseBanner, setShowPauseBanner] = useState<boolean>(false);
   const [showUpcomingAdWarning, setShowUpcomingAdWarning] = useState<boolean>(false);
@@ -901,15 +901,26 @@ export const NativeMovieBoxPlayer: React.FC<NativeMovieBoxPlayerProps> = ({
             )}
           </div>
 
-          {/* Ad Media Center */}
+          {/* Ad Media Center (Lit la vraie vidéo pré-roll 15s+ avec bouton Passer après 5s) */}
           <div className="flex-1 flex flex-col items-center justify-center max-w-lg mx-auto text-center my-4">
-            <div className="w-full aspect-video rounded-2xl overflow-hidden shadow-2xl border border-white/10 relative">
-              <img
-                src={adConfig.preRoll.poster}
-                alt="Sponsor"
-                className="w-full h-full object-cover"
-              />
-              <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-transparent to-transparent flex items-end p-4">
+            <div className="w-full aspect-video rounded-2xl overflow-hidden shadow-2xl border border-white/10 relative bg-black">
+              {adConfig.preRoll.videoUrl ? (
+                <video
+                  src={adConfig.preRoll.videoUrl}
+                  poster={adConfig.preRoll.poster}
+                  autoPlay
+                  playsInline
+                  onEnded={handleSkipAd}
+                  className="w-full h-full object-cover"
+                />
+              ) : (
+                <img
+                  src={adConfig.preRoll.poster}
+                  alt="Sponsor"
+                  className="w-full h-full object-cover"
+                />
+              )}
+              <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/75 via-transparent to-transparent flex items-end p-4">
                 <p className="text-sm font-bold text-white text-left">
                   {adConfig.preRoll.title}
                 </p>
