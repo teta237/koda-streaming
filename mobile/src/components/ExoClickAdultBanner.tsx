@@ -46,19 +46,13 @@ export const ExoClickAdultBanner: React.FC<ExoClickAdultBannerProps> = ({
       };
       host.appendChild(script);
     } else if (customHtml) {
-      const parsed = new DOMParser().parseFromString(customHtml, 'text/html');
-      parsed.body.childNodes.forEach((node) => {
-        if (node.nodeName === 'SCRIPT') {
-          const s = document.createElement('script');
-          const orig = node as HTMLScriptElement;
-          if (orig.src) s.src = orig.src;
-          else if (orig.textContent) s.textContent = orig.textContent;
-          s.async = true;
-          host.appendChild(s);
-        } else {
-          host.appendChild(node.cloneNode(true));
-        }
-      });
+      try {
+        const range = document.createRange();
+        const fragment = range.createContextualFragment(customHtml);
+        host.appendChild(fragment);
+      } catch {
+        host.innerHTML = customHtml;
+      }
     }
 
     return () => {
@@ -70,8 +64,11 @@ export const ExoClickAdultBanner: React.FC<ExoClickAdultBannerProps> = ({
 
   return (
     <div className={`w-full flex flex-col items-center justify-center my-2.5 ${className}`}>
-      <div className="w-full max-w-[340px] min-h-[54px] rounded-xl bg-white/[0.03] border border-rose-500/20 overflow-hidden flex items-center justify-center p-1">
-        <div ref={containerRef} className="w-full flex items-center justify-center" />
+      <div className="relative w-full max-w-[320px] min-h-[60px] max-h-[114px] rounded-xl bg-white/[0.03] border border-rose-500/20 overflow-hidden flex items-center justify-center p-1">
+        <span className="pointer-events-none absolute top-0.5 right-1.5 z-10 px-1 py-0.5 rounded bg-black/70 text-[8px] font-bold uppercase tracking-wider text-rose-300">
+          Sponsor 18+
+        </span>
+        <div ref={containerRef} className="w-full flex items-center justify-center overflow-hidden" />
       </div>
     </div>
   );

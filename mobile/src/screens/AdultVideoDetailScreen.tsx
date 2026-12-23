@@ -146,15 +146,20 @@ export const AdultVideoDetailScreen: React.FC<AdultVideoDetailScreenProps> = ({
   const [toastMsg, setToastMsg] = useState<string>('');
   const [showProUpgradeModal, setShowProUpgradeModal] = useState<boolean>(false);
 
-  // ExoClick 18+ VAST Pré-Roll (strictement réservé à AdultZone 18+, jamais pour les VIP)
+  // AdultZone 18+ VAST Pre-Roll / Mid-Roll / Post-Roll (HilltopAds Adult ou ExoClick, jamais pour les VIP)
   const exoAdultConfig = adConfig?.proStrategy?.exoClickAdult;
   const exoVastUrl =
     !isVip && adConfig?.enabled && exoAdultConfig?.enabled && exoAdultConfig?.vastTagUrl?.trim()
       ? exoAdultConfig.vastTagUrl.trim()
       : '';
   const [isExoVastActive, setIsExoVastActive] = useState<boolean>(false);
+  const [adultVastPhase, setAdultVastPhase] = useState<'preroll' | 'midroll' | 'postroll'>('preroll');
+  const midRollTriggeredRef = useRef<boolean>(false);
+  const postRollTriggeredRef = useRef<boolean>(false);
 
   useEffect(() => {
+    midRollTriggeredRef.current = false;
+    postRollTriggeredRef.current = false;
     if (!exoVastUrl) {
       setIsExoVastActive(false);
       return;
@@ -162,6 +167,7 @@ export const AdultVideoDetailScreen: React.FC<AdultVideoDetailScreenProps> = ({
     const freqMin = Number(exoAdultConfig?.frequencyMinutes ?? 0);
     if (canTriggerAdCooldown('exoclick_vast', freqMin)) {
       markAdTriggered('exoclick_vast');
+      setAdultVastPhase('preroll');
       setIsExoVastActive(true);
     } else {
       setIsExoVastActive(false);
@@ -724,7 +730,37 @@ export const AdultVideoDetailScreen: React.FC<AdultVideoDetailScreenProps> = ({
               }
             }
           }}
-          onTimeUpdate={() => setCurrentTime(videoRef.current?.currentTime || 0)}
+          onTimeUpdate={() => {
+            const vid = videoRef.current;
+            const cur = vid?.currentTime || 0;
+            setCurrentTime(cur);
+            // Mid-Roll 18+ VAST à 50% de la vidéo (si activé et vidéo >= 2 min)
+            const dur = vid?.duration || 0;
+            if (
+              exoVastUrl &&
+              exoAdultConfig?.midRollEnabled &&
+              !midRollTriggeredRef.current &&
+              !isExoVastActive &&
+              Number.isFinite(dur) &&
+              dur >= 120 &&
+              cur >= dur * 0.5
+            ) {
+              midRollTriggeredRef.current = true;
+              try { vid?.pause(); } catch {}
+              setIsPlaying(false);
+              setAdultVastPhase('midroll');
+              setIsExoVastActive(true);
+            }
+          }}
+          onEnded={() => {
+            setIsPlaying(false);
+            // Post-Roll 18+ VAST à la fin de la vidéo (si activé)
+            if (exoVastUrl && exoAdultConfig?.postRollEnabled && !postRollTriggeredRef.current && !isExoVastActive) {
+              postRollTriggeredRef.current = true;
+              setAdultVastPhase('postroll');
+              setIsExoVastActive(true);
+            }
+          }}
           onDurationChange={() => {
             const vid = videoRef.current;
             const dur = vid?.duration || 0;
@@ -810,15 +846,21 @@ export const AdultVideoDetailScreen: React.FC<AdultVideoDetailScreenProps> = ({
           </div>
         )}
 
-        {/* ExoClick 18+ VAST Pré-Roll (exclusif AdultZone, max 5s avant Passer) */}
+        {/* AdultZone 18+ VAST Pre-Roll / Mid-Roll / Post-Roll (max 5s avant Passer) */}
         {isExoVastActive && exoVastUrl && !isVip && adConfig?.enabled && (
           <VastPreRollOverlay
             vastTagUrl={exoVastUrl}
             skipDelaySeconds={exoAdultConfig?.skipDelaySeconds ?? 5}
-            badgeLabel="Sponsor 18+"
+            badgeLabel={
+              adultVastPhase === 'midroll'
+                ? 'Coupure 18+'
+                : adultVastPhase === 'postroll'
+                  ? 'Sponsor 18+'
+                  : 'Publicité 18+'
+            }
             onFinish={() => {
               setIsExoVastActive(false);
-              if (videoRef.current) {
+              if (adultVastPhase !== 'postroll' && videoRef.current) {
                 videoRef.current.play().then(() => setIsPlaying(true)).catch(() => {});
               }
             }}
@@ -1039,27 +1081,57 @@ export const AdultVideoDetailScreen: React.FC<AdultVideoDetailScreenProps> = ({
               ))}
             </div>
           ) : (
-            <div onTouchMove={similarPreview.handleGridTouchMove} className="grid grid-cols-2 gap-3">
-              {similarVideos.map((sim, idx) => (
-                <AdultPreviewCard
-                  key={sim.id}
-                  video={sim}
-                  index={idx}
-                  isActiveCard={similarPreview.activePreviewId === sim.id}
-                  previewData={similarPreview.activePreviewData}
-                  isPreviewPlaying={similarPreview.previewPlayingId === sim.id}
-                  registerCardRef={similarPreview.registerCardRef}
-                  onActivate={similarPreview.activateCard}
-                  onDeactivate={similarPreview.deactivateCard}
-                  onPreviewPlaying={similarPreview.handlePreviewPlaying}
-                  onPreviewError={similarPreview.handlePreviewError}
-                  onClick={handleOpenSimilar}
-                  showCategoryBadge
-                />
-              ))}
-            </div>
+            <>
+              <div onTouchMove={similarPreview.handleGridTouchMove} className="grid grid-cols-2 gap-3">
+                {similarVideos.slice(0, 4).map((sim, idx) => (
+                  <AdultPreviewCard
+                    key={sim.id}
+                    video={sim}
+                    index={idx}
+                    isActiveCard={similarPreview.activePreviewId === sim.id}
+                    previewData={similarPreview.activePreviewData}
+                    isPreviewPlaying={similarPreview.previewPlayingId === sim.id}
+                    registerCardRef={similarPreview.registerCardRef}
+                    onActivate={similarPreview.activateCard}
+                    onDeactivate={similarPreview.deactivateCard}
+                    onPreviewPlaying={similarPreview.handlePreviewPlaying}
+                    onPreviewError={similarPreview.handlePreviewError}
+                    onClick={handleOpenSimilar}
+                    showCategoryBadge
+                  />
+                ))}
+              </div>
+
+              {/* Bannière stratégique 18+ au milieu des vidéos similaires (0px si non configurée ou VIP) */}
+              {similarVideos.length > 4 && <ExoClickAdultBanner adConfig={adConfig} isVip={isVip} />}
+
+              {similarVideos.length > 4 && (
+                <div onTouchMove={similarPreview.handleGridTouchMove} className="grid grid-cols-2 gap-3">
+                  {similarVideos.slice(4).map((sim, idx) => (
+                    <AdultPreviewCard
+                      key={sim.id}
+                      video={sim}
+                      index={idx + 4}
+                      isActiveCard={similarPreview.activePreviewId === sim.id}
+                      previewData={similarPreview.activePreviewData}
+                      isPreviewPlaying={similarPreview.previewPlayingId === sim.id}
+                      registerCardRef={similarPreview.registerCardRef}
+                      onActivate={similarPreview.activateCard}
+                      onDeactivate={similarPreview.deactivateCard}
+                      onPreviewPlaying={similarPreview.handlePreviewPlaying}
+                      onPreviewError={similarPreview.handlePreviewError}
+                      onClick={handleOpenSimilar}
+                      showCategoryBadge
+                    />
+                  ))}
+                </div>
+              )}
+            </>
           )}
         </div>
+
+        {/* Bannière stratégique 18+ avant les commentaires (0px si non configurée ou VIP) */}
+        <ExoClickAdultBanner adConfig={adConfig} isVip={isVip} />
 
         {/* 4. DEDICATED COMMENTS SECTION (PERSISTED IN BACKEND) */}
         <div ref={commentSectionRef} className="pt-4 border-t border-white/10 space-y-3">

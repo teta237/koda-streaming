@@ -1450,6 +1450,32 @@ export const AdManagerStudio: React.FC<AdManagerStudioProps> = ({
                   />
                 </div>
               </div>
+              <div>
+                <label className="block text-zinc-400 mb-1 font-semibold">Code HTML MultiTag Banner 300×100 (Mainstream) :</label>
+                <textarea
+                  rows={2}
+                  value={config.proStrategy?.hilltopAds?.multiTagBanner300x100Html || ''}
+                  onChange={(e) =>
+                    setConfig({
+                      ...config,
+                      proStrategy: {
+                        ...config.proStrategy,
+                        hilltopAds: {
+                          enabled: Boolean(config.proStrategy?.hilltopAds?.enabled),
+                          vastTagUrl: config.proStrategy?.hilltopAds?.vastTagUrl || '',
+                          ...config.proStrategy?.hilltopAds,
+                          multiTagBanner300x100Html: e.target.value,
+                        },
+                      },
+                    })
+                  }
+                  placeholder="<script>/* Code HilltopAds MultiTag Banner 300x100 */</script>"
+                  className="w-full bg-zinc-950 border border-zinc-700 rounded-xl p-2 text-emerald-300 font-mono text-[10px]"
+                />
+                <p className="text-[10px] text-zinc-500 mt-1">
+                  S'affiche automatiquement sur Accueil, Sous le lecteur, Films, Séries, Dramas et Animés (invisible 0px si vide ou VIP).
+                </p>
+              </div>
             </div>
 
             {/* 2. MONETAG (MAINSTREAM SMARTLINK / SCRIPT — RETRAIT $5) */}
@@ -1563,7 +1589,7 @@ export const AdManagerStudio: React.FC<AdManagerStudioProps> = ({
               <div className="flex items-center justify-between">
                 <div>
                   <span className="px-2 py-0.5 rounded bg-rose-500/20 text-rose-300 font-black text-[10px] uppercase">AdultZone 18+ Exclusif</span>
-                  <h4 className="font-bold text-sm text-white mt-1">3. ExoClick 18+ (VAST + Bannière)</h4>
+                  <h4 className="font-bold text-sm text-white mt-1">3. AdultZone 18+ (HilltopAds Adult / ExoClick)</h4>
                 </div>
                 <label className="flex items-center gap-1.5 text-[11px] text-zinc-200 font-bold cursor-pointer">
                   <input
@@ -1666,6 +1692,78 @@ export const AdManagerStudio: React.FC<AdManagerStudioProps> = ({
                     className="w-full bg-zinc-950 border border-zinc-700 rounded-xl px-2.5 py-1.5 text-white"
                   />
                 </div>
+              </div>
+              <div className="flex flex-wrap items-center gap-3 pt-1">
+                <label className="flex items-center gap-1.5 text-[11px] text-zinc-200 font-semibold cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={Boolean(config.proStrategy?.exoClickAdult?.midRollEnabled)}
+                    onChange={(e) =>
+                      setConfig({
+                        ...config,
+                        proStrategy: {
+                          ...config.proStrategy,
+                          exoClickAdult: {
+                            enabled: Boolean(config.proStrategy?.exoClickAdult?.enabled),
+                            vastTagUrl: config.proStrategy?.exoClickAdult?.vastTagUrl || '',
+                            ...config.proStrategy?.exoClickAdult,
+                            midRollEnabled: e.target.checked,
+                          },
+                        },
+                      })
+                    }
+                    className="accent-rose-500"
+                  />
+                  Mid-Roll (50%)
+                </label>
+                <label className="flex items-center gap-1.5 text-[11px] text-zinc-200 font-semibold cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={Boolean(config.proStrategy?.exoClickAdult?.postRollEnabled)}
+                    onChange={(e) =>
+                      setConfig({
+                        ...config,
+                        proStrategy: {
+                          ...config.proStrategy,
+                          exoClickAdult: {
+                            enabled: Boolean(config.proStrategy?.exoClickAdult?.enabled),
+                            vastTagUrl: config.proStrategy?.exoClickAdult?.vastTagUrl || '',
+                            ...config.proStrategy?.exoClickAdult,
+                            postRollEnabled: e.target.checked,
+                          },
+                        },
+                      })
+                    }
+                    className="accent-rose-500"
+                  />
+                  Post-Roll (Fin)
+                </label>
+              </div>
+              <div>
+                <label className="block text-zinc-400 mb-1 font-semibold">Code HTML MultiTag Banner 300×100 (18+) :</label>
+                <textarea
+                  rows={2}
+                  value={config.proStrategy?.exoClickAdult?.bannerHtml || ''}
+                  onChange={(e) =>
+                    setConfig({
+                      ...config,
+                      proStrategy: {
+                        ...config.proStrategy,
+                        exoClickAdult: {
+                          enabled: Boolean(config.proStrategy?.exoClickAdult?.enabled),
+                          vastTagUrl: config.proStrategy?.exoClickAdult?.vastTagUrl || '',
+                          ...config.proStrategy?.exoClickAdult,
+                          bannerHtml: e.target.value,
+                        },
+                      },
+                    })
+                  }
+                  placeholder="<script>/* Code HilltopAds MultiTag Banner 300x100 Adulte */</script>"
+                  className="w-full bg-zinc-950 border border-zinc-700 rounded-xl p-2 text-rose-300 font-mono text-[10px]"
+                />
+                <p className="text-[10px] text-zinc-500 mt-1">
+                  Zones 18+ : Haut AdultZone, Sous le lecteur, Entre les similaires, Avant commentaires (0px si vide ou VIP).
+                </p>
               </div>
             </div>
           </div>

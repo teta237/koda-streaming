@@ -161,6 +161,7 @@ export interface AdConfig {
       skipDelaySeconds?: number;
       frequencyMinutes?: number;
       directLinkUrl?: string;
+      multiTagBanner300x100Html?: string;
     };
     monetag?: {
       enabled: boolean;
@@ -173,6 +174,8 @@ export interface AdConfig {
       vastTagUrl: string;
       skipDelaySeconds?: number;
       frequencyMinutes?: number;
+      midRollEnabled?: boolean;
+      postRollEnabled?: boolean;
       bannerZoneId?: string;
       bannerHtml?: string;
     };
