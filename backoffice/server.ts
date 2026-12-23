@@ -11835,11 +11835,15 @@ function writePushTokens(tokens: string[]) {
 }
 
 // 1a-bis. OTA LIVE WEB BUNDLE UPDATES (Sans recompiler l'APK)
+// Source unique : mobile-web/ (prioritaire) pour que /app/ et /ota-files/ soient TOUJOURS 100% synchronisés !
+const MOBILE_WEB_DIST_DIR = path.resolve('mobile-web');
 const OTA_DIST_DIR = path.resolve('ota-dist');
 const LEGACY_MOBILE_DIST_DIR = path.resolve('../mobile/dist');
-const MOBILE_DIST_DIR = (fs.existsSync(OTA_DIST_DIR) || !fs.existsSync(LEGACY_MOBILE_DIST_DIR))
-  ? OTA_DIST_DIR
-  : LEGACY_MOBILE_DIST_DIR;
+const MOBILE_DIST_DIR = fs.existsSync(path.join(MOBILE_WEB_DIST_DIR, 'index.html'))
+  ? MOBILE_WEB_DIST_DIR
+  : (fs.existsSync(OTA_DIST_DIR) || !fs.existsSync(LEGACY_MOBILE_DIST_DIR))
+    ? OTA_DIST_DIR
+    : LEGACY_MOBILE_DIST_DIR;
 const OTA_MANIFEST_PATH = path.resolve('data/ota_manifest.json');
 const OTA_EXCLUDED_FILES = new Set(['sample.mp4', 'ref_moviebox.jpg', 'view_ref.html', '_redirects', 'koda-build.json']);
 const OTA_EXCLUDED_DIRS = new Set(['posters']);
