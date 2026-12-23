@@ -89,8 +89,41 @@ export const ShortsHomeScreen: React.FC<ShortsHomeScreenProps> = ({
       })
     : dramas;
 
-  // Filtered featured short dramas ONLY (strictly shorts for the banner)
-  const featuredDramas = dramas.slice(0, 6);
+  // Filtered featured short dramas + interleaved active sponsored slider banners (only if configured!)
+  const baseFeaturedDramas = dramas.slice(0, 6);
+  const dramaSliderAds = (!isVip && adConfig?.enabled && Array.isArray(adConfig?.sliderAds))
+    ? adConfig.sliderAds.filter(
+        (ad: any) =>
+          ad &&
+          ad.enabled &&
+          ad.imageUrl &&
+          String(ad.imageUrl).trim() &&
+          (!ad.pages || ad.pages === 'all' || ad.pages === 'dramas')
+      )
+    : [];
+  const featuredDramas: Array<MediaItem & { __isSponsoredAd?: boolean; __targetUrl?: string; __ctaText?: string }> = [];
+  if (dramaSliderAds.length === 0) {
+    featuredDramas.push(...baseFeaturedDramas);
+  } else {
+    let adIdx = 0;
+    baseFeaturedDramas.forEach((d, i) => {
+      featuredDramas.push(d);
+      if ((i === 0 || i === 2 || i === 4) && adIdx < dramaSliderAds.length) {
+        const ad = dramaSliderAds[adIdx++];
+        featuredDramas.push({
+          ...d,
+          id: `drama-ad-${ad.id}`,
+          title: ad.title || 'Annonce Partenaire',
+          poster: ad.imageUrl,
+          backdrop: ad.imageUrl,
+          genres: ['Sponsorisé'],
+          __isSponsoredAd: true,
+          __targetUrl: ad.targetUrl || '',
+          __ctaText: ad.ctaText || 'Découvrir',
+        });
+      }
+    });
+  }
   const heroDrama = featuredDramas[activeHeroIndex] || dramas[0];
 
   // Auto-slide hero banner every 5.5s
@@ -451,11 +484,22 @@ export const ShortsHomeScreen: React.FC<ShortsHomeScreenProps> = ({
                 {/* Bouton blanc arrondi Jouer + Points indicateurs */}
                 <div className="w-full flex items-center justify-between pt-1">
                   <button
-                    onClick={() => onSelectDrama(heroDrama, 1, false)}
-                    className="flex items-center gap-1.5 px-5 py-2 rounded-full bg-white text-black font-black text-xs shadow-xl active:scale-95 transition-transform"
+                    onClick={() => {
+                      if ((heroDrama as any).__isSponsoredAd) {
+                        const u = (heroDrama as any).__targetUrl;
+                        if (u && /^https?:\/\//i.test(u)) window.open(u, '_blank', 'noopener,noreferrer');
+                      } else {
+                        onSelectDrama(heroDrama, 1, false);
+                      }
+                    }}
+                    className={`flex items-center gap-1.5 px-5 py-2 rounded-full font-black text-xs shadow-xl active:scale-95 transition-transform ${
+                      (heroDrama as any).__isSponsoredAd
+                        ? 'bg-emerald-400 text-black'
+                        : 'bg-white text-black'
+                    }`}
                   >
                     <Play className="w-3.5 h-3.5 fill-current" />
-                    <span>Jouer</span>
+                    <span>{(heroDrama as any).__isSponsoredAd ? ((heroDrama as any).__ctaText || 'Découvrir') : 'Jouer'}</span>
                   </button>
 
                   {/* Pagination dots */}

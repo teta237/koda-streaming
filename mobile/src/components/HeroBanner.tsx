@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { MediaItem } from '../types';
-import { Play, Tv, Search, Bell, Menu } from 'lucide-react';
+import { Play, Tv, Search, Bell, Menu, ExternalLink } from 'lucide-react';
 import { optimizeImageUrl } from '../utils/imageOptim';
 
 interface HeroBannerProps {
@@ -8,6 +8,8 @@ interface HeroBannerProps {
   onPlay: (item: MediaItem) => void;
   onOpenDetail: (item: MediaItem) => void;
   isVip?: boolean;
+  adConfig?: any;
+  pageKey?: 'home' | 'movies' | 'series' | 'animes';
 }
 
 export interface AppHeaderProps {
@@ -23,18 +25,80 @@ export const HeroBanner: React.FC<HeroBannerProps> = ({
   items,
   onPlay,
   onOpenDetail,
+  isVip = false,
+  adConfig,
+  pageKey = 'home',
 }) => {
   const [activeIdx, setActiveIdx] = useState<number>(0);
-  const featured = items.slice(0, 6);
 
-  // Auto-slide every 3 seconds
+  // Interleave active sponsored slider ads (only if configured in Back-Office & user is not VIP)
+  const baseFeatured = items.slice(0, 6);
+  const matchingSliderAds = (!isVip && adConfig?.enabled && Array.isArray(adConfig?.sliderAds))
+    ? adConfig.sliderAds.filter(
+        (ad: any) =>
+          ad &&
+          ad.enabled &&
+          ad.imageUrl &&
+          String(ad.imageUrl).trim() &&
+          (!ad.pages || ad.pages === 'all' || ad.pages === pageKey)
+      )
+    : [];
+
+  const featured: Array<MediaItem & { __isSponsoredAd?: boolean; __targetUrl?: string; __ctaText?: string; __subtitle?: string }> = [];
+  if (matchingSliderAds.length === 0) {
+    featured.push(...baseFeatured);
+  } else {
+    let adCursor = 0;
+    baseFeatured.forEach((m, idx) => {
+      featured.push(m);
+      // Alternate a sponsored banner after slide 1, slide 3, slide 5...
+      if ((idx === 0 || idx === 2 || idx === 4) && adCursor < matchingSliderAds.length) {
+        const ad = matchingSliderAds[adCursor++];
+        featured.push({
+          id: `ad-slide-${ad.id}`,
+          title: ad.title || 'Annonce Partenaire',
+          originalTitle: ad.title || 'Annonce Partenaire',
+          type: 'movie',
+          year: new Date().getFullYear(),
+          quality: 'Sponsorisé',
+          rating: 10,
+          matchRate: 100,
+          duration: ad.ctaText || 'Découvrir',
+          ageLimit: '',
+          synopsis: ad.subtitle || '',
+          genres: ['Sponsorisé'],
+          poster: ad.imageUrl,
+          backdrop: ad.imageUrl,
+          servers: [],
+          __isSponsoredAd: true,
+          __targetUrl: ad.targetUrl || '',
+          __ctaText: ad.ctaText || 'Découvrir',
+          __subtitle: ad.subtitle || '',
+        });
+      }
+    });
+  }
+
+  // Keep activeIdx in bounds when slides change
+  useEffect(() => {
+    if (activeIdx >= featured.length && featured.length > 0) {
+      setActiveIdx(0);
+    }
+  }, [featured.length, activeIdx]);
+
+  // Auto-slide every 3.5 seconds
   useEffect(() => {
     if (featured.length <= 1) return;
     const interval = setInterval(() => {
       setActiveIdx((prev) => (prev + 1) % featured.length);
-    }, 3000);
+    }, 3500);
     return () => clearInterval(interval);
   }, [featured.length]);
+
+  const openSponsoredUrl = (url?: string) => {
+    if (!url || !/^https?:\/\//i.test(url)) return;
+    window.open(url, '_blank', 'noopener,noreferrer');
+  };
 
   const defaultPlaceholder: MediaItem = {
     id: 'placeholder-hero',
@@ -65,25 +129,50 @@ export const HeroBanner: React.FC<HeroBannerProps> = ({
   return (
     // HAUTEUR RÉDUITE DE 15% SUPPLÉMENTAIRE : h-[285px] sm:h-[305px] (Format cinéma équilibré)
     <div className="relative w-full h-[285px] sm:h-[305px] overflow-hidden bg-black select-none border-none">
-      {/* 1. VISUEL HERO NET & LUMINEUX */}
+      {/* 1. VISUEL HERO NET & LUMINEUX (Cliquable si bannière sponsorisée) */}
       <img
         key={currentItem.id}
-        src={optimizeImageUrl(currentItem.backdrop || currentItem.poster, 'hero')}
+        src={(currentItem as any).__isSponsoredAd ? (currentItem.backdrop || currentItem.poster) : optimizeImageUrl(currentItem.backdrop || currentItem.poster, 'hero')}
         alt={currentItem.title}
         decoding="async"
-        className="w-full h-full object-cover object-center transition-all duration-700 transform scale-100 border-none"
+        onClick={() => {
+          if ((currentItem as any).__isSponsoredAd) {
+            openSponsoredUrl((currentItem as any).__targetUrl);
+          }
+        }}
+        className={`w-full h-full object-cover object-center transition-all duration-700 transform scale-100 border-none ${(currentItem as any).__isSponsoredAd ? 'cursor-pointer' : ''}`}
       />
 
       {/* GRADIENTS TRÈS DISCRETS EN HAUT ET EN BAS (LE CENTRE RESTE PARFAITEMENT DÉGAGÉ) */}
       <div className="absolute top-0 inset-x-0 h-16 bg-gradient-to-b from-black/70 via-black/10 to-transparent pointer-events-none" />
       <div className="absolute bottom-0 inset-x-0 h-20 bg-gradient-to-t from-black via-black/35 to-transparent pointer-events-none" />
 
-      {/* 4. TITRE STYLISÉ DU FILM (COMPACT ET BIEN POSITIONNÉ À DROITE) */}
-      <div className="absolute top-[75px] sm:top-[80px] right-3 max-w-[190px] text-right pointer-events-none z-10">
-        <h2 className="text-lg sm:text-xl font-black italic tracking-wider text-white uppercase drop-shadow-[0_3px_12px_rgba(0,0,0,1)] line-clamp-1 leading-none">
-          {heroTitle}
-        </h2>
-      </div>
+      {/* 4. TITRE STYLISÉ DU FILM OU BADGE + CTA SPONSORISÉ */}
+      {(currentItem as any).__isSponsoredAd ? (
+        <div
+          onClick={() => openSponsoredUrl((currentItem as any).__targetUrl)}
+          className="absolute top-[74px] sm:top-[80px] right-3 max-w-[230px] text-right z-10 cursor-pointer flex flex-col items-end gap-1.5"
+        >
+          <span className="px-2 py-0.5 rounded bg-amber-400 text-black text-[9px] font-black uppercase tracking-wider shadow">
+            Sponsorisé
+          </span>
+          <h2 className="text-base sm:text-lg font-black tracking-wide text-white drop-shadow-[0_3px_12px_rgba(0,0,0,1)] line-clamp-1 leading-tight">
+            {heroTitle}
+          </h2>
+          {(currentItem as any).__targetUrl && (
+            <span className="inline-flex items-center gap-1 px-3 py-1 rounded-full bg-emerald-400 text-black text-[10px] font-black shadow-lg">
+              <span>{(currentItem as any).__ctaText || 'Découvrir'}</span>
+              <ExternalLink className="w-3 h-3" />
+            </span>
+          )}
+        </div>
+      ) : (
+        <div className="absolute top-[75px] sm:top-[80px] right-3 max-w-[190px] text-right pointer-events-none z-10">
+          <h2 className="text-lg sm:text-xl font-black italic tracking-wider text-white uppercase drop-shadow-[0_3px_12px_rgba(0,0,0,1)] line-clamp-1 leading-none">
+            {heroTitle}
+          </h2>
+        </div>
+      )}
 
       {/* 5. TROIS BLOCS SLIDERS DU BAS ULTRA FINS (HAUTEUR RÉDUITE, DISCRETS) */}
       <div className="absolute bottom-1.5 inset-x-0 px-2.5 z-10">
@@ -98,7 +187,11 @@ export const HeroBanner: React.FC<HeroBannerProps> = ({
                 key={item.id}
                 onClick={() => {
                   setActiveIdx(idx);
-                  onOpenDetail(item);
+                  if ((item as any).__isSponsoredAd) {
+                    openSponsoredUrl((item as any).__targetUrl);
+                  } else {
+                    onOpenDetail(item);
+                  }
                 }}
                 className={`flex items-center gap-2 py-1.5 px-2 rounded-xl cursor-pointer flex-shrink-0 transition-all border ${
                   isSelected

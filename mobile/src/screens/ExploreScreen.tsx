@@ -274,6 +274,9 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
             items={heroItems}
             onPlay={onPlayDirect || onSelectMedia}
             onOpenDetail={onSelectMedia}
+            isVip={isVip}
+            adConfig={adConfig}
+            pageKey={defaultType === 'series' ? 'series' : defaultType === 'anime' ? 'animes' : 'movies'}
           />
         </div>
       )}

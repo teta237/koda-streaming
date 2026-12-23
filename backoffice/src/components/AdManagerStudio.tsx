@@ -898,6 +898,132 @@ export const AdManagerStudio: React.FC<AdManagerStudioProps> = ({
             </div>
           </div>
 
+          {/* Sponsored Hero Slider Banners (Interleaved with Movies/Series/Animes/Dramas) */}
+          <div className="p-6 rounded-2xl bg-[#12141e] border border-amber-500/30 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-zinc-800 pb-3">
+              <div className="flex items-center gap-3">
+                <div className="p-2 rounded-lg bg-amber-500/20 text-amber-400">
+                  <Layers className="w-5 h-5" />
+                </div>
+                <div>
+                  <h3 className="font-bold text-base text-white">Bannières Publicitaires dans les Sliders Hero (Accueil, Films, Séries, Animés, Dramas)</h3>
+                  <p className="text-xs text-zinc-400">
+                    S'alternent automatiquement avec les affiches des sliders et redirigent vers votre lien au clic. <strong className="text-amber-300">Dimensions recommandées : 1280 × 720 px (16:9)</strong> pour Accueil/Films/Séries/Animés et <strong className="text-amber-300">1080 × 1350 px (4:5)</strong> pour Dramas.
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  const newSlide = {
+                    id: `slide_${Date.now()}`,
+                    enabled: true,
+                    title: 'Offre Partenaire',
+                    subtitle: '',
+                    ctaText: 'Découvrir',
+                    imageUrl: '',
+                    targetUrl: 'https://',
+                    pages: 'all' as const,
+                  };
+                  setConfig({ ...config, sliderAds: [...(config.sliderAds || []), newSlide] });
+                }}
+                className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-black font-bold text-xs cursor-pointer"
+              >
+                <Plus className="w-4 h-4" />
+                <span>Ajouter une bannière slider</span>
+              </button>
+            </div>
+
+            {(!config.sliderAds || config.sliderAds.length === 0) ? (
+              <p className="text-xs text-zinc-500 italic py-2">
+                Aucune bannière slider configurée — les sliders affichent uniquement vos films, séries, animés et dramas.
+              </p>
+            ) : (
+              <div className="space-y-3 text-xs">
+                {config.sliderAds.map((slide, idx) => {
+                  const updateSlide = (patch: Record<string, any>) => {
+                    const next = (config.sliderAds || []).map((s, i) => (i === idx ? { ...s, ...patch } : s));
+                    setConfig({ ...config, sliderAds: next });
+                  };
+                  const removeSlide = () => {
+                    setConfig({ ...config, sliderAds: (config.sliderAds || []).filter((_, i) => i !== idx) });
+                  };
+                  return (
+                    <div key={slide.id} className="p-4 rounded-xl bg-zinc-900/70 border border-zinc-800 space-y-3">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex items-center gap-2">
+                          <span className="font-bold text-white">Slide #{idx + 1}</span>
+                          <select
+                            value={slide.pages || 'all'}
+                            onChange={(e) => updateSlide({ pages: e.target.value })}
+                            className="px-2.5 py-1 rounded-lg bg-zinc-950 border border-zinc-700 text-zinc-200 text-xs"
+                          >
+                            <option value="all">Toutes les pages (Accueil + Films + Séries + Animés + Dramas)</option>
+                            <option value="home">Page d'accueil uniquement</option>
+                            <option value="movies">Page Films uniquement</option>
+                            <option value="series">Page Séries uniquement</option>
+                            <option value="animes">Page Animés &amp; Mangas uniquement</option>
+                            <option value="dramas">Page Dramas uniquement</option>
+                          </select>
+                        </div>
+                        <div className="flex items-center gap-3">
+                          <label className="flex items-center gap-1.5 cursor-pointer">
+                            <input
+                              type="checkbox"
+                              checked={Boolean(slide.enabled)}
+                              onChange={(e) => updateSlide({ enabled: e.target.checked })}
+                              className="w-4 h-4 text-amber-500 rounded bg-zinc-950 cursor-pointer"
+                            />
+                            <span className="text-zinc-300 font-semibold">Actif</span>
+                          </label>
+                          <button
+                            type="button"
+                            onClick={removeSlide}
+                            className="p-1.5 rounded-lg bg-rose-500/15 text-rose-400 hover:bg-rose-500/25 cursor-pointer"
+                            title="Supprimer cette bannière slider"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      </div>
+
+                      <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+                        <input
+                          type="text"
+                          placeholder="Titre affiché sur le slide (ex: Promo Partenaire)"
+                          value={slide.title || ''}
+                          onChange={(e) => updateSlide({ title: e.target.value })}
+                          className="w-full px-3 py-2 rounded-lg bg-zinc-950 border border-zinc-800 text-zinc-200 focus:border-amber-500 focus:outline-none"
+                        />
+                        <input
+                          type="text"
+                          placeholder="Texte du bouton CTA (ex: Découvrir, S'inscrire)"
+                          value={slide.ctaText || ''}
+                          onChange={(e) => updateSlide({ ctaText: e.target.value })}
+                          className="w-full px-3 py-2 rounded-lg bg-zinc-950 border border-zinc-800 text-zinc-200 focus:border-amber-500 focus:outline-none"
+                        />
+                        <input
+                          type="text"
+                          placeholder="URL Image bannière (1280x720 px ou 1080x1350 px)"
+                          value={slide.imageUrl || ''}
+                          onChange={(e) => updateSlide({ imageUrl: e.target.value })}
+                          className="w-full px-3 py-2 rounded-lg bg-zinc-950 border border-zinc-800 text-zinc-200 focus:border-amber-500 focus:outline-none"
+                        />
+                        <input
+                          type="text"
+                          placeholder="Lien de redirection au clic (https://...)"
+                          value={slide.targetUrl || ''}
+                          onChange={(e) => updateSlide({ targetUrl: e.target.value })}
+                          className="w-full px-3 py-2 rounded-lg bg-zinc-950 border border-zinc-800 text-zinc-200 focus:border-amber-500 focus:outline-none"
+                        />
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+
           {/* Pause Banner */}
           <div className="p-6 rounded-2xl bg-[#12141e] border border-zinc-800/90 space-y-4">
             <div className="flex items-center justify-between border-b border-zinc-800 pb-3">

@@ -233,6 +233,16 @@ export interface AdSettings {
     htmlCode?: string;
     maxHeightPx?: number;
   }>;
+  sliderAds?: Array<{
+    id: string;
+    enabled: boolean;
+    title: string;
+    subtitle?: string;
+    ctaText?: string;
+    imageUrl: string;
+    targetUrl: string;
+    pages: 'all' | 'home' | 'movies' | 'series' | 'animes' | 'dramas';
+  }>;
   customScripts?: {
     headerScript?: string;
     footerScript?: string;

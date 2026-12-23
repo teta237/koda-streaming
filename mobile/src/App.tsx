@@ -1031,6 +1031,7 @@ export const App: React.FC = () => {
     adNetworks: masterAdsEnabled ? (serverAdConfig as any)?.adNetworks : undefined,
     customScripts: masterAdsEnabled ? (serverAdConfig as any)?.customScripts : undefined,
     bannerSlots: masterAdsEnabled ? (serverAdConfig as any)?.bannerSlots : undefined,
+    sliderAds: masterAdsEnabled ? (serverAdConfig as any)?.sliderAds : undefined,
     preRoll: {
       enabled: masterAdsEnabled && serverAdConfig?.preRoll?.enabled === true,
       title: serverAdConfig?.preRoll?.title || "Partenaire Officiel Koda",

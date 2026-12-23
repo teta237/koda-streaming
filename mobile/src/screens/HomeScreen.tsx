@@ -264,6 +264,9 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
         items={homeHeroItems.length > 0 ? homeHeroItems : catalog.slice(0, 6)}
         onPlay={onPlayDirect}
         onOpenDetail={onSelectMedia}
+        isVip={isVip}
+        adConfig={adConfig}
+        pageKey="home"
       />
 
       {/* 2. BLOCS PLATEFORMES STREAMING EN FOND BLANC (NETFLIX, DISNEY+, PRIME VIDEO, APPLE TV+...) */}

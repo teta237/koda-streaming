@@ -706,8 +706,76 @@ export const MediaDetailScreen: React.FC<MediaDetailScreenProps> = ({
     });
   }, [resolvedStreamUrl, selectedEpisode?.id, media.id, media.title]);
 
-  // Silent inline automatic failover to next backup server / proxy (NEVER auto-enlarges to fullscreen!)
+  // Track continuous playback time so mid-movie token refresh / failover NEVER restarts at 00:00
+  const lastPlaybackTimeRef = useRef<number>(0);
+  const pendingResumeTimeRef = useRef<number>(0);
+  const tokenRefreshCountRef = useRef<number>(0);
+  const lastRefreshAtRef = useRef<number>(0);
+  const isRecoveringStreamRef = useRef<boolean>(false);
+
+  // Reset playback resume markers only when switching to a different movie or episode
+  useEffect(() => {
+    lastPlaybackTimeRef.current = 0;
+    pendingResumeTimeRef.current = 0;
+    tokenRefreshCountRef.current = 0;
+    isRecoveringStreamRef.current = false;
+  }, [media.id, selectedEpisode?.id]);
+
+  // Silent fresh token re-resolution for the CURRENT server (fixes 20-45min signed CDN token expiry & seek errors!)
+  const refreshCurrentServerStream = async (): Promise<boolean> => {
+    const now = Date.now();
+    // Allow up to 3 refreshes per video (at least 4s apart)
+    if (tokenRefreshCountRef.current >= 3 || now - lastRefreshAtRef.current < 4000) {
+      return false;
+    }
+    const idx = currentCandidateIdxRef.current;
+    const rawUrl = candidateUrlsRef.current[idx];
+    if (!rawUrl || rawUrl.includes('/api/proxy-stream')) return false;
+
+    tokenRefreshCountRef.current += 1;
+    lastRefreshAtRef.current = now;
+    const base = getBaseApiUrl();
+    try {
+      const localRes = await extractStreamLocally(rawUrl).catch(() => null);
+      if (localRes?.streamUrl && !localRes.streamUrl.includes('/sample.mp4') && !localRes.streamUrl.includes('BigBuckBunny')) {
+        await registerNativeStreamHeaders(localRes.streamUrl, localRes.headers);
+        setStreamHeaders(localRes.headers);
+        setStreamError(null);
+        setIsBuffering(true);
+        // Append cache-buster fragment if URL string is identical so React re-triggers HLS attachment cleanly
+        const freshUrl = localRes.streamUrl === resolvedStreamUrlRef.current
+          ? `${localRes.streamUrl}${localRes.streamUrl.includes('#') ? '&' : '#'}rt=${Date.now()}`
+          : localRes.streamUrl;
+        resolvedStreamUrlRef.current = freshUrl;
+        setResolvedStreamUrl(freshUrl);
+        return true;
+      }
+      const resp = await fetch(`${base}/api/stream-url?url=${encodeURIComponent(rawUrl)}&nocache=1`);
+      const data = await resp.json();
+      if (data.success && data.streamUrl && !data.streamUrl.includes('/sample.mp4') && !data.streamUrl.includes('BigBuckBunny')) {
+        setStreamError(null);
+        setIsBuffering(true);
+        const freshUrl = data.streamUrl === resolvedStreamUrlRef.current
+          ? `${data.streamUrl}${data.streamUrl.includes('#') ? '&' : '#'}rt=${Date.now()}`
+          : data.streamUrl;
+        resolvedStreamUrlRef.current = freshUrl;
+        setResolvedStreamUrl(freshUrl);
+        return true;
+      }
+    } catch {
+      // fall through to backup server
+    }
+    return false;
+  };
+
+  // Silent inline automatic failover to next backup server / proxy (preserves exact resume position!)
   const switchToNextBackupServer = async (): Promise<boolean> => {
+    if (videoRef.current && videoRef.current.currentTime > 2) {
+      lastPlaybackTimeRef.current = videoRef.current.currentTime;
+    }
+    if (lastPlaybackTimeRef.current > 2 && pendingResumeTimeRef.current < 2) {
+      pendingResumeTimeRef.current = lastPlaybackTimeRef.current;
+    }
     const urls = candidateUrlsRef.current;
     const base = getBaseApiUrl();
     for (let nextIdx = currentCandidateIdxRef.current + 1; nextIdx < urls.length; nextIdx++) {
@@ -763,32 +831,73 @@ export const MediaDetailScreen: React.FC<MediaDetailScreenProps> = ({
     if (!videoRef.current || !resolvedStreamUrl) return;
 
     const video = videoRef.current;
+    const cleanStreamUrl = resolvedStreamUrl.split('#rt=')[0];
 
-    if (resolvedStreamUrl.includes('.m3u8') || resolvedStreamUrl.includes('proxy-stream')) {
+    const applyResumeAndPlay = () => {
+      const resumeAt = pendingResumeTimeRef.current;
+      if (resumeAt > 2 && Number.isFinite(resumeAt)) {
+        const dur = Number.isFinite(video.duration) && video.duration > 0 ? video.duration : Infinity;
+        const safeTarget = Math.min(resumeAt, Math.max(0, dur - 2));
+        if (safeTarget > 1 && Math.abs((video.currentTime || 0) - safeTarget) > 1.5) {
+          try {
+            video.currentTime = safeTarget;
+          } catch {}
+        }
+        pendingResumeTimeRef.current = 0;
+      }
+      isRecoveringStreamRef.current = false;
+      if (hasStartedRef.current && !isAdActiveRef.current && !isUserPausedRef.current) {
+        setIsBuffering(true);
+        video.play().then(() => {
+          setIsBuffering(false);
+          setIsPlaying(true);
+        }).catch((err) => {
+          if (err?.name === 'NotAllowedError') {
+            setIsBuffering(false);
+            setIsUserPaused(true);
+            isUserPausedRef.current = true;
+          }
+        });
+      } else {
+        setIsBuffering(false);
+      }
+    };
+
+    if (cleanStreamUrl.includes('.m3u8') || cleanStreamUrl.includes('proxy-stream')) {
       if (Hls.isSupported()) {
         if (hlsRef.current) hlsRef.current.destroy();
         let hlsRetryCount = 0;
-        const MAX_HLS_RETRIES = 2;
+        let mediaErrorCount = 0;
+        const MAX_HLS_RETRIES = 5;
         const uSettings = getUserSettings();
         const heightCap = resolveMaxHlsHeightCap(uSettings);
         const hls = new Hls({
           enableWorker: true,
           lowLatencyMode: false,
-          startLevel: 0,
-          abrEwmaDefaultEstimate: uSettings.dataSaver ? 400000 : 600000,
+          startLevel: -1,
+          abrEwmaDefaultEstimate: uSettings.dataSaver ? 450000 : 1200000,
           startFragPrefetch: !uSettings.dataSaver,
-          manifestLoadingTimeOut: 8000,
-          fragLoadingTimeOut: 10000,
-          maxBufferLength: uSettings.dataSaver ? 10 : 15,
-          maxMaxBufferLength: uSettings.dataSaver ? 20 : 30,
-          fragLoadingMaxRetry: 2,
-          manifestLoadingMaxRetry: 2,
-          levelLoadingMaxRetry: 2,
+          manifestLoadingTimeOut: 15000,
+          manifestLoadingMaxRetry: 5,
+          manifestLoadingRetryDelay: 800,
+          levelLoadingTimeOut: 15000,
+          levelLoadingMaxRetry: 5,
+          fragLoadingTimeOut: 25000,
+          fragLoadingMaxRetry: 6,
+          fragLoadingRetryDelay: 800,
+          maxBufferLength: uSettings.dataSaver ? 20 : 45,
+          maxMaxBufferLength: uSettings.dataSaver ? 40 : 90,
+          backBufferLength: 30,
+          maxBufferHole: 0.5,
+          nudgeMaxRetry: 10,
+          nudgeOffset: 0.25,
+          startPosition: pendingResumeTimeRef.current > 2 ? pendingResumeTimeRef.current : -1,
         });
-        hls.loadSource(resolvedStreamUrl);
+        hls.loadSource(cleanStreamUrl);
         hls.attachMedia(video);
         hls.on(Hls.Events.MANIFEST_PARSED, () => {
           hlsRetryCount = 0;
+          mediaErrorCount = 0;
           if (heightCap && Array.isArray(hls.levels) && hls.levels.length > 1) {
             let targetIdx = 0;
             for (let li = 0; li < hls.levels.length; li++) {
@@ -798,66 +907,74 @@ export const MediaDetailScreen: React.FC<MediaDetailScreenProps> = ({
             hls.autoLevelCapping = targetIdx;
             hls.currentLevel = targetIdx;
           }
-          if (hasStartedRef.current && !isAdActiveRef.current && !isUserPausedRef.current) {
-            setIsBuffering(true);
-            video.play().then(() => {
-              setIsBuffering(false);
-              setIsPlaying(true);
-            }).catch((err) => {
-              if (err?.name === 'NotAllowedError') {
-                setIsBuffering(false);
-                setIsUserPaused(true);
-                isUserPausedRef.current = true;
-              }
-            });
-          } else {
-            setIsBuffering(false);
-          }
+          applyResumeAndPlay();
         });
         hls.on(Hls.Events.ERROR, (_, errData) => {
-          if (errData.fatal) {
-            const httpCode = (errData as any)?.response?.code;
-            console.warn('[HLS Fatal Error]', errData.type, errData.details, `code=${httpCode}`, `retry ${hlsRetryCount}/${MAX_HLS_RETRIES}`);
-            hlsRetryCount++;
-            if (httpCode === 403 || httpCode === 401 || httpCode === 404 || hlsRetryCount > MAX_HLS_RETRIES) {
-              hls.destroy();
-              switchToNextBackupServer().then((switched) => {
-                if (!switched) {
-                  setResolvedStreamUrl(null);
-                  setStreamError('Erreur de lecture du flux vidéo source.');
-                }
-              });
-              return;
+          if (!errData.fatal) {
+            // Non-fatal buffer stall / hole during long movie or seek: gently nudge & keep loading
+            if (errData.details === Hls.ErrorDetails.BUFFER_STALLED_ERROR || errData.details === Hls.ErrorDetails.BUFFER_SEEK_OVER_HOLE) {
+              if (video && video.readyState < 3) setIsBuffering(true);
             }
-            if (errData.type === Hls.ErrorTypes.NETWORK_ERROR) {
-              hls.startLoad();
-            } else if (errData.type === Hls.ErrorTypes.MEDIA_ERROR) {
-              hls.recoverMediaError();
-            } else {
-              hls.destroy();
-              switchToNextBackupServer().then((switched) => {
-                if (!switched) {
-                  setResolvedStreamUrl(null);
-                  setStreamError('Erreur de lecture du flux vidéo source.');
-                }
-              });
-            }
+            return;
           }
+
+          const httpCode = (errData as any)?.response?.code;
+          const savedPos = Math.max(video?.currentTime || 0, lastPlaybackTimeRef.current || 0);
+          if (savedPos > 2) {
+            lastPlaybackTimeRef.current = savedPos;
+            pendingResumeTimeRef.current = savedPos;
+          }
+          console.warn('[HLS Fatal Error]', errData.type, errData.details, `code=${httpCode}`, `pos=${Math.round(savedPos)}s`, `retry ${hlsRetryCount}/${MAX_HLS_RETRIES}`);
+
+          // 1. Recoverable MEDIA_ERROR (timestamp jump / codec glitch on seek)
+          if (errData.type === Hls.ErrorTypes.MEDIA_ERROR && mediaErrorCount < 2) {
+            mediaErrorCount += 1;
+            if (mediaErrorCount === 2) {
+              try { hls.swapAudioCodec(); } catch {}
+            }
+            hls.recoverMediaError();
+            return;
+          }
+
+          // 2. Transient NETWORK_ERROR (not 401/403/410 token expiry)
+          if (errData.type === Hls.ErrorTypes.NETWORK_ERROR && ![401, 403, 404, 410].includes(Number(httpCode)) && hlsRetryCount < MAX_HLS_RETRIES) {
+            hlsRetryCount += 1;
+            setIsBuffering(true);
+            setTimeout(() => {
+              try {
+                hls.startLoad(savedPos > 2 ? savedPos : -1);
+              } catch {}
+            }, 600 * hlsRetryCount);
+            return;
+          }
+
+          // 3. Expired token (403/401/410) or exhausted retries: silently refresh fresh token at EXACT savedPos BEFORE failing over!
+          if (isRecoveringStreamRef.current) return;
+          isRecoveringStreamRef.current = true;
+          setIsBuffering(true);
+          hls.destroy();
+          refreshCurrentServerStream().then((refreshed) => {
+            if (refreshed) return;
+            switchToNextBackupServer().then((switched) => {
+              isRecoveringStreamRef.current = false;
+              if (!switched) {
+                setIsBuffering(false);
+                setResolvedStreamUrl(null);
+                setStreamError('Erreur de lecture du flux vidéo source.');
+              }
+            });
+          });
         });
         hlsRef.current = hls;
       } else if (video.canPlayType('application/vnd.apple.mpegurl')) {
-        video.src = resolvedStreamUrl;
-        if (hasStartedRef.current && !isAdActiveRef.current) {
-          video.play().catch(() => {});
-          setIsPlaying(true);
-        }
+        video.src = cleanStreamUrl;
+        const onMeta = () => applyResumeAndPlay();
+        video.addEventListener('loadedmetadata', onMeta, { once: true });
       }
     } else {
-      video.src = resolvedStreamUrl;
-      if (hasStartedRef.current && !isAdActiveRef.current) {
-        video.play().catch(() => {});
-        setIsPlaying(true);
-      }
+      video.src = cleanStreamUrl;
+      const onMeta = () => applyResumeAndPlay();
+      video.addEventListener('loadedmetadata', onMeta, { once: true });
     }
 
     return () => {
@@ -1015,6 +1132,9 @@ export const MediaDetailScreen: React.FC<MediaDetailScreenProps> = ({
     if (!videoRef.current) return;
     const cur = videoRef.current.currentTime;
     const dur = videoRef.current.duration || 0;
+    if (cur > 1.5 && Number.isFinite(cur)) {
+      lastPlaybackTimeRef.current = cur;
+    }
     setCurrentTime(cur);
     setDuration(dur);
 
@@ -1044,20 +1164,31 @@ export const MediaDetailScreen: React.FC<MediaDetailScreenProps> = ({
     }
   };
 
-  // Seek Progress
+  // Seek Progress (tracks target position & triggers HLS segment load immediately)
   const handleSeek = (e: React.ChangeEvent<HTMLInputElement>) => {
     const newTime = parseFloat(e.target.value);
+    if (!Number.isFinite(newTime)) return;
+    lastPlaybackTimeRef.current = newTime;
+    pendingResumeTimeRef.current = 0;
     setCurrentTime(newTime);
+    setIsBuffering(true);
     if (videoRef.current) {
       videoRef.current.currentTime = newTime;
+      if (hlsRef.current) {
+        try { hlsRef.current.startLoad(newTime); } catch {}
+      }
     }
   };
 
   const handleSkipSeconds = (delta: number) => {
     if (!videoRef.current) return;
     const target = Math.max(0, Math.min(duration, videoRef.current.currentTime + delta));
+    lastPlaybackTimeRef.current = target;
     videoRef.current.currentTime = target;
     setCurrentTime(target);
+    if (hlsRef.current) {
+      try { hlsRef.current.startLoad(target); } catch {}
+    }
     resetControlsTimeout();
   };
 
@@ -1230,14 +1361,26 @@ export const MediaDetailScreen: React.FC<MediaDetailScreenProps> = ({
             setHasStarted(false);
           }}
           onError={() => {
-            if (resolvedStreamUrl) failedUrlsRef.current.add(resolvedStreamUrl);
-            console.warn('[Player] Stream error on source, trying backup:', resolvedStreamUrl);
-            switchToNextBackupServer().then((switched) => {
-              if (!switched) {
-                setIsBuffering(false);
-                setIsPlaying(false);
-                setStreamError('Le flux source n’a pas pu être chargé.');
-              }
+            if (isRecoveringStreamRef.current) return;
+            isRecoveringStreamRef.current = true;
+            const savedPos = Math.max(videoRef.current?.currentTime || 0, lastPlaybackTimeRef.current || 0);
+            if (savedPos > 2) {
+              lastPlaybackTimeRef.current = savedPos;
+              pendingResumeTimeRef.current = savedPos;
+            }
+            setIsBuffering(true);
+            console.warn('[Player] Stream error at', Math.round(savedPos), 's — refreshing token before backup:', resolvedStreamUrl);
+            refreshCurrentServerStream().then((refreshed) => {
+              if (refreshed) return;
+              if (resolvedStreamUrl) failedUrlsRef.current.add(resolvedStreamUrl);
+              switchToNextBackupServer().then((switched) => {
+                isRecoveringStreamRef.current = false;
+                if (!switched) {
+                  setIsBuffering(false);
+                  setIsPlaying(false);
+                  setStreamError('Le flux source n’a pas pu être chargé.');
+                }
+              });
             });
           }}
           onClick={(e) => {
