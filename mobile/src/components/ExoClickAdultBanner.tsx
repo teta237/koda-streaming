@@ -45,23 +45,37 @@ export const ExoClickAdultBanner: React.FC<ExoClickAdultBannerProps> = ({
         } catch {}
       };
       host.appendChild(script);
+    } else if (customHtml) {
+      const normalizedHtml = customHtml
+        .replace(/\\\/\\\/([a-z0-9.-]+\.[a-z]{2,})\\\//gi, 'https:\\/\\/$1\\/')
+        .replace(/(["'])\/\/([a-z0-9.-]+\.[a-z]{2,}\/)/gi, '$1https://$2');
+      const dynSrcMatch =
+        normalizedHtml.match(/\.src\s*=\s*["'](https?:\\?\/\\?\/[^"']+)["']/i) ||
+        normalizedHtml.match(/<script[^>]+src=["'](https?:\/\/[^"']+)["']/i);
+      if (dynSrcMatch?.[1]) {
+        const script = document.createElement('script');
+        script.src = dynSrcMatch[1].replace(/\\\//g, '/');
+        script.async = true;
+        script.referrerPolicy = 'no-referrer-when-downgrade';
+        (script as any).settings = {};
+        host.appendChild(script);
+      } else {
+        try {
+          const range = document.createRange();
+          const fragment = range.createContextualFragment(normalizedHtml);
+          host.appendChild(fragment);
+        } catch {
+          host.innerHTML = normalizedHtml;
+        }
+      }
     }
 
     return () => {
       host.innerHTML = '';
     };
-  }, [isActive, zoneId]);
+  }, [isActive, zoneId, customHtml]);
 
   if (!isActive) return null;
-
-  const normalizedHtml = customHtml
-    ? customHtml
-        .replace(/\\\/\\\/([a-z0-9.-]+\.[a-z]{2,})\\\//gi, 'https:\\/\\/$1\\/')
-        .replace(/(["'])\/\/([a-z0-9.-]+\.[a-z]{2,}\/)/gi, '$1https://$2')
-    : '';
-  const iframeSrcDoc = normalizedHtml
-    ? `<!doctype html><html><head><meta charset="utf-8"><meta name="referrer" content="no-referrer-when-downgrade"><base target="_blank"><style>html,body{margin:0;padding:0;width:100%;height:100%;background:transparent;overflow:hidden;display:flex;align-items:center;justify-content:center;}</style></head><body>${normalizedHtml}</body></html>`
-    : '';
 
   return (
     <div className={`w-full flex flex-col items-center justify-center my-2.5 ${className}`}>
@@ -69,21 +83,7 @@ export const ExoClickAdultBanner: React.FC<ExoClickAdultBannerProps> = ({
         <span className="pointer-events-none absolute top-0.5 right-1.5 z-10 px-1 py-0.5 rounded bg-black/70 text-[8px] font-bold uppercase tracking-wider text-rose-300">
           Sponsor 18+
         </span>
-        {!zoneId && normalizedHtml ? (
-          <iframe
-            title="ad-adult-banner"
-            srcDoc={iframeSrcDoc}
-            width={300}
-            height={100}
-            scrolling="no"
-            frameBorder={0}
-            referrerPolicy="no-referrer-when-downgrade"
-            sandbox="allow-scripts allow-same-origin allow-popups allow-popups-to-escape-sandbox allow-top-navigation-by-user-activation"
-            className="w-[300px] h-[100px] border-0 overflow-hidden bg-transparent"
-          />
-        ) : (
-          <div ref={containerRef} className="w-full flex items-center justify-center overflow-hidden" />
-        )}
+        <div ref={containerRef} className="w-full min-h-[100px] flex items-center justify-center overflow-hidden" />
       </div>
     </div>
   );

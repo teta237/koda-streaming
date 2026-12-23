@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect, useRef } from 'react';
 import { ExternalLink } from 'lucide-react';
 
 export type BannerSlotId =
@@ -40,6 +40,7 @@ export const AdBannerSlot: React.FC<AdBannerSlotProps> = ({
   isVip = false,
   className = '',
 }) => {
+  const containerRef = useRef<HTMLDivElement | null>(null);
   const slot: BannerSlotConfig | undefined = adConfig?.bannerSlots?.[slotId];
   const hasSlotImage = Boolean(slot?.enabled && slot?.imageUrl && String(slot.imageUrl).trim());
   const hasSlotHtml = Boolean(slot?.enabled && slot?.htmlCode && String(slot.htmlCode).trim());
@@ -64,9 +65,41 @@ export const AdBannerSlot: React.FC<AdBannerSlotProps> = ({
         .replace(/(["'])\/\/([a-z0-9.-]+\.[a-z]{2,}\/)/gi, '$1https://$2')
     : '';
 
-  const iframeSrcDoc = normalizedHtml
-    ? `<!doctype html><html><head><meta charset="utf-8"><meta name="referrer" content="no-referrer-when-downgrade"><base target="_blank"><style>html,body{margin:0;padding:0;width:100%;height:100%;background:transparent;overflow:hidden;display:flex;align-items:center;justify-content:center;}</style></head><body>${normalizedHtml}</body></html>`
-    : '';
+  // Inject HilltopAds MultiTag <script> directly into the 300x100 DOM container
+  // so window.location & document.referrer stay on the real origin (NOT about:srcdoc)
+  // and document.currentScript points inside this exact banner box.
+  useEffect(() => {
+    if (!shouldRender || !hasHtml || !containerRef.current) return;
+    const host = containerRef.current;
+    host.innerHTML = '';
+
+    // 1. Detect HilltopAds / dynamic JS loader: s.src = "https:\/\/domain.com\/..."
+    const dynSrcMatch =
+      normalizedHtml.match(/\.src\s*=\s*["'](https?:\\?\/\\?\/[^"']+)["']/i) ||
+      normalizedHtml.match(/<script[^>]+src=["'](https?:\/\/[^"']+)["']/i);
+
+    if (dynSrcMatch?.[1]) {
+      const cleanSrc = dynSrcMatch[1].replace(/\\\//g, '/');
+      const script = document.createElement('script');
+      script.src = cleanSrc;
+      script.async = true;
+      script.referrerPolicy = 'no-referrer-when-downgrade';
+      (script as any).settings = {};
+      host.appendChild(script);
+    } else {
+      try {
+        const range = document.createRange();
+        const fragment = range.createContextualFragment(normalizedHtml);
+        host.appendChild(fragment);
+      } catch {
+        host.innerHTML = normalizedHtml;
+      }
+    }
+
+    return () => {
+      host.innerHTML = '';
+    };
+  }, [shouldRender, hasHtml, normalizedHtml]);
 
   if (!shouldRender) {
     return null;
@@ -85,16 +118,10 @@ export const AdBannerSlot: React.FC<AdBannerSlotProps> = ({
         </span>
 
         {hasHtml ? (
-          <iframe
-            title={`ad-${slotId}`}
-            srcDoc={iframeSrcDoc}
-            width={300}
-            height={100}
-            scrolling="no"
-            frameBorder={0}
-            referrerPolicy="no-referrer-when-downgrade"
-            sandbox="allow-scripts allow-same-origin allow-popups allow-popups-to-escape-sandbox allow-top-navigation-by-user-activation"
-            className="w-[300px] h-[100px] border-0 overflow-hidden bg-transparent"
+          <div
+            ref={containerRef}
+            className="w-full min-h-[100px] flex items-center justify-center overflow-hidden"
+            style={{ maxHeight: `${maxH}px` }}
           />
         ) : (
             <a

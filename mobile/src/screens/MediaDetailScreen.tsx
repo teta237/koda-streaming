@@ -184,10 +184,44 @@ export const MediaDetailScreen: React.FC<MediaDetailScreenProps> = ({
     isUserPausedRef.current = false;
     setIsBuffering(Boolean(autoPlay));
     setShowControls(true);
-    setIsAdActive(false);
     setStreamError(null);
     setResolvedStreamUrl(null);
     setShowSeasonMenu(false);
+
+    // Déclenchement automatique du Pré-Roll VAST (HilltopAds) quand la vidéo démarre en autoPlay depuis la fiche de transition !
+    const maxAds = adConfig?.maxAdsPerVideo ?? -1;
+    const canShowAutoAd =
+      Boolean(autoPlay) &&
+      !isVip &&
+      Boolean(adConfig?.enabled) &&
+      maxAds !== 0;
+    const hilltop = adConfig?.proStrategy?.hilltopAds;
+    const hilltopVastUrl =
+      hilltop?.enabled && hilltop?.vastEnabled !== false && hilltop?.vastTagUrl?.trim()
+        ? hilltop.vastTagUrl.trim()
+        : (adConfig?.preRoll as any)?.vastTagUrl?.trim() || '';
+    const hilltopFreqMin = Number(hilltop?.frequencyMinutes ?? 0);
+
+    if (canShowAutoAd && hilltopVastUrl && canTriggerAdCooldown('hilltop_vast', hilltopFreqMin)) {
+      adsShownCountRef.current = 1;
+      markAdTriggered('hilltop_vast');
+      setActiveVastUrl(hilltopVastUrl);
+      setIsAdActive(true);
+      setCurrentAdType('preroll');
+    } else if (canShowAutoAd && adConfig?.preRoll?.enabled) {
+      adsShownCountRef.current = 1;
+      setActiveVastUrl(null);
+      setIsAdActive(true);
+      setCurrentAdType('preroll');
+      setAdCountdown(Math.min(5, Math.max(1, Number(adConfig.preRoll.skipDelaySeconds || 5))));
+      setCanSkipAd(false);
+    } else {
+      setActiveVastUrl(null);
+      setIsAdActive(false);
+      if (canShowAutoAd) {
+        triggerMonetagSmartLinkIfEligible(adConfig, isVip);
+      }
+    }
     const firstSeasonNum = media.seasons?.[0]?.seasonNumber || 1;
     setSelectedSeasonNumber(firstSeasonNum);
     setSelectedEpisode(media.seasons?.[0]?.episodes?.[0]);
@@ -248,7 +282,6 @@ export const MediaDetailScreen: React.FC<MediaDetailScreenProps> = ({
   const adsShownCountRef = useRef<number>(0);
 
   useEffect(() => {
-    adsShownCountRef.current = 0;
     setConsumedMidRolls(new Set());
   }, [media.id, selectedEpisode?.id]);
 

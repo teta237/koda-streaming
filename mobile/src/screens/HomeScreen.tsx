@@ -99,49 +99,114 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
     return { trendingMovies: tMovies, trendingSeries: tSeries, dramaShortsList: dShorts, animes: animList };
   }, [catalog]);
 
-  const { horror, scifi } = useMemo(() => {
-    const horList: MediaItem[] = [];
-    const sfList: MediaItem[] = [];
-    for (const m of catalog) {
-      if (isAnimeItem(m) || isSwimmingItem(m) || isDramaShort(m)) continue;
-      const g = (m.genres || []).map((x) => x.toLowerCase());
-      const t = (m.title || '').toLowerCase();
-      const isHorror =
-        g.some((x) => ['horreur', 'épouvante', 'epouvante', 'terror', 'slasher', 'gore', 'démon', 'possession'].includes(x)) ||
-        ['saw', 'conjuring', 'insidious', 'smile', 'nosferatu', 'it', 'scream', 'terrifier', 'halloween'].some((k) => t.includes(k));
-      const isSciFi =
-        g.some((x) => ['science-fiction', 'sci-fi', 'sf', 'spatial', 'cyberpunk'].includes(x)) ||
-        ['blade runner', 'dune', 'matrix', 'star wars', 'interstellar'].some((k) => t.includes(k));
-      if (isHorror && !g.some((x) => ['science-fiction', 'sci-fi', 'sf', 'spatial'].includes(x))) horList.push(m);
-      if (isSciFi && !g.some((x) => ['horreur', 'épouvante'].includes(x))) sfList.push(m);
-    }
-    return { horror: horList, scifi: sfList };
-  }, [catalog]);
-
-  const { action, thriller, swimming, ultraHd, boxOffice, homeHeroItems } = useMemo(() => {
-    const actList: MediaItem[] = [];
-    const thrList: MediaItem[] = [];
+  const {
+    swimming,
+    ultraHd,
+    boxOffice,
+    homeHeroItems,
+    genreSections,
+  } = useMemo(() => {
     const swimList: MediaItem[] = [];
     const uhdList: MediaItem[] = [];
-    const boList: MediaItem[] = [];
+    const boCandidates: MediaItem[] = [];
     const heroList: MediaItem[] = [];
+
+    // 17 catégories strictes (UNIQUEMENT vrais Films & vraies Séries — JAMAIS d'animés ni de courts dramas)
+    const GENRE_DEFS: Array<{ id: string; title: string; seeAllKey: string; keywords: string[] }> = [
+      { id: 'horror', title: 'Horreur & Épouvante', seeAllKey: 'Horreur', keywords: ['horreur', 'épouvante', 'epouvante', 'horror', 'surnaturel', 'mystique', 'slasher', 'gore', 'terreur', 'possession', 'fantôme', 'paranormal'] },
+      { id: 'scifi', title: 'Science-Fiction', seeAllKey: 'Science-Fiction', keywords: ['science-fiction', 'science fiction', 'sci-fi', 'sf', 'spatial', 'cyberpunk', 'dystopie'] },
+      { id: 'action', title: 'Action', seeAllKey: 'Action', keywords: ['action', 'arts martiaux', 'combat', 'super-héros'] },
+      { id: 'adventure', title: 'Aventure', seeAllKey: 'Aventure', keywords: ['aventure', 'adventure'] },
+      { id: 'thriller', title: 'Thriller & Suspense', seeAllKey: 'Thriller', keywords: ['thriller', 'suspense', 'espionnage'] },
+      { id: 'crime', title: 'Policier & Crime', seeAllKey: 'Policier', keywords: ['policier', 'crime', 'enquête', 'enquete', 'mafia', 'gangster'] },
+      { id: 'drama', title: 'Drame', seeAllKey: 'Drame', keywords: ['drame', 'drama', 'mélodrame'] },
+      { id: 'comedy', title: 'Comédie', seeAllKey: 'Comédie', keywords: ['comédie', 'comedie', 'comedy', 'humour'] },
+      { id: 'fantasy', title: 'Fantastique', seeAllKey: 'Fantastique', keywords: ['fantastique', 'fantasy', 'magie', 'féerique'] },
+      { id: 'romance', title: 'Romance', seeAllKey: 'Romance', keywords: ['romance', 'romantique', 'amour'] },
+      { id: 'mystery', title: 'Mystère', seeAllKey: 'Mystère', keywords: ['mystère', 'mystere', 'mystery'] },
+      { id: 'family', title: 'Famille & Jeunesse', seeAllKey: 'Famille', keywords: ['famille', 'familial', 'family', 'jeunesse', 'enfants'] },
+      { id: 'animation', title: 'Films d\'Animation', seeAllKey: 'Animation', keywords: ['animation'] },
+      { id: 'war', title: 'Guerre', seeAllKey: 'Guerre', keywords: ['guerre', 'war', 'militaire'] },
+      { id: 'history', title: 'Historique & Biopic', seeAllKey: 'Historique', keywords: ['historique', 'histoire', 'history', 'biopic', 'biographie'] },
+      { id: 'documentary', title: 'Documentaire', seeAllKey: 'Documentaire', keywords: ['documentaire', 'documentary'] },
+      { id: 'western', title: 'Western & Musique', seeAllKey: 'Western', keywords: ['western', 'musique', 'musical', 'sport'] },
+    ];
+
+    const buckets = new Map<string, MediaItem[]>();
+    for (const def of GENRE_DEFS) buckets.set(def.id, []);
+
+    const normalizeGenre = (g: string) =>
+      String(g || '')
+        .toLowerCase()
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .trim();
+
     for (const m of catalog) {
       const anime = isAnimeItem(m);
       const swim = isSwimmingItem(m);
       const shortD = isDramaShort(m);
-      if (swim) swimList.push(m);
-      if (!swim && !shortD) {
-        if (m.quality?.includes('4K') || (m.rating || 0) >= 9.4) uhdList.push(m);
-        if (boList.length < 9) boList.push(m);
-        if (heroList.length < 6) heroList.push(m);
+      const realMovie = isRealMovie(m);
+      const realSeries = isRealSeries(m);
+
+      if (swim) {
+        swimList.push(m);
+        continue;
       }
-      if (!anime && !swim && !shortD) {
-        const g = (m.genres || []).map((x) => x.toLowerCase());
-        if (g.some((x) => ['action', 'aventure', 'combat', 'guerre'].includes(x))) actList.push(m);
-        if (g.some((x) => ['thriller', 'policier', 'crime', 'enquête'].includes(x))) thrList.push(m);
+      if (shortD) continue;
+
+      // Hero: vrais films et séries en priorité (pas d'animés mélangés si on a des films/séries)
+      if ((realMovie || realSeries) && heroList.length < 6) {
+        heroList.push(m);
+      }
+
+      // Films & Séries 4K Ultra HD : STRICTEMENT vrais films et vraies séries (ZÉRO animé !)
+      if (realMovie || realSeries) {
+        if (m.quality?.includes('4K') || (m.rating || 0) >= 8.5) {
+          uhdList.push(m);
+        }
+      }
+
+      // Box-Office : STRICTEMENT vrais films sortis (ZÉRO animé, ZÉRO série)
+      if (realMovie) {
+        boCandidates.push(m);
+      }
+
+      // Classification stricte par genre réel (UNIQUEMENT sur les vrais films et séries)
+      if (!anime && (realMovie || realSeries)) {
+        const rawGenres = (m.genres || []).map((x) => String(x || '').toLowerCase().trim());
+        const normGenres = rawGenres.map(normalizeGenre);
+        for (const def of GENRE_DEFS) {
+          const matched = def.keywords.some((kw) => {
+            const nkw = normalizeGenre(kw);
+            return normGenres.some((g) => g === nkw || g.includes(nkw));
+          });
+          if (matched) {
+            buckets.get(def.id)!.push(m);
+          }
+        }
       }
     }
-    return { action: actList, thriller: thrList, swimming: swimList, ultraHd: uhdList, boxOffice: boList, homeHeroItems: heroList };
+
+    // Trier Box-Office par année la plus récente puis meilleure note
+    boCandidates.sort((a, b) => (Number(b.year || 0) - Number(a.year || 0)) || (Number(b.rating || 0) - Number(a.rating || 0)));
+
+    const sections = GENRE_DEFS
+      .map((def) => ({
+        id: def.id,
+        title: def.title,
+        seeAllKey: def.seeAllKey,
+        items: buckets.get(def.id) || [],
+      }))
+      .filter((s) => s.items.length >= 2);
+
+    return {
+      swimming: swimList,
+      ultraHd: uhdList,
+      boxOffice: boCandidates.slice(0, 18),
+      homeHeroItems: heroList,
+      genreSections: sections,
+    };
   }, [catalog]);
 
   const quickFilters = [
@@ -431,8 +496,8 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
         />
       )}
 
-      {/* 8. 4K ULTRA HD */}
-      {(selectedQuickFilter === 'all' || selectedQuickFilter === '4k') && (
+      {/* 8. 4K ULTRA HD (STRICTEMENT VRAIS FILMS & SÉRIES, ZÉRO ANIMÉ) */}
+      {(selectedQuickFilter === 'all' || selectedQuickFilter === '4k') && ultraHd.length > 0 && (
         <MediaRow
           title="Films & Séries 4K Ultra HD"
           items={ultraHd}
@@ -441,55 +506,27 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
         />
       )}
 
-      {/* 9. BOX-OFFICE 2026 */}
-      {selectedQuickFilter === 'all' && (
+      {/* 9. BOX-OFFICE (STRICTEMENT VRAIS FILMS RÉCENTS) */}
+      {selectedQuickFilter === 'all' && boxOffice.length > 0 && (
         <MediaRow
-          title="Box-Office 2026"
+          title="Box-Office Films"
           items={boxOffice}
           onSelect={onSelectMedia}
           onSeeAll={() => onSeeAllCategory('Box-Office 2026')}
         />
       )}
 
-      {/* 10. HORREUR & ÉPOUVANTE (STRICTEMENT HORREUR, AUCUN SF NI COMÉDIE) */}
-      {horror.length > 0 && selectedQuickFilter === 'all' && (
-        <MediaRow
-          title="Horreur & Épouvante (Frissons & Terreur)"
-          items={horror}
-          onSelect={onSelectMedia}
-          onSeeAll={() => onSeeAllCategory('Horreur')}
-        />
-      )}
-
-      {/* 11. SCIENCE-FICTION & MONDES PARALLÈLES (STRICTEMENT SF, AUCUN HORREUR) */}
-      {scifi.length > 0 && selectedQuickFilter === 'all' && (
-        <MediaRow
-          title="Science-Fiction & Mondes Parallèles"
-          items={scifi}
-          onSelect={onSelectMedia}
-          onSeeAll={() => onSeeAllCategory('Science-Fiction')}
-        />
-      )}
-
-      {/* 12. ACTION & AVENTURE */}
-      {action.length > 0 && selectedQuickFilter === 'all' && (
-        <MediaRow
-          title="Action & Aventure"
-          items={action}
-          onSelect={onSelectMedia}
-          onSeeAll={() => onSeeAllCategory('Action')}
-        />
-      )}
-
-      {/* 13. THRILLER & ENQUÊTES */}
-      {thriller.length > 0 && selectedQuickFilter === 'all' && (
-        <MediaRow
-          title="Thriller & Enquêtes"
-          items={thriller}
-          onSelect={onSelectMedia}
-          onSeeAll={() => onSeeAllCategory('Thriller')}
-        />
-      )}
+      {/* 10+. TOUTES LES CATÉGORIES DE GENRES (CLASSEMENT STRICT, ZÉRO MÉLANGE) */}
+      {selectedQuickFilter === 'all' &&
+        genreSections.map((sec) => (
+          <MediaRow
+            key={sec.id}
+            title={sec.title}
+            items={sec.items}
+            onSelect={onSelectMedia}
+            onSeeAll={() => onSeeAllCategory(sec.seeAllKey)}
+          />
+        ))}
 
       {/* 14. MASTERCLASSES NATATION (SECTION SPORT EXCLUSIVE) */}
       {(selectedQuickFilter === 'all' || selectedQuickFilter === 'natation') && swimming.length > 0 && (
