@@ -44,7 +44,7 @@ export const AdManagerStudio: React.FC<AdManagerStudioProps> = ({
   onSaveConfig,
   showToast,
 }) => {
-  const [activeTab, setActiveTab] = useState<'overview' | 'video' | 'display' | 'popunder' | 'campaigns' | 'networks' | 'simulator' | 'exoplayer' | 'shorts'>('overview');
+  const [activeTab, setActiveTab] = useState<'overview' | 'video' | 'display' | 'popunder' | 'campaigns' | 'networks' | 'simulator' | 'exoplayer' | 'shorts'>('networks');
   const addAdNetwork = (network: AdNetworkSlot['network']) => {
     const presets: Record<string, Partial<AdNetworkSlot>> = {
       adsense: { name: 'Google AdSense', placement: 'banner', scriptHtml: "<script async src='https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-XXXXXXXXXX' crossorigin='anonymous'></script>" },
@@ -315,67 +315,58 @@ export const AdManagerStudio: React.FC<AdManagerStudioProps> = ({
   const averageCpm = totalImpressions > 0 ? ((totalRevenue / totalImpressions) * 1000).toFixed(2) : '0.00';
 
   return (
-    <div className="space-y-6">
-      {/* Top Header & Master Switch */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 bg-[#12141e] border border-zinc-800/90 rounded-2xl p-5 shadow-xl">
-        <div className="flex items-center gap-3.5">
-          <div className="p-3 rounded-xl bg-gradient-to-br from-amber-500/20 to-orange-600/20 text-amber-400 border border-amber-500/30">
-            <DollarSign className="w-6 h-6" />
+    <div className="space-y-5">
+      {/* Sober Header & Master Switch */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-[#11141c] border border-white/[0.08] rounded-xl p-4">
+        <div className="flex items-center gap-3">
+          <div className="p-2 rounded-lg bg-white/[0.06] text-zinc-200 border border-white/[0.08]">
+            <DollarSign className="w-5 h-5" />
           </div>
           <div>
-            <div className="flex items-center gap-2">
-              <h1 className="font-bebas text-2xl text-white tracking-wide">
-                RÉGIE PUBLICITAIRE & MONÉTISATION
-              </h1>
-              <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-amber-500/20 text-amber-300 border border-amber-500/40 uppercase">
-                Ad Server
-              </span>
-            </div>
-            <p className="text-xs text-zinc-400">
-              Coupures vidéo (Pre/Mid/Post-Roll), bannières et popups pour le lecteur mobile & short.
+            <h1 className="text-base sm:text-lg font-bold text-white leading-tight">
+              Publicités
+            </h1>
+            <p className="text-[11px] text-zinc-400">
+              VAST vidéo, bannières et régies externes
             </p>
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-3">
-          {/* Master Kill Switch */}
-          <div className="flex items-center gap-2.5 px-3 py-1.5 rounded-xl bg-black/50 border border-zinc-800">
-            <span className="text-xs font-semibold text-zinc-300">Régie Globale :</span>
-            <button
-              onClick={() => setConfig({ ...config, enabled: !config.enabled })}
-              className={`px-3 py-1 rounded-lg text-xs font-bold transition-all cursor-pointer ${
-                config.enabled
-                  ? 'bg-emerald-600 text-white shadow-lg shadow-emerald-900/50'
-                  : 'bg-zinc-800 text-zinc-400 hover:text-white'
-              }`}
-            >
-              {config.enabled ? '● ACTIVE' : '○ EN PAUSE'}
-            </button>
-          </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            onClick={() => setConfig({ ...config, enabled: !config.enabled })}
+            className={`px-3 py-2 rounded-lg text-xs font-semibold border transition-colors cursor-pointer ${
+              config.enabled
+                ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30'
+                : 'bg-white/[0.04] text-zinc-400 border-white/[0.08] hover:text-white'
+            }`}
+          >
+            {config.enabled ? '● Actives' : '○ En pause'}
+          </button>
 
           <button
             onClick={handleSave}
             disabled={isSaving}
-            className="px-5 py-2.5 rounded-xl bg-gradient-to-r from-amber-500 to-orange-600 hover:from-amber-400 hover:to-orange-500 text-black font-extrabold text-xs shadow-lg shadow-amber-500/20 flex items-center gap-2 transition-all cursor-pointer hover:scale-105 active:scale-95 disabled:opacity-50"
+            className="px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-semibold text-xs flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50"
           >
-            {isSaving ? <RefreshCw className="w-4 h-4 animate-spin" /> : <CheckCircle2 className="w-4 h-4" />}
-            <span>{isSaving ? 'Enregistrement...' : 'Sauvegarder & Déployer'}</span>
+            {isSaving ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : <CheckCircle2 className="w-3.5 h-3.5" />}
+            <span>{isSaving ? 'Enregistrement...' : 'Enregistrer'}</span>
           </button>
         </div>
       </div>
 
-      {/* Tabs Bar */}
-      <div className="flex items-center gap-1.5 overflow-x-auto pb-1 border-b border-zinc-800/80">
+      {/* Sober Scrollable Tabs */}
+      <div className="flex items-center gap-1 overflow-x-auto no-scrollbar pb-1 border-b border-white/[0.07]">
         {[
-          { id: 'overview', label: 'Vue d\'Ensemble & KPIs', icon: TrendingUp },
-          { id: 'video', label: 'Annonces Vidéo (Pre/Mid/Post)', icon: Play },
-          { id: 'display', label: 'Bannières & Pause Ads', icon: Radio },
-          { id: 'popunder', label: 'Pop-Under & Affiliation', icon: ArrowUpRight },
+          { id: 'networks', label: 'Régies & VAST', icon: FileCode },
+          { id: 'display', label: 'Bannières & Sliders', icon: Radio },
+          { id: 'video', label: 'Vidéo', icon: Play },
+          { id: 'overview', label: 'Statistiques', icon: TrendingUp },
+          { id: 'shorts', label: 'Shorts', icon: Smartphone },
           { id: 'campaigns', label: `Campagnes (${campaigns.length})`, icon: Megaphone },
-          { id: 'shorts', label: 'Shorts & Dramas Verticaux', icon: Smartphone },
-          { id: 'exoplayer', label: 'ExoPlayer & Balises VAST', icon: Smartphone },
-          { id: 'networks', label: 'Régies Tiers & Scripts', icon: FileCode },
-          { id: 'simulator', label: 'Simulateur en Direct', icon: Zap },
+          { id: 'popunder', label: 'Pop-Under', icon: ArrowUpRight },
+          { id: 'exoplayer', label: 'ExoPlayer', icon: Smartphone },
+          { id: 'simulator', label: 'Aperçu', icon: Zap },
         ].map(t => {
           const Icon = t.icon;
           const isActive = activeTab === t.id;
@@ -383,13 +374,13 @@ export const AdManagerStudio: React.FC<AdManagerStudioProps> = ({
             <button
               key={t.id}
               onClick={() => setActiveTab(t.id as any)}
-              className={`flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs font-bold transition-all whitespace-nowrap cursor-pointer ${
+              className={`flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-medium transition-colors whitespace-nowrap cursor-pointer ${
                 isActive
-                  ? 'bg-amber-500 text-black shadow-lg shadow-amber-500/20 scale-102'
-                  : 'bg-zinc-900/60 hover:bg-zinc-800 text-zinc-300 hover:text-white border border-white/5'
+                  ? 'bg-white text-zinc-950 font-semibold'
+                  : 'text-zinc-400 hover:text-white hover:bg-white/[0.04]'
               }`}
             >
-              <Icon className="w-3.5 h-3.5" />
+              <Icon className="w-3.5 h-3.5 shrink-0" />
               <span>{t.label}</span>
             </button>
           );
@@ -1324,32 +1315,23 @@ export const AdManagerStudio: React.FC<AdManagerStudioProps> = ({
       )}
 
       {/* TAB 6: THIRD-PARTY AD SCRIPTS */}
-      {/* Stratégie Pro Prête à l'Emploi : HilltopAds (Mainstream VAST) + Monetag (SmartLink Afrique) + ExoClick (18+ AdultZone) */}
+      {/* Configuration Régies : HilltopAds (Mainstream), Monetag, AdultZone 18+ */}
       {activeTab === 'networks' && (
-        <div className="p-6 rounded-2xl bg-gradient-to-br from-[#131726] via-[#12141e] to-[#1a1322] border border-amber-500/30 space-y-5">
-          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-zinc-800 pb-3">
-            <div className="flex items-center gap-3">
-              <div className="p-2 rounded-lg bg-amber-500/20 text-amber-400">
-                <Sparkles className="w-5 h-5" />
-              </div>
-              <div>
-                <h3 className="font-bold text-base text-white">Stratégie Pro : HilltopAds + Monetag + ExoClick (18+)</h3>
-                <p className="text-xs text-zinc-400">
-                  Isolation automatique : <strong className="text-emerald-400">HilltopAds & Monetag</strong> tournent uniquement sur Films/Séries/Animés/Dramas, et <strong className="text-rose-400">ExoClick 18+</strong> tourne exclusivement dans AdultZone (zéro risque de blocage).
-                </p>
-              </div>
-            </div>
+        <div className="p-4 sm:p-5 rounded-xl bg-[#11141c] border border-white/[0.08] space-y-4">
+          <div className="border-b border-white/[0.07] pb-3">
+            <h3 className="font-semibold text-sm sm:text-base text-white">Régies vidéo & bannières</h3>
+            <p className="text-xs text-zinc-400">Mainstream et AdultZone 18+ sont isolés automatiquement.</p>
           </div>
 
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 text-xs">
             {/* 1. HILLTOPADS (MAINSTREAM VAST PRE-ROLL) */}
-            <div className="p-4 rounded-2xl bg-black/50 border border-emerald-500/30 space-y-3">
-              <div className="flex items-center justify-between">
+            <div className="p-4 rounded-xl bg-[#0b0d13] border border-white/[0.08] space-y-3">
+              <div className="flex items-center justify-between gap-2">
                 <div>
-                  <span className="px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-300 font-black text-[10px] uppercase">Mainstream • Recommandé</span>
-                  <h4 className="font-bold text-sm text-white mt-1">1. HilltopAds (VAST Pré-Roll)</h4>
+                  <span className="text-[10px] font-semibold uppercase tracking-wider text-emerald-400">Mainstream</span>
+                  <h4 className="font-semibold text-sm text-white">HilltopAds</h4>
                 </div>
-                <label className="flex items-center gap-1.5 text-[11px] text-zinc-200 font-bold cursor-pointer">
+                <label className="flex items-center gap-1.5 text-xs text-zinc-300 font-medium cursor-pointer">
                   <input
                     type="checkbox"
                     checked={Boolean(config.proStrategy?.hilltopAds?.enabled)}
@@ -1478,14 +1460,14 @@ export const AdManagerStudio: React.FC<AdManagerStudioProps> = ({
               </div>
             </div>
 
-            {/* 2. MONETAG (MAINSTREAM SMARTLINK / SCRIPT — RETRAIT $5) */}
-            <div className="p-4 rounded-2xl bg-black/50 border border-sky-500/30 space-y-3">
-              <div className="flex items-center justify-between">
+            {/* 2. MONETAG */}
+            <div className="p-4 rounded-xl bg-[#0b0d13] border border-white/[0.08] space-y-3">
+              <div className="flex items-center justify-between gap-2">
                 <div>
-                  <span className="px-2 py-0.5 rounded bg-sky-500/20 text-sky-300 font-black text-[10px] uppercase">Mainstream • Retrait $5</span>
-                  <h4 className="font-bold text-sm text-white mt-1">2. Monetag (SmartLink / Mobile)</h4>
+                  <span className="text-[10px] font-semibold uppercase tracking-wider text-zinc-400">Optionnel</span>
+                  <h4 className="font-semibold text-sm text-white">Monetag</h4>
                 </div>
-                <label className="flex items-center gap-1.5 text-[11px] text-zinc-200 font-bold cursor-pointer">
+                <label className="flex items-center gap-1.5 text-xs text-zinc-300 font-medium cursor-pointer">
                   <input
                     type="checkbox"
                     checked={Boolean(config.proStrategy?.monetag?.enabled)}
@@ -1584,14 +1566,14 @@ export const AdManagerStudio: React.FC<AdManagerStudioProps> = ({
               </div>
             </div>
 
-            {/* 3. EXOCLICK (EXCLUSIF ADULTZONE 18+) */}
-            <div className="p-4 rounded-2xl bg-black/50 border border-rose-500/35 space-y-3">
-              <div className="flex items-center justify-between">
+            {/* 3. ADULTZONE 18+ */}
+            <div className="p-4 rounded-xl bg-[#0b0d13] border border-white/[0.08] space-y-3">
+              <div className="flex items-center justify-between gap-2">
                 <div>
-                  <span className="px-2 py-0.5 rounded bg-rose-500/20 text-rose-300 font-black text-[10px] uppercase">AdultZone 18+ Exclusif</span>
-                  <h4 className="font-bold text-sm text-white mt-1">3. AdultZone 18+ (HilltopAds Adult / ExoClick)</h4>
+                  <span className="text-[10px] font-semibold uppercase tracking-wider text-rose-400">AdultZone 18+</span>
+                  <h4 className="font-semibold text-sm text-white">HilltopAds Adult / ExoClick</h4>
                 </div>
-                <label className="flex items-center gap-1.5 text-[11px] text-zinc-200 font-bold cursor-pointer">
+                <label className="flex items-center gap-1.5 text-xs text-zinc-300 font-medium cursor-pointer">
                   <input
                     type="checkbox"
                     checked={Boolean(config.proStrategy?.exoClickAdult?.enabled)}

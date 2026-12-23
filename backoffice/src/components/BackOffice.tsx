@@ -39,7 +39,8 @@ import {
   SlidersHorizontal,
   Code,
   Users,
-  TrendingUp
+  TrendingUp,
+  Menu
 } from 'lucide-react';
 import { MediaItem, ServerSource, AudioLanguage, VideoQuality, AdSettings, Episode, Season } from '../types/streaming';
 import { safeJsonStringify } from '../utils/safeJson';
@@ -75,6 +76,7 @@ export const BackOffice: React.FC<BackOfficeProps> = ({
 }) => {
   // 6 Core Main Hubs: 'overview' | 'catalog' | 'importer' | 'mobile-hub' | 'dramas-shorts' | 'adult-zone'
   const [activeTab, setActiveTab] = useState<'overview' | 'catalog' | 'importer' | 'mobile-hub' | 'dramas-shorts' | 'adult-zone'>('overview');
+  const [mobileNavOpen, setMobileNavOpen] = useState(false);
 
   // Sub-tabs for Importer Hub: 'french-manga' | 'french-stream' | 'export'
   const [importerSubTab, setImporterSubTab] = useState<'french-manga' | 'french-stream' | 'export'>('french-manga');
@@ -430,252 +432,275 @@ export const BackOffice: React.FC<BackOfficeProps> = ({
     showToast(`✅ "${newMedia.title}" ajouté et enregistré avec succès !`);
   };
 
-  return (
-    <div className="min-h-screen bg-[#090a0f] text-zinc-100 flex flex-col font-sans selection:bg-red-600 selection:text-white">
-      {/* Top Header Bar */}
-      <header className="sticky top-0 z-40 bg-[#0d0e14]/95 backdrop-blur-md border-b border-zinc-800/80 px-4 sm:px-8 py-3.5 flex items-center justify-between gap-4 shadow-xl">
-        <div className="flex items-center gap-3 sm:gap-4">
-          <div className="w-10 h-10 rounded-2xl bg-gradient-to-br from-red-600 via-rose-600 to-amber-600 flex items-center justify-center shadow-lg shadow-red-600/30">
-            <ShieldCheck className="w-6 h-6 text-white" />
+  const navToMain = (tab: 'overview' | 'catalog' | 'importer' | 'dramas-shorts' | 'adult-zone') => {
+    setActiveTab(tab);
+    setMobileNavOpen(false);
+  };
+
+  const navToMobileSub = (sub: 'mobile-control' | 'push' | 'ads' | 'player' | 'users' | 'analytics' | 'accounts') => {
+    setActiveTab('mobile-hub');
+    setSettingsSubTab(sub);
+    setMobileNavOpen(false);
+  };
+
+  const navBtnClass = (isActive: boolean) =>
+    `w-full flex items-center justify-between px-3 py-2.5 rounded-lg text-[13px] font-medium transition-colors cursor-pointer ${
+      isActive
+        ? 'bg-white/[0.09] text-white border border-white/[0.1]'
+        : 'text-zinc-400 hover:bg-white/[0.04] hover:text-zinc-100 border border-transparent'
+    }`;
+
+  const renderSidebarNav = () => (
+    <div className="flex flex-col h-full justify-between gap-6">
+      <div className="space-y-5">
+        <div>
+          <div className="text-[10px] uppercase tracking-wider text-zinc-500 font-semibold px-3 mb-1.5">
+            Contenu
           </div>
-          <div>
-            <div className="flex items-center gap-2">
-              <h1 className="font-bebas text-2xl sm:text-3xl tracking-wide text-white flex items-center gap-1.5 leading-none">
-                CINÉ<span className="text-red-500">STREAM</span>
-                <span className="text-zinc-500 font-sans text-xs font-semibold uppercase tracking-widest ml-1 hidden sm:inline">
-                  Back-Office Unifié
-                </span>
-              </h1>
-              <span className="px-2 py-0.5 rounded-full text-[10px] font-black bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
-                v4.5 PRO
+          <nav className="space-y-1">
+            <button onClick={() => navToMain('overview')} className={navBtnClass(activeTab === 'overview')}>
+              <span className="flex items-center gap-2.5">
+                <LayoutDashboard className="w-4 h-4 shrink-0 opacity-80" />
+                <span>Tableau de bord</span>
               </span>
-            </div>
-            <p className="text-[11px] text-zinc-400 -mt-0.5">
-              Administration • {catalog.length} vidéos en ligne
-            </p>
+              {activeTab === 'overview' && <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />}
+            </button>
+
+            <button onClick={() => navToMain('catalog')} className={navBtnClass(activeTab === 'catalog')}>
+              <span className="flex items-center gap-2.5">
+                <Film className="w-4 h-4 shrink-0 opacity-80" />
+                <span>Catalogue</span>
+              </span>
+              <span className="text-[11px] font-mono text-zinc-400">{catalog.length}</span>
+            </button>
+
+            <button onClick={() => navToMain('importer')} className={navBtnClass(activeTab === 'importer')}>
+              <span className="flex items-center gap-2.5">
+                <Download className="w-4 h-4 shrink-0 opacity-80" />
+                <span>Import & Scraping</span>
+              </span>
+            </button>
+
+            <button onClick={() => navToMain('dramas-shorts')} className={navBtnClass(activeTab === 'dramas-shorts')}>
+              <span className="flex items-center gap-2.5">
+                <Flame className="w-4 h-4 shrink-0 opacity-80" />
+                <span>Dramas & Shorts</span>
+              </span>
+            </button>
+
+            <button onClick={() => navToMain('adult-zone')} className={navBtnClass(activeTab === 'adult-zone')}>
+              <span className="flex items-center gap-2.5">
+                <ShieldCheck className="w-4 h-4 shrink-0 opacity-80" />
+                <span>AdultZone 18+</span>
+              </span>
+            </button>
+          </nav>
+        </div>
+
+        <div>
+          <div className="text-[10px] uppercase tracking-wider text-zinc-500 font-semibold px-3 mb-1.5">
+            Monétisation & App
+          </div>
+          <nav className="space-y-1">
+            <button onClick={() => navToMobileSub('ads')} className={navBtnClass(activeTab === 'mobile-hub' && settingsSubTab === 'ads')}>
+              <span className="flex items-center gap-2.5">
+                <DollarSign className="w-4 h-4 shrink-0 opacity-80" />
+                <span>Publicités</span>
+              </span>
+            </button>
+
+            <button onClick={() => navToMobileSub('push')} className={navBtnClass(activeTab === 'mobile-hub' && settingsSubTab === 'push')}>
+              <span className="flex items-center gap-2.5">
+                <Megaphone className="w-4 h-4 shrink-0 opacity-80" />
+                <span>Notifications Push</span>
+              </span>
+            </button>
+
+            <button onClick={() => navToMobileSub('mobile-control')} className={navBtnClass(activeTab === 'mobile-hub' && settingsSubTab === 'mobile-control')}>
+              <span className="flex items-center gap-2.5">
+                <Smartphone className="w-4 h-4 shrink-0 opacity-80" />
+                <span>App Mobile & OTA</span>
+              </span>
+            </button>
+
+            <button onClick={() => navToMobileSub('users')} className={navBtnClass(activeTab === 'mobile-hub' && settingsSubTab === 'users')}>
+              <span className="flex items-center gap-2.5">
+                <Users className="w-4 h-4 shrink-0 opacity-80" />
+                <span>Utilisateurs & VIP</span>
+              </span>
+            </button>
+          </nav>
+        </div>
+
+        <div>
+          <div className="text-[10px] uppercase tracking-wider text-zinc-500 font-semibold px-3 mb-1.5">
+            Système
+          </div>
+          <nav className="space-y-1">
+            <button onClick={() => navToMobileSub('analytics')} className={navBtnClass(activeTab === 'mobile-hub' && settingsSubTab === 'analytics')}>
+              <span className="flex items-center gap-2.5">
+                <TrendingUp className="w-4 h-4 shrink-0 opacity-80" />
+                <span>Analytics</span>
+              </span>
+            </button>
+
+            <button onClick={() => navToMobileSub('player')} className={navBtnClass(activeTab === 'mobile-hub' && settingsSubTab === 'player')}>
+              <span className="flex items-center gap-2.5">
+                <Play className="w-4 h-4 shrink-0 opacity-80" />
+                <span>Lecteur vidéo</span>
+              </span>
+            </button>
+
+            <button onClick={() => navToMobileSub('accounts')} className={navBtnClass(activeTab === 'mobile-hub' && settingsSubTab === 'accounts')}>
+              <span className="flex items-center gap-2.5">
+                <Settings className="w-4 h-4 shrink-0 opacity-80" />
+                <span>Administrateurs</span>
+              </span>
+            </button>
+          </nav>
+        </div>
+      </div>
+
+      <div className="px-3 py-2 rounded-lg bg-white/[0.03] border border-white/[0.06] flex items-center justify-between text-[11px]">
+        <span className="flex items-center gap-2 text-zinc-400">
+          <span className="w-2 h-2 rounded-full bg-emerald-500" />
+          Serveur en ligne
+        </span>
+        <span className="font-mono text-[10px] text-zinc-500">{catalog.length} médias</span>
+      </div>
+    </div>
+  );
+
+  return (
+    <div className="min-h-screen bg-[#090b10] text-zinc-100 flex flex-col font-sans overflow-x-hidden">
+      {/* Slim Sticky Top Header */}
+      <header className="sticky top-0 z-40 h-14 bg-[#0c0e14]/95 backdrop-blur-md border-b border-white/[0.07] px-3 sm:px-6 flex items-center justify-between gap-3">
+        <div className="flex items-center gap-2.5 min-w-0">
+          <button
+            type="button"
+            onClick={() => setMobileNavOpen((o) => !o)}
+            className="lg:hidden p-2 rounded-lg bg-white/[0.05] hover:bg-white/[0.1] text-zinc-200 cursor-pointer"
+            aria-label="Menu"
+          >
+            {mobileNavOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
+          </button>
+
+          <div className="w-7 h-7 rounded-lg bg-emerald-500/15 border border-emerald-500/30 flex items-center justify-center shrink-0">
+            <span className="text-emerald-400 font-black text-sm">K</span>
+          </div>
+          <div className="flex items-baseline gap-2 min-w-0">
+            <span className="font-bold text-sm sm:text-base tracking-tight text-white truncate">
+              Koda Admin
+            </span>
+            <span className="hidden sm:inline text-xs text-zinc-500">
+              {catalog.length} titres
+            </span>
           </div>
         </div>
 
-        {/* Global Action Buttons */}
-        <div className="flex items-center gap-2.5">
+        <div className="flex items-center gap-2 shrink-0">
           <button
             onClick={handleForceSyncWithBackend}
             disabled={isSyncingBackend}
-            className="flex items-center gap-2 px-3.5 py-2 rounded-xl bg-zinc-800/90 hover:bg-zinc-700 text-zinc-200 hover:text-white border border-zinc-700/60 font-semibold text-xs transition-all shadow cursor-pointer active:scale-95 disabled:opacity-50"
-            title="Forcer la vérification et l'enregistrement sur le serveur et Firestore"
+            className="flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-lg bg-white/[0.05] hover:bg-white/[0.09] text-zinc-300 hover:text-white border border-white/[0.08] text-xs font-medium transition-colors cursor-pointer disabled:opacity-50"
+            title="Synchroniser"
           >
-            <RefreshCw className={`w-3.5 h-3.5 text-red-400 ${isSyncingBackend ? 'animate-spin' : ''}`} />
-            <span className="hidden sm:inline">{isSyncingBackend ? 'Synchronisation...' : 'Statut Synchro Cloud'}</span>
+            <RefreshCw className={`w-3.5 h-3.5 ${isSyncingBackend ? 'animate-spin text-emerald-400' : ''}`} />
+            <span className="hidden sm:inline">{isSyncingBackend ? 'Synchro...' : 'Synchro'}</span>
           </button>
 
           <button
             onClick={onSwitchToFrontOffice}
-            className="flex items-center gap-2 px-4 py-2 rounded-xl bg-gradient-to-r from-red-600 to-rose-600 hover:from-red-500 hover:to-rose-500 text-white font-bold text-xs sm:text-sm shadow-lg shadow-red-600/30 hover:scale-[1.02] active:scale-95 transition-all cursor-pointer"
-            title="Basculer vers le site public pour les visiteurs"
+            className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white text-zinc-950 hover:bg-zinc-200 font-semibold text-xs transition-colors cursor-pointer"
           >
-            <Globe className="w-4 h-4 text-white" />
-            <span>Voir le Front-Office</span>
-            <ArrowRight className="w-4 h-4" />
+            <Globe className="w-3.5 h-3.5" />
+            <span className="hidden xs:inline sm:inline">Voir le site</span>
+            <ArrowRight className="w-3.5 h-3.5 hidden sm:inline" />
           </button>
         </div>
       </header>
 
-      {/* Main Layout */}
-      <div className="flex-1 flex flex-col md:flex-row">
-        {/* Simplified 4-Core Sidebar Nav */}
-        <aside className="w-full md:w-64 bg-[#0b0c12] border-r border-zinc-800/80 p-4 shrink-0 space-y-6">
-          <div>
-            <div className="text-[10px] uppercase tracking-wider text-zinc-500 font-bold px-3 mb-2">
-              ESPACES DE GESTION
+      {/* Mobile Slide-Over Navigation Drawer */}
+      {mobileNavOpen && (
+        <div className="fixed inset-0 z-50 lg:hidden flex">
+          <div
+            className="fixed inset-0 bg-black/70 backdrop-blur-xs"
+            onClick={() => setMobileNavOpen(false)}
+          />
+          <aside className="relative z-10 w-64 max-w-[82vw] bg-[#0c0e14] border-r border-white/[0.08] p-4 h-full overflow-y-auto">
+            <div className="flex items-center justify-between pb-3 mb-3 border-b border-white/[0.07]">
+              <span className="font-bold text-sm text-white">Navigation</span>
+              <button
+                type="button"
+                onClick={() => setMobileNavOpen(false)}
+                className="p-1.5 rounded-lg text-zinc-400 hover:text-white hover:bg-white/[0.06] cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
             </div>
-            <nav className="space-y-1.5">
-              {/* HUB 1: TABLEAU DE BORD */}
-              <button
-                onClick={() => setActiveTab('overview')}
-                className={`w-full flex items-center justify-between px-3.5 py-3 rounded-2xl text-xs font-bold transition-all cursor-pointer ${
-                  activeTab === 'overview'
-                    ? 'bg-gradient-to-r from-red-600 to-rose-600 text-white shadow-lg shadow-red-600/30'
-                    : 'text-zinc-300 hover:bg-zinc-900 hover:text-white'
-                }`}
-              >
-                <div className="flex items-center gap-2.5">
-                  <LayoutDashboard className="w-4 h-4 text-amber-300" />
-                  <span>1. Tableau de Bord</span>
-                </div>
-                <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
-              </button>
+            {renderSidebarNav()}
+          </aside>
+        </div>
+      )}
 
-              {/* HUB 2: CATALOGUE & VIDÉOS */}
-              <button
-                onClick={() => setActiveTab('catalog')}
-                className={`w-full flex items-center justify-between px-3.5 py-3 rounded-2xl text-xs font-bold transition-all cursor-pointer ${
-                  activeTab === 'catalog'
-                    ? 'bg-gradient-to-r from-red-600 to-rose-600 text-white shadow-lg shadow-red-600/30'
-                    : 'text-zinc-300 hover:bg-zinc-900 hover:text-white'
-                }`}
-              >
-                <div className="flex items-center gap-2.5">
-                  <Film className="w-4 h-4 text-sky-400" />
-                  <span>2. Catalogue Vidéos</span>
-                </div>
-                <span className="px-2 py-0.5 rounded-full text-[10px] font-mono font-bold bg-white/10">
-                  {catalog.length}
-                </span>
-              </button>
-
-              {/* HUB 3: IMPORTATION & SCRAPING DE MASSE */}
-              <button
-                onClick={() => setActiveTab('importer')}
-                className={`w-full flex items-center justify-between px-3.5 py-3 rounded-2xl text-xs font-bold transition-all cursor-pointer ${
-                  activeTab === 'importer'
-                    ? 'bg-gradient-to-r from-orange-600 via-red-600 to-rose-600 text-white shadow-lg shadow-orange-600/30'
-                    : 'text-zinc-300 hover:bg-zinc-900 hover:text-white'
-                }`}
-              >
-                <div className="flex items-center gap-2.5">
-                  <Sparkles className="w-4 h-4 text-amber-300" />
-                  <span>3. Import & Scraping</span>
-                </div>
-                <span className="px-2 py-0.5 rounded text-[9px] font-black bg-orange-500/20 text-orange-300 border border-orange-500/30">
-                  SCRAPERS
-                </span>
-              </button>
-
-              {/* HUB 4: MOBILE & PARAMÈTRES */}
-              <button
-                onClick={() => setActiveTab('mobile-hub')}
-                className={`w-full flex items-center justify-between px-3.5 py-3 rounded-2xl text-xs font-bold transition-all cursor-pointer ${
-                  activeTab === 'mobile-hub'
-                    ? 'bg-gradient-to-r from-indigo-600 via-purple-600 to-pink-600 text-white shadow-lg shadow-indigo-600/30'
-                    : 'text-zinc-300 hover:bg-zinc-900 hover:text-white'
-                }`}
-              >
-                <div className="flex items-center gap-2.5">
-                  <Smartphone className="w-4 h-4 text-pink-400" />
-                  <span>4. Mobile & Paramètres</span>
-                </div>
-                <span className="px-2 py-0.5 rounded text-[9px] font-mono bg-pink-500/20 text-pink-300">
-                  APP
-                </span>
-              </button>
-
-              {/* HUB 5: DRAMAS & SHORTS (DRAMAWAVE / DRAMABOX) */}
-              <button
-                onClick={() => setActiveTab('dramas-shorts')}
-                className={`w-full flex items-center justify-between px-3.5 py-3 rounded-2xl text-xs font-bold transition-all cursor-pointer ${
-                  activeTab === 'dramas-shorts'
-                    ? 'bg-gradient-to-r from-rose-600 via-pink-600 to-amber-600 text-white shadow-lg shadow-rose-600/30'
-                    : 'text-zinc-300 hover:bg-zinc-900 hover:text-white'
-                }`}
-              >
-                <div className="flex items-center gap-2.5">
-                  <Flame className="w-4 h-4 text-amber-400" />
-                  <span>5. Dramas & Shorts</span>
-                </div>
-                <span className="px-2 py-0.5 rounded text-[9px] font-black bg-rose-500/20 text-rose-300 border border-rose-500/30">
-                  9:16 SHORTS
-                </span>
-              </button>
-
-              {/* HUB 6: ADULT ZONE (18+ XVIDEOS) */}
-              <button
-                onClick={() => setActiveTab('adult-zone')}
-                className={`w-full flex items-center justify-between px-3.5 py-3 rounded-2xl text-xs font-bold transition-all cursor-pointer ${
-                  activeTab === 'adult-zone'
-                    ? 'bg-gradient-to-r from-rose-700 via-red-700 to-zinc-800 text-white shadow-lg shadow-rose-900/30'
-                    : 'text-zinc-300 hover:bg-zinc-900 hover:text-white'
-                }`}
-              >
-                <div className="flex items-center gap-2.5">
-                  <ShieldCheck className="w-4 h-4 text-rose-400" />
-                  <span>6. Adult Zone</span>
-                </div>
-                <span className="px-2 py-0.5 rounded text-[9px] font-black bg-rose-600/25 text-rose-300 border border-rose-500/30">
-                  18+
-                </span>
-              </button>
-            </nav>
-          </div>
-
-          {/* Server Status Pill */}
-          <div className="px-3.5 py-2.5 rounded-xl bg-zinc-900/60 border border-zinc-800/80 flex items-center justify-between text-[11px]">
-            <span className="flex items-center gap-1.5 font-semibold text-emerald-400">
-              <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
-              Flux Cloud Actifs
-            </span>
-            <span className="font-mono text-[10px] text-zinc-500">v4.5</span>
-          </div>
+      {/* Main Layout */}
+      <div className="flex-1 flex min-w-0">
+        {/* Desktop Fixed Sidebar */}
+        <aside className="hidden lg:flex lg:flex-col w-60 bg-[#0c0e14] border-r border-white/[0.07] p-3.5 shrink-0 sticky top-14 h-[calc(100vh-3.5rem)] overflow-y-auto">
+          {renderSidebarNav()}
         </aside>
 
         {/* Content Area */}
-        <main className="flex-1 p-4 sm:p-8 max-w-7xl mx-auto w-full space-y-6">
-          {/* ========================================================================= */}
-          {/* HUB 1: TABLEAU DE BORD ÉPURÉ & SYNTHÉTIQUE                                 */}
-          {/* ========================================================================= */}
+        <main className="flex-1 min-w-0 p-3.5 sm:p-6 lg:p-8 max-w-6xl mx-auto w-full space-y-6">
+          {/* HUB 1: TABLEAU DE BORD */}
           {activeTab === 'overview' && (
             <div className="space-y-6">
-              {/* Header Épuré */}
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-                <h1 className="font-bebas text-3xl sm:text-4xl tracking-wide text-white">
-                  TABLEAU DE BORD
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-white">
+                  Tableau de bord
                 </h1>
 
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2">
                   <button
                     onClick={() => {
                       setActiveTab('catalog');
                       setIsAddManualOpen(true);
                     }}
-                    className="px-3.5 py-2 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-zinc-200 hover:text-white font-bold text-xs flex items-center gap-1.5 border border-zinc-700 transition-all cursor-pointer"
+                    className="px-3.5 py-2 rounded-lg bg-white/[0.06] hover:bg-white/[0.1] text-zinc-100 font-medium text-xs flex items-center gap-1.5 border border-white/[0.08] transition-colors cursor-pointer"
                   >
-                    <Plus className="w-4 h-4 text-red-400" />
-                    <span>Ajouter Média</span>
+                    <Plus className="w-4 h-4" />
+                    <span>Ajouter un média</span>
                   </button>
                   <button
-                    onClick={() => setActiveTab('dramas-shorts')}
-                    className="px-3.5 py-2 rounded-xl bg-gradient-to-r from-rose-600 to-amber-600 hover:brightness-110 text-white font-bold text-xs flex items-center gap-1.5 shadow-md shadow-rose-600/20 transition-all cursor-pointer"
+                    onClick={() => navToMobileSub('ads')}
+                    className="px-3.5 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-semibold text-xs flex items-center gap-1.5 transition-colors cursor-pointer"
                   >
-                    <Flame className="w-4 h-4 fill-white" />
-                    <span>Scraper Dramas Shorts</span>
+                    <DollarSign className="w-4 h-4" />
+                    <span>Publicités</span>
                   </button>
                 </div>
               </div>
 
-              {/* KPI Cards Grid - Épuré et Direct */}
-              <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5">
-                <div className="bg-[#12141d] border border-zinc-800/80 p-4 rounded-2xl relative overflow-hidden">
-                  <div className="text-[11px] font-bold text-zinc-400 uppercase tracking-wider">
-                    Vidéos Publiées
-                  </div>
-                  <div className="font-bebas text-3xl sm:text-4xl text-emerald-400 mt-1">
+              {/* KPI Cards Grid */}
+              <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+                <div className="bg-[#11141c] border border-white/[0.07] p-4 rounded-xl">
+                  <div className="text-[11px] font-medium text-zinc-400">Publiés</div>
+                  <div className="text-2xl sm:text-3xl font-bold text-white mt-1">
                     {publishedItems.length}
                   </div>
-                  <p className="text-[10px] text-zinc-500 mt-0.5 flex items-center gap-1">
-                    <CheckCircle2 className="w-3 h-3 text-emerald-400" />
-                    En ligne sur mobile & front
-                  </p>
-                  <div className="absolute top-3 right-3 p-2 rounded-xl bg-emerald-500/10 text-emerald-400">
-                    <Eye className="w-4 h-4" />
-                  </div>
+                  <p className="text-[11px] text-emerald-400 mt-1">En ligne</p>
                 </div>
 
-                <div className="bg-[#12141d] border border-zinc-800/80 p-4 rounded-2xl relative overflow-hidden">
-                  <div className="text-[11px] font-bold text-zinc-400 uppercase tracking-wider">
-                    Films & Séries
+                <div className="bg-[#11141c] border border-white/[0.07] p-4 rounded-xl">
+                  <div className="text-[11px] font-medium text-zinc-400">Films / Séries</div>
+                  <div className="text-2xl sm:text-3xl font-bold text-white mt-1">
+                    {moviesCount} <span className="text-sm text-zinc-500 font-normal">/ {seriesCount}</span>
                   </div>
-                  <div className="font-bebas text-3xl sm:text-4xl text-sky-400 mt-1">
-                    {moviesCount} <span className="text-lg text-zinc-400 font-sans font-normal">F</span> / {seriesCount} <span className="text-lg text-zinc-400 font-sans font-normal">S</span>
-                  </div>
-                  <p className="text-[10px] text-zinc-500 mt-0.5">
-                    Source French-Stream
-                  </p>
-                  <div className="absolute top-3 right-3 p-2 rounded-xl bg-sky-500/10 text-sky-400">
-                    <Film className="w-4 h-4" />
-                  </div>
+                  <p className="text-[11px] text-zinc-500 mt-1">French-Stream</p>
                 </div>
 
-                <div className="bg-[#12141d] border border-zinc-800/80 p-4 rounded-2xl relative overflow-hidden">
-                  <div className="text-[11px] font-bold text-zinc-400 uppercase tracking-wider">
+                <div className="bg-[#11141c] border border-white/[0.07] p-4 rounded-xl">
+                  <div className="text-[11px] font-medium text-zinc-400">
                     Animés & Mangas
                   </div>
                   <div className="font-bebas text-3xl sm:text-4xl text-orange-400 mt-1">
@@ -1161,73 +1186,29 @@ export const BackOffice: React.FC<BackOfficeProps> = ({
           {/* ========================================================================= */}
           {activeTab === 'importer' && (
             <div className="space-y-5">
-              <div>
-                <h1 className="font-bebas text-3xl sm:text-4xl tracking-wide text-white">
-                  IMPORT & SCRAPING
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-white">
+                  Import & Scraping
                 </h1>
-              </div>
-
-              {/* Sub-tabs Selector: French-Manga vs French-Stream vs Export */}
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 p-1.5 rounded-2xl bg-zinc-950/90 border border-zinc-800 shadow-xl">
-                <button
-                  onClick={() => setImporterSubTab('french-manga')}
-                  className={`p-3.5 rounded-xl font-bold text-xs sm:text-sm flex items-center justify-between transition-all cursor-pointer border ${
-                    importerSubTab === 'french-manga'
-                      ? 'bg-gradient-to-r from-orange-600 via-red-600 to-amber-600 text-white border-orange-500 shadow-lg shadow-orange-950/50'
-                      : 'bg-zinc-900/60 hover:bg-zinc-800/80 text-zinc-400 hover:text-white border-zinc-800'
-                  }`}
-                >
-                  <div className="flex items-center gap-2.5 text-left">
-                    <Flame className="w-5 h-5 text-orange-400 fill-orange-400 shrink-0" />
-                    <div>
-                      <div className="font-black text-sm">⛩️ Animés & Mangas</div>
-                      <div className="text-[10px] text-zinc-400">Source Anime-Sama (anime-sama.tv)</div>
-                    </div>
-                  </div>
-                  <span className="px-1.5 py-0.5 rounded text-[9px] font-black bg-black/40">
-                    NOUVELLE SOURCE
-                  </span>
-                </button>
-
-                <button
-                  onClick={() => setImporterSubTab('french-stream')}
-                  className={`p-3.5 rounded-xl font-bold text-xs sm:text-sm flex items-center justify-between transition-all cursor-pointer border ${
-                    importerSubTab === 'french-stream'
-                      ? 'bg-gradient-to-r from-red-600 via-rose-600 to-amber-600 text-white border-red-500 shadow-lg shadow-red-950/50'
-                      : 'bg-zinc-900/60 hover:bg-zinc-800/80 text-zinc-400 hover:text-white border-zinc-800'
-                  }`}
-                >
-                  <div className="flex items-center gap-2.5 text-left">
-                    <Film className="w-5 h-5 text-sky-400 shrink-0" />
-                    <div>
-                      <div className="font-black text-sm">🎬 Films & Séries</div>
-                      <div className="text-[10px] text-zinc-400">Source French-Stream</div>
-                    </div>
-                  </div>
-                  <span className="px-1.5 py-0.5 rounded text-[9px] font-black bg-black/40">
-                    BOX-OFFICE
-                  </span>
-                </button>
-
-                <button
-                  onClick={() => setImporterSubTab('export')}
-                  className={`p-3.5 rounded-xl font-bold text-xs sm:text-sm flex items-center justify-between transition-all cursor-pointer border ${
-                    importerSubTab === 'export'
-                      ? 'bg-gradient-to-r from-sky-600 via-indigo-600 to-purple-600 text-white border-sky-500 shadow-lg shadow-sky-950/50'
-                      : 'bg-zinc-900/60 hover:bg-zinc-800/80 text-zinc-400 hover:text-white border-zinc-800'
-                  }`}
-                >
-                  <div className="flex items-center gap-2.5 text-left">
-                    <Download className="w-5 h-5 text-sky-300 shrink-0" />
-                    <div>
-                      <div className="font-black text-sm">💾 Sauvegarde & Export</div>
-                      <div className="text-[10px] text-zinc-400">Archive JSON & Playlists</div>
-                    </div>
-                  </div>
-                  <span className="px-1.5 py-0.5 rounded text-[9px] font-black bg-black/40">
-                    BACKUP
-                  </span>
-                </button>
+                <div className="flex items-center gap-1 p-1 rounded-xl bg-[#11141c] border border-white/[0.08] overflow-x-auto no-scrollbar">
+                  {[
+                    { id: 'french-manga' as const, label: 'Animés & Mangas' },
+                    { id: 'french-stream' as const, label: 'Films & Séries' },
+                    { id: 'export' as const, label: 'Sauvegarde' },
+                  ].map((tab) => (
+                    <button
+                      key={tab.id}
+                      onClick={() => setImporterSubTab(tab.id)}
+                      className={`px-3.5 py-2 rounded-lg text-xs font-semibold whitespace-nowrap transition-colors cursor-pointer ${
+                        importerSubTab === tab.id
+                          ? 'bg-white text-zinc-950'
+                          : 'text-zinc-400 hover:text-white'
+                      }`}
+                    >
+                      {tab.label}
+                    </button>
+                  ))}
+                </div>
               </div>
 
               {/* Render Selected Importer Component */}
@@ -1315,102 +1296,35 @@ export const BackOffice: React.FC<BackOfficeProps> = ({
           {/* HUB 4: ÉCOSYSTÈME MOBILE & PARAMÈTRES                                     */}
           {/* ========================================================================= */}
           {activeTab === 'mobile-hub' && (
-            <div className="space-y-6">
-              {/* Header */}
-              <div>
-                <h1 className="font-bebas text-3xl sm:text-4xl tracking-wide text-white">
-                  ÉCOSYSTÈME MOBILE, NOTIFICATIONS & MONÉTISATION
-                </h1>
-                <p className="text-xs text-zinc-400">
-                  Pilotez les applications mobiles Android/iOS, configurez le lecteur universel, envoyez des pushs et gérez les publicités.
-                </p>
-              </div>
-
-              {/* Sub-tabs Selector */}
-              <div className="flex flex-wrap items-center gap-2 p-1.5 rounded-2xl bg-zinc-950/90 border border-zinc-800 shadow-xl">
-                <button
-                  onClick={() => setSettingsSubTab('mobile-control')}
-                  className={`px-4 py-2.5 rounded-xl font-bold text-xs flex items-center gap-2 transition-all cursor-pointer ${
-                    settingsSubTab === 'mobile-control'
-                      ? 'bg-gradient-to-r from-sky-600 to-cyan-600 text-white shadow-lg'
-                      : 'text-zinc-400 hover:text-white hover:bg-zinc-900'
-                  }`}
-                >
-                  <Smartphone className="w-4 h-4" />
-                  <span>1. Pilotage Mobile & Stats</span>
-                </button>
-
-                <button
-                  onClick={() => setSettingsSubTab('push')}
-                  className={`px-4 py-2.5 rounded-xl font-bold text-xs flex items-center gap-2 transition-all cursor-pointer ${
-                    settingsSubTab === 'push'
-                      ? 'bg-gradient-to-r from-rose-600 to-red-600 text-white shadow-lg'
-                      : 'text-zinc-400 hover:text-white hover:bg-zinc-900'
-                  }`}
-                >
-                  <Megaphone className="w-4 h-4" />
-                  <span>2. Annonces Push & In-App</span>
-                </button>
-
-                <button
-                  onClick={() => setSettingsSubTab('ads')}
-                  className={`px-4 py-2.5 rounded-xl font-bold text-xs flex items-center gap-2 transition-all cursor-pointer ${
-                    settingsSubTab === 'ads'
-                      ? 'bg-gradient-to-r from-amber-500 to-yellow-500 text-black shadow-lg font-black'
-                      : 'text-zinc-400 hover:text-white hover:bg-zinc-900'
-                  }`}
-                >
-                  <DollarSign className="w-4 h-4" />
-                  <span>3. Publicités & Régie Ads</span>
-                </button>
-
-                <button
-                  onClick={() => setSettingsSubTab('player')}
-                  className={`px-4 py-2.5 rounded-xl font-bold text-xs flex items-center gap-2 transition-all cursor-pointer ${
-                    settingsSubTab === 'player'
-                      ? 'bg-gradient-to-r from-indigo-600 to-purple-600 text-white shadow-lg'
-                      : 'text-zinc-400 hover:text-white hover:bg-zinc-900'
-                  }`}
-                >
-                  <Zap className="w-4 h-4" />
-                  <span>4. Lecteur Mobile Universel</span>
-                </button>
-
-                <button
-                  onClick={() => setSettingsSubTab('users')}
-                  className={`px-4 py-2.5 rounded-xl font-bold text-xs flex items-center gap-2 transition-all cursor-pointer ${
-                    settingsSubTab === 'users'
-                      ? 'bg-gradient-to-r from-emerald-600 to-teal-600 text-white shadow-lg'
-                      : 'text-zinc-400 hover:text-white hover:bg-zinc-900'
-                  }`}
-                >
-                  <Users className="w-4 h-4" />
-                  <span>5. Comptes, VIP & Modération</span>
-                </button>
-
-                <button
-                  onClick={() => setSettingsSubTab('analytics')}
-                  className={`px-4 py-2.5 rounded-xl font-bold text-xs flex items-center gap-2 transition-all cursor-pointer ${
-                    settingsSubTab === 'analytics'
-                      ? 'bg-gradient-to-r from-violet-600 to-fuchsia-600 text-white shadow-lg'
-                      : 'text-zinc-400 hover:text-white hover:bg-zinc-900'
-                  }`}
-                >
-                  <TrendingUp className="w-4 h-4" />
-                  <span>6. Analytics & Utilisateurs</span>
-                </button>
-
-                <button
-                  onClick={() => setSettingsSubTab('accounts')}
-                  className={`px-4 py-2.5 rounded-xl font-bold text-xs flex items-center gap-2 transition-all cursor-pointer ${
-                    settingsSubTab === 'accounts'
-                      ? 'bg-gradient-to-r from-amber-600 to-yellow-600 text-black shadow-lg'
-                      : 'text-zinc-400 hover:text-white hover:bg-zinc-900'
-                  }`}
-                >
-                  <ShieldCheck className="w-4 h-4" />
-                  <span>7. Administrateurs & Rôles</span>
-                </button>
+            <div className="space-y-5">
+              {/* Clean horizontal scrollable sub-tabs */}
+              <div className="flex items-center gap-1 p-1 rounded-xl bg-[#11141c] border border-white/[0.08] overflow-x-auto no-scrollbar">
+                {[
+                  { id: 'ads' as const, label: 'Publicités', icon: DollarSign },
+                  { id: 'mobile-control' as const, label: 'Mobile & OTA', icon: Smartphone },
+                  { id: 'push' as const, label: 'Push', icon: Megaphone },
+                  { id: 'users' as const, label: 'Comptes & VIP', icon: Users },
+                  { id: 'analytics' as const, label: 'Analytics', icon: TrendingUp },
+                  { id: 'player' as const, label: 'Lecteur', icon: Play },
+                  { id: 'accounts' as const, label: 'Admins', icon: ShieldCheck },
+                ].map((tab) => {
+                  const Icon = tab.icon;
+                  const active = settingsSubTab === tab.id;
+                  return (
+                    <button
+                      key={tab.id}
+                      onClick={() => setSettingsSubTab(tab.id)}
+                      className={`px-3 py-2 rounded-lg font-medium text-xs flex items-center gap-1.5 whitespace-nowrap transition-colors cursor-pointer ${
+                        active
+                          ? 'bg-white text-zinc-950 font-semibold'
+                          : 'text-zinc-400 hover:text-white hover:bg-white/[0.04]'
+                      }`}
+                    >
+                      <Icon className="w-3.5 h-3.5 shrink-0" />
+                      <span>{tab.label}</span>
+                    </button>
+                  );
+                })}
               </div>
 
               {/* Render Selected Sub-Module */}
