@@ -14059,14 +14059,38 @@ app.get(['/api/stream-url', '/api/resolve-stream'], async (req, res) => {
   }
 
   try {
+    if (String(req.query.nocache || '') === '1') {
+      streamResolutionCache.delete(embedUrl);
+    }
     const result = await resolveStreamFromEmbed(embedUrl);
-    if (!result?.streamUrl || isFakePlaceholderUrl(result.streamUrl)) {
+    if (!result?.streamUrl || isFakePlaceholderUrl(result.streamUrl) || result.streamUrl.includes('/taunt/')) {
       cacheUrlPlayability(embedUrl, false, 'empty_or_placeholder');
       return res.status(404).json({
         success: false,
         playable: false,
         error: 'Source vidéo indisponible ou expirée.',
       });
+    }
+    // Verify Ansembed / Vidmoly / Vmeas / Vmpx HLS master isn't returning HTTP 403/404 before handing to player
+    if (/ansembed\.|vidmoly\.|vmeas\.cloud|vmpx\.online|vmptp\.online/i.test(result.streamUrl) || /ansembed|vidmoly/i.test(result.host || '')) {
+      try {
+        const probe = await fetch(result.streamUrl, {
+          method: 'GET',
+          signal: AbortSignal.timeout(4000),
+          headers: result.headers || { Referer: 'https://ansembed.net/' },
+        });
+        if (probe.status === 401 || probe.status === 403 || probe.status === 404 || probe.status === 410) {
+          streamResolutionCache.delete(embedUrl);
+          cacheUrlPlayability(embedUrl, false, `hls_http_${probe.status}`);
+          return res.status(404).json({
+            success: false,
+            playable: false,
+            error: `Serveur vidéo rejeté (HTTP ${probe.status}).`,
+          });
+        }
+      } catch {
+        // Network timeout on probe: let client try directly
+      }
     }
     const proxyPath = result.proxyUrl || `/api/proxy-stream?url=${encodeURIComponent(result.streamUrl)}`;
     const preferProxy = Boolean(result.streamUrl.includes('92.4.142.34') || /[?&]i=92\.4\b/i.test(result.streamUrl));

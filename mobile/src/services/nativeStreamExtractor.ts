@@ -203,14 +203,25 @@ export function unwrapFsprotectUrl(rawUrl: string): string {
   return clean;
 }
 
-export async function extractStreamLocally(rawEmbedUrl: string): Promise<ExtractedStreamResult | null> {
+export async function extractStreamLocally(
+  rawEmbedUrl: string,
+  bypassCache: boolean = false
+): Promise<ExtractedStreamResult | null> {
   const embedUrl = unwrapFsprotectUrl(rawEmbedUrl);
   if (!embedUrl || !embedUrl.startsWith('http')) return null;
 
+  // On web browsers (non-Capacitor), cross-origin HTML scraping is blocked by CORS;
+  // let the backend /api/stream-url handle extraction cleanly without console CORS errors.
+  if (!Capacitor.isNativePlatform()) return null;
+
   const now = Date.now();
-  const cached = localStreamCache.get(embedUrl);
-  if (cached && cached.expiresAt > now) {
-    return cached.result;
+  if (bypassCache) {
+    localStreamCache.delete(embedUrl);
+  } else {
+    const cached = localStreamCache.get(embedUrl);
+    if (cached && cached.expiresAt > now) {
+      return cached.result;
+    }
   }
 
   const existingInFlight = pendingExtractions.get(embedUrl);

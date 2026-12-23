@@ -544,15 +544,36 @@ export const MediaDetailScreen: React.FC<MediaDetailScreenProps> = ({
     candidateUrlsRef.current = candidateUrls;
     currentCandidateIdxRef.current = 0;
 
+    const buildProxyBackupUrl = (streamUrl: string, headers?: Record<string, string>) => {
+      const ref = headers?.Referer || headers?.referer || '';
+      const isHls = streamUrl.includes('.m3u8');
+      return `${base}/api/proxy-stream?url=${encodeURIComponent(streamUrl)}${ref ? `&referer=${encodeURIComponent(ref)}` : ''}${isHls ? '&type=hls' : ''}`;
+    };
+
+    const needsProxyForStream = (streamUrl: string, preferProxy?: boolean) =>
+      Boolean(preferProxy) ||
+      streamUrl.includes('92.4.142.34') ||
+      /[?&]i=92\.4\b/i.test(streamUrl) ||
+      (!Capacitor.isNativePlatform() &&
+        (streamUrl.includes('fsvid.') ||
+          streamUrl.includes('cdn-tnmr.') ||
+          streamUrl.includes('lplaygo.') ||
+          streamUrl.includes('lulustream.') ||
+          streamUrl.includes('vmeas.cloud') ||
+          streamUrl.includes('ansembed.') ||
+          streamUrl.includes('vidmoly.') ||
+          streamUrl.includes('uqload.') ||
+          streamUrl.includes('97bf1.')));
+
     // Resolve single candidate URL (device-first, then Edge/Backend)
     const resolveOne = async (url: string, idx: number): Promise<{ streamUrl: string; backupStream: string; headers?: Record<string, string>; idx: number; sourceUrl: string }> => {
       // 1. Direct client-side extraction via CapacitorHttp (uses phone IP, bypasses CORS & VPS)
       try {
         const localRes = await extractStreamLocally(url);
-        if (localRes?.streamUrl && !localRes.streamUrl.includes('/sample.mp4') && !localRes.streamUrl.includes('BigBuckBunny')) {
+        if (localRes?.streamUrl && !localRes.streamUrl.includes('/sample.mp4') && !localRes.streamUrl.includes('BigBuckBunny') && !localRes.streamUrl.includes('/taunt/')) {
           return {
             streamUrl: localRes.streamUrl,
-            backupStream: `${base}/api/proxy-stream?url=${encodeURIComponent(localRes.streamUrl)}`,
+            backupStream: buildProxyBackupUrl(localRes.streamUrl, localRes.headers),
             headers: localRes.headers,
             idx,
             sourceUrl: url,
@@ -565,28 +586,12 @@ export const MediaDetailScreen: React.FC<MediaDetailScreenProps> = ({
         signal: typeof AbortSignal !== 'undefined' && AbortSignal.timeout ? AbortSignal.timeout(16000) : undefined,
       });
       const data = await resp.json();
-      if (data.success && data.streamUrl && !data.streamUrl.includes('/sample.mp4') && !data.streamUrl.includes('BigBuckBunny')) {
-        const proxyFull = data.proxyUrl ? `${base}${data.proxyUrl}` : '';
-        const needsWebProxy =
-          Boolean(proxyFull) &&
-          (Boolean(data.preferProxy) ||
-            data.streamUrl.includes('92.4.142.34') ||
-            /[?&]i=92\.4\b/i.test(data.streamUrl) ||
-            (!Capacitor.isNativePlatform() &&
-              (data.streamUrl.includes('fsvid.') ||
-                data.streamUrl.includes('cdn-tnmr.') ||
-                data.streamUrl.includes('lplaygo.') ||
-                data.streamUrl.includes('lulustream.') ||
-                data.streamUrl.includes('vmptp.online') ||
-                data.streamUrl.includes('vmpx.online') ||
-                data.streamUrl.includes('vmbox.space') ||
-                data.streamUrl.includes('ansembed.') ||
-                data.streamUrl.includes('vidmoly.') ||
-                data.streamUrl.includes('uqload.') ||
-                data.streamUrl.includes('97bf1.'))));
+      if (data.success && data.streamUrl && !data.streamUrl.includes('/sample.mp4') && !data.streamUrl.includes('BigBuckBunny') && !data.streamUrl.includes('/taunt/')) {
+        const proxyFull = data.proxyUrl ? `${base}${data.proxyUrl}` : buildProxyBackupUrl(data.streamUrl, data.headers);
+        const useProxy = Boolean(proxyFull) && needsProxyForStream(data.streamUrl, data.preferProxy);
         return {
-          streamUrl: needsWebProxy ? proxyFull : data.streamUrl,
-          backupStream: needsWebProxy ? data.streamUrl : proxyFull,
+          streamUrl: useProxy ? proxyFull : data.streamUrl,
+          backupStream: useProxy ? data.streamUrl : proxyFull,
           headers: data.headers,
           idx,
           sourceUrl: url,
@@ -739,8 +744,8 @@ export const MediaDetailScreen: React.FC<MediaDetailScreenProps> = ({
     lastRefreshAtRef.current = now;
     const base = getBaseApiUrl();
     try {
-      const localRes = await extractStreamLocally(rawUrl).catch(() => null);
-      if (localRes?.streamUrl && !localRes.streamUrl.includes('/sample.mp4') && !localRes.streamUrl.includes('BigBuckBunny')) {
+      const localRes = await extractStreamLocally(rawUrl, true).catch(() => null);
+      if (localRes?.streamUrl && !localRes.streamUrl.includes('/sample.mp4') && !localRes.streamUrl.includes('BigBuckBunny') && !localRes.streamUrl.includes('/taunt/')) {
         await registerNativeStreamHeaders(localRes.streamUrl, localRes.headers);
         setStreamHeaders(localRes.headers);
         setStreamError(null);
@@ -749,18 +754,32 @@ export const MediaDetailScreen: React.FC<MediaDetailScreenProps> = ({
         const freshUrl = localRes.streamUrl === resolvedStreamUrlRef.current
           ? `${localRes.streamUrl}${localRes.streamUrl.includes('#') ? '&' : '#'}rt=${Date.now()}`
           : localRes.streamUrl;
+        isRecoveringStreamRef.current = false;
         resolvedStreamUrlRef.current = freshUrl;
         setResolvedStreamUrl(freshUrl);
         return true;
       }
       const resp = await fetch(`${base}/api/stream-url?url=${encodeURIComponent(rawUrl)}&nocache=1`);
       const data = await resp.json();
-      if (data.success && data.streamUrl && !data.streamUrl.includes('/sample.mp4') && !data.streamUrl.includes('BigBuckBunny')) {
+      if (data.success && data.streamUrl && !data.streamUrl.includes('/sample.mp4') && !data.streamUrl.includes('BigBuckBunny') && !data.streamUrl.includes('/taunt/')) {
+        const proxyFull = data.proxyUrl ? `${base}${data.proxyUrl}` : '';
+        const useProxy = Boolean(proxyFull) && (
+          Boolean(data.preferProxy) ||
+          data.streamUrl.includes('92.4.142.34') ||
+          /[?&]i=92\.4\b/i.test(data.streamUrl) ||
+          (!Capacitor.isNativePlatform() && (data.streamUrl.includes('uqload.') || data.streamUrl.includes('vmeas.cloud') || data.streamUrl.includes('fsvid.')))
+        );
+        const nextStream = useProxy ? proxyFull : data.streamUrl;
+        if (data.headers) {
+          await registerNativeStreamHeaders(nextStream, data.headers);
+          setStreamHeaders(data.headers);
+        }
         setStreamError(null);
         setIsBuffering(true);
-        const freshUrl = data.streamUrl === resolvedStreamUrlRef.current
-          ? `${data.streamUrl}${data.streamUrl.includes('#') ? '&' : '#'}rt=${Date.now()}`
-          : data.streamUrl;
+        const freshUrl = nextStream === resolvedStreamUrlRef.current
+          ? `${nextStream}${nextStream.includes('#') ? '&' : '#'}rt=${Date.now()}`
+          : nextStream;
+        isRecoveringStreamRef.current = false;
         resolvedStreamUrlRef.current = freshUrl;
         setResolvedStreamUrl(freshUrl);
         return true;
@@ -792,28 +811,42 @@ export const MediaDetailScreen: React.FC<MediaDetailScreenProps> = ({
           return true;
         }
         const localRes = await extractStreamLocally(url).catch(() => null);
-        if (localRes?.streamUrl && !localRes.streamUrl.includes('/sample.mp4') && !localRes.streamUrl.includes('BigBuckBunny')) {
+        if (localRes?.streamUrl && !localRes.streamUrl.includes('/sample.mp4') && !localRes.streamUrl.includes('BigBuckBunny') && !localRes.streamUrl.includes('/taunt/')) {
           await registerNativeStreamHeaders(localRes.streamUrl, localRes.headers);
           setStreamHeaders(localRes.headers);
-          const backupStream = `${base}/api/proxy-stream?url=${encodeURIComponent(localRes.streamUrl)}`;
+          const ref = localRes.headers?.Referer || localRes.headers?.referer || '';
+          const backupStream = `${base}/api/proxy-stream?url=${encodeURIComponent(localRes.streamUrl)}${ref ? `&referer=${encodeURIComponent(ref)}` : ''}${localRes.streamUrl.includes('.m3u8') ? '&type=hls' : ''}`;
           if (!urls.includes(backupStream)) {
             urls.splice(nextIdx + 1, 0, backupStream);
           }
           setStreamError(null);
           setIsBuffering(true);
+          resolvedStreamUrlRef.current = localRes.streamUrl;
           setResolvedStreamUrl(localRes.streamUrl);
           return true;
         }
         const resp = await fetch(`${base}/api/stream-url?url=${encodeURIComponent(url)}`);
         const data = await resp.json();
-        if (data.success && data.streamUrl && !data.streamUrl.includes('/sample.mp4') && !data.streamUrl.includes('BigBuckBunny')) {
-          const primaryStream = data.streamUrl;
-          const backupStream = data.proxyUrl ? `${base}${data.proxyUrl}` : '';
+        if (data.success && data.streamUrl && !data.streamUrl.includes('/sample.mp4') && !data.streamUrl.includes('BigBuckBunny') && !data.streamUrl.includes('/taunt/')) {
+          const proxyFull = data.proxyUrl ? `${base}${data.proxyUrl}` : '';
+          const useProxy = Boolean(proxyFull) && (
+            Boolean(data.preferProxy) ||
+            data.streamUrl.includes('92.4.142.34') ||
+            /[?&]i=92\.4\b/i.test(data.streamUrl) ||
+            (!Capacitor.isNativePlatform() && (data.streamUrl.includes('uqload.') || data.streamUrl.includes('vmeas.cloud') || data.streamUrl.includes('fsvid.')))
+          );
+          const primaryStream = useProxy ? proxyFull : data.streamUrl;
+          const backupStream = useProxy ? data.streamUrl : proxyFull;
+          if (data.headers) {
+            await registerNativeStreamHeaders(primaryStream, data.headers);
+            setStreamHeaders(data.headers);
+          }
           if (backupStream && !urls.includes(backupStream)) {
             urls.splice(nextIdx + 1, 0, backupStream);
           }
           setStreamError(null);
           setIsBuffering(true);
+          resolvedStreamUrlRef.current = primaryStream;
           setResolvedStreamUrl(primaryStream);
           return true;
         }
@@ -833,6 +866,8 @@ export const MediaDetailScreen: React.FC<MediaDetailScreenProps> = ({
   useEffect(() => {
     if (!videoRef.current || !resolvedStreamUrl) return;
 
+    // Always clear recovery lock when attaching a newly resolved stream so failover can never deadlock
+    isRecoveringStreamRef.current = false;
     const video = videoRef.current;
     const cleanStreamUrl = resolvedStreamUrl.split('#rt=')[0];
 
@@ -866,7 +901,7 @@ export const MediaDetailScreen: React.FC<MediaDetailScreenProps> = ({
       }
     };
 
-    if (cleanStreamUrl.includes('.m3u8') || cleanStreamUrl.includes('proxy-stream')) {
+    if (cleanStreamUrl.includes('.m3u8') || cleanStreamUrl.includes('type=hls')) {
       if (Hls.isSupported()) {
         if (hlsRef.current) hlsRef.current.destroy();
         let hlsRetryCount = 0;
@@ -878,8 +913,9 @@ export const MediaDetailScreen: React.FC<MediaDetailScreenProps> = ({
           enableWorker: true,
           lowLatencyMode: false,
           startLevel: -1,
-          abrEwmaDefaultEstimate: uSettings.dataSaver ? 450000 : 1200000,
-          startFragPrefetch: !uSettings.dataSaver,
+          testBandwidth: false,
+          abrEwmaDefaultEstimate: uSettings.dataSaver ? 400000 : 650000,
+          startFragPrefetch: true,
           manifestLoadingTimeOut: 15000,
           manifestLoadingMaxRetry: 5,
           manifestLoadingRetryDelay: 800,
@@ -898,19 +934,41 @@ export const MediaDetailScreen: React.FC<MediaDetailScreenProps> = ({
         });
         hls.loadSource(cleanStreamUrl);
         hls.attachMedia(video);
+        let upgradedFromFastStart = false;
         hls.on(Hls.Events.MANIFEST_PARSED, () => {
           hlsRetryCount = 0;
           mediaErrorCount = 0;
-          if (heightCap && Array.isArray(hls.levels) && hls.levels.length > 1) {
-            let targetIdx = 0;
-            for (let li = 0; li < hls.levels.length; li++) {
-              const h = Number(hls.levels[li]?.height || 0);
-              if (h > 0 && h <= heightCap) targetIdx = li;
+          if (Array.isArray(hls.levels) && hls.levels.length > 1) {
+            if (heightCap) {
+              let targetIdx = 0;
+              for (let li = 0; li < hls.levels.length; li++) {
+                const h = Number(hls.levels[li]?.height || 0);
+                if (h > 0 && h <= heightCap) targetIdx = li;
+              }
+              hls.autoLevelCapping = targetIdx;
+              hls.currentLevel = targetIdx;
+            } else {
+              // Fast-start on the lightest variant (~1.5 MB segment instead of 8 MB 1080p segment) so frame 1 plays in <2s, then ABR upgrades to 1080p!
+              let lightestIdx = 0;
+              let minBw = Infinity;
+              for (let li = 0; li < hls.levels.length; li++) {
+                const bw = Number(hls.levels[li]?.bitrate || 0);
+                if (bw > 0 && bw < minBw) {
+                  minBw = bw;
+                  lightestIdx = li;
+                }
+              }
+              hls.nextLoadLevel = lightestIdx;
+              hls.currentLevel = lightestIdx;
             }
-            hls.autoLevelCapping = targetIdx;
-            hls.currentLevel = targetIdx;
           }
           applyResumeAndPlay();
+        });
+        hls.on(Hls.Events.FRAG_BUFFERED, () => {
+          if (!upgradedFromFastStart && !heightCap && Array.isArray(hls.levels) && hls.levels.length > 1) {
+            upgradedFromFastStart = true;
+            hls.currentLevel = -1; // Re-enable full Auto ABR (up to 1080p) right after first segment buffers
+          }
         });
         hls.on(Hls.Events.ERROR, (_, errData) => {
           if (!errData.fatal) {
@@ -1005,14 +1063,15 @@ export const MediaDetailScreen: React.FC<MediaDetailScreenProps> = ({
     }
   }, [hasStarted, isAdActive, isUserPaused, resolvedStreamUrl]);
 
-  // Stall Watchdog: if stream stays stuck loading at 0s (readyState < 2) for 6.5s, failover silently to next server
+  // Stall Watchdog: if stream stays stuck loading at 0s (readyState < 2) for 16s, failover silently to next server
+  // (16s avoids aborting healthy 20s HLS segments on mobile networks!)
   useEffect(() => {
     if (!hasStarted || isAdActive || isUserPaused || !resolvedStreamUrl || streamError) return;
     const stallTimer = setTimeout(() => {
       const v = videoRef.current;
-      if (!v || isUserPausedRef.current || isAdActiveRef.current) return;
+      if (!v || isUserPausedRef.current || isAdActiveRef.current || isRecoveringStreamRef.current) return;
       if (v.readyState < 2 && v.currentTime === 0) {
-        console.warn('[Player Stall Watchdog] Flux bloqué > 6.5s, bascule automatique sur le serveur suivant...');
+        console.warn('[Player Stall Watchdog] Flux bloqué > 16s, bascule automatique sur le serveur suivant...');
         switchToNextBackupServer().then((switched) => {
           if (!switched) {
             setIsBuffering(false);
@@ -1021,7 +1080,7 @@ export const MediaDetailScreen: React.FC<MediaDetailScreenProps> = ({
           }
         });
       }
-    }, 6500);
+    }, 16000);
     return () => clearTimeout(stallTimer);
   }, [hasStarted, isAdActive, isUserPaused, resolvedStreamUrl, streamError, resolveAttempt]);
 
