@@ -45,30 +45,45 @@ export const ExoClickAdultBanner: React.FC<ExoClickAdultBannerProps> = ({
         } catch {}
       };
       host.appendChild(script);
-    } else if (customHtml) {
-      try {
-        const range = document.createRange();
-        const fragment = range.createContextualFragment(customHtml);
-        host.appendChild(fragment);
-      } catch {
-        host.innerHTML = customHtml;
-      }
     }
 
     return () => {
       host.innerHTML = '';
     };
-  }, [isActive, zoneId, customHtml]);
+  }, [isActive, zoneId]);
 
   if (!isActive) return null;
 
+  const normalizedHtml = customHtml
+    ? customHtml
+        .replace(/\\\/\\\/([a-z0-9.-]+\.[a-z]{2,})\\\//gi, 'https:\\/\\/$1\\/')
+        .replace(/(["'])\/\/([a-z0-9.-]+\.[a-z]{2,}\/)/gi, '$1https://$2')
+    : '';
+  const iframeSrcDoc = normalizedHtml
+    ? `<!doctype html><html><head><meta charset="utf-8"><meta name="referrer" content="no-referrer-when-downgrade"><base target="_blank"><style>html,body{margin:0;padding:0;width:100%;height:100%;background:transparent;overflow:hidden;display:flex;align-items:center;justify-content:center;}</style></head><body>${normalizedHtml}</body></html>`
+    : '';
+
   return (
     <div className={`w-full flex flex-col items-center justify-center my-2.5 ${className}`}>
-      <div className="relative w-full max-w-[320px] min-h-[60px] max-h-[114px] rounded-xl bg-white/[0.03] border border-rose-500/20 overflow-hidden flex items-center justify-center p-1">
+      <div className="relative w-full max-w-[320px] min-h-[100px] max-h-[114px] rounded-xl bg-white/[0.03] border border-rose-500/20 overflow-hidden flex items-center justify-center p-1">
         <span className="pointer-events-none absolute top-0.5 right-1.5 z-10 px-1 py-0.5 rounded bg-black/70 text-[8px] font-bold uppercase tracking-wider text-rose-300">
           Sponsor 18+
         </span>
-        <div ref={containerRef} className="w-full flex items-center justify-center overflow-hidden" />
+        {!zoneId && normalizedHtml ? (
+          <iframe
+            title="ad-adult-banner"
+            srcDoc={iframeSrcDoc}
+            width={300}
+            height={100}
+            scrolling="no"
+            frameBorder={0}
+            referrerPolicy="no-referrer-when-downgrade"
+            sandbox="allow-scripts allow-same-origin allow-popups allow-popups-to-escape-sandbox allow-top-navigation-by-user-activation"
+            className="w-[300px] h-[100px] border-0 overflow-hidden bg-transparent"
+          />
+        ) : (
+          <div ref={containerRef} className="w-full flex items-center justify-center overflow-hidden" />
+        )}
       </div>
     </div>
   );

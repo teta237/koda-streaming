@@ -355,6 +355,23 @@ export const AdManagerStudio: React.FC<AdManagerStudioProps> = ({
         </div>
       </div>
 
+      {/* Alerte explicite si la régie globale est EN PAUSE */}
+      {!config.enabled && (
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 px-4 py-3 rounded-xl bg-amber-500/10 border border-amber-500/30 text-xs">
+          <div className="flex items-center gap-2 text-amber-200 font-medium">
+            <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0" />
+            <span>Les publicités globales sont <strong>en pause</strong> : aucune pub (VAST ni bannière) ne s'affiche dans l'application.</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setConfig({ ...config, enabled: true })}
+            className="px-3 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-black font-semibold text-xs shrink-0 cursor-pointer"
+          >
+            Activer les publicités
+          </button>
+        </div>
+      )}
+
       {/* Sober Scrollable Tabs */}
       <div className="flex items-center gap-1 overflow-x-auto no-scrollbar pb-1 border-b border-white/[0.07]">
         {[

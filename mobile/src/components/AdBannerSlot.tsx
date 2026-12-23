@@ -1,4 +1,4 @@
-import React, { useEffect, useRef } from 'react';
+import React from 'react';
 import { ExternalLink } from 'lucide-react';
 
 export type BannerSlotId =
@@ -40,8 +40,6 @@ export const AdBannerSlot: React.FC<AdBannerSlotProps> = ({
   isVip = false,
   className = '',
 }) => {
-  const htmlContainerRef = useRef<HTMLDivElement | null>(null);
-
   const slot: BannerSlotConfig | undefined = adConfig?.bannerSlots?.[slotId];
   const hasSlotImage = Boolean(slot?.enabled && slot?.imageUrl && String(slot.imageUrl).trim());
   const hasSlotHtml = Boolean(slot?.enabled && slot?.htmlCode && String(slot.htmlCode).trim());
@@ -60,22 +58,15 @@ export const AdBannerSlot: React.FC<AdBannerSlotProps> = ({
   const hasHtml = Boolean(effectiveHtml);
   const shouldRender = Boolean(adConfig?.enabled && !isVip && (hasImage || hasHtml));
 
-  // Execute embedded script tags cleanly when htmlCode or HilltopAds MultiTag 300x100 is provided
-  useEffect(() => {
-    if (!shouldRender || !hasHtml || !htmlContainerRef.current) return;
-    const container = htmlContainerRef.current;
-    container.innerHTML = '';
-    try {
-      const range = document.createRange();
-      const fragment = range.createContextualFragment(effectiveHtml);
-      container.appendChild(fragment);
-    } catch {
-      container.innerHTML = effectiveHtml;
-    }
-    return () => {
-      container.innerHTML = '';
-    };
-  }, [shouldRender, hasHtml, effectiveHtml]);
+  const normalizedHtml = effectiveHtml
+    ? effectiveHtml
+        .replace(/\\\/\\\/([a-z0-9.-]+\.[a-z]{2,})\\\//gi, 'https:\\/\\/$1\\/')
+        .replace(/(["'])\/\/([a-z0-9.-]+\.[a-z]{2,}\/)/gi, '$1https://$2')
+    : '';
+
+  const iframeSrcDoc = normalizedHtml
+    ? `<!doctype html><html><head><meta charset="utf-8"><meta name="referrer" content="no-referrer-when-downgrade"><base target="_blank"><style>html,body{margin:0;padding:0;width:100%;height:100%;background:transparent;overflow:hidden;display:flex;align-items:center;justify-content:center;}</style></head><body>${normalizedHtml}</body></html>`
+    : '';
 
   if (!shouldRender) {
     return null;
@@ -86,18 +77,24 @@ export const AdBannerSlot: React.FC<AdBannerSlotProps> = ({
   return (
     <div className={`w-full px-3 my-2.5 ${className}`}>
       <div
-        className="relative w-full overflow-hidden rounded-xl bg-[#0d1322] border border-white/10 shadow-md"
-        style={{ maxHeight: `${maxH}px` }}
+        className="relative w-full overflow-hidden rounded-xl bg-[#0d1322] border border-white/10 shadow-md flex items-center justify-center"
+        style={{ maxHeight: `${maxH}px`, minHeight: hasHtml ? '100px' : undefined }}
       >
         <span className="pointer-events-none absolute top-1 right-1.5 z-10 px-1.5 py-0.5 rounded bg-black/65 text-[8px] font-bold uppercase tracking-wider text-slate-300">
           Sponsorisé
         </span>
 
         {hasHtml ? (
-          <div
-            ref={htmlContainerRef}
-            className="w-full flex items-center justify-center overflow-hidden"
-            style={{ maxHeight: `${maxH}px` }}
+          <iframe
+            title={`ad-${slotId}`}
+            srcDoc={iframeSrcDoc}
+            width={300}
+            height={100}
+            scrolling="no"
+            frameBorder={0}
+            referrerPolicy="no-referrer-when-downgrade"
+            sandbox="allow-scripts allow-same-origin allow-popups allow-popups-to-escape-sandbox allow-top-navigation-by-user-activation"
+            className="w-[300px] h-[100px] border-0 overflow-hidden bg-transparent"
           />
         ) : (
             <a
