@@ -48,6 +48,8 @@ async function fetchVastXmlText(url: string, timeoutMs = 4500): Promise<string |
         url,
         headers: {
           'User-Agent': VAST_UA,
+          Referer: 'https://koda-download.pages.dev/',
+          Origin: 'https://koda-download.pages.dev',
           Accept: 'application/xml, text/xml, */*;q=0.8',
         },
         connectTimeout: timeoutMs,
