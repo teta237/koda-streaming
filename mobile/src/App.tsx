@@ -400,8 +400,17 @@ export const App: React.FC = () => {
         .catch(() => {});
     };
     syncAccount();
-    const timer = setInterval(syncAccount, 25000);
-    return () => clearInterval(timer);
+    const timer = setInterval(syncAccount, 10000);
+    const onFocusOrVisible = () => {
+      if (document.visibilityState === 'visible') syncAccount();
+    };
+    window.addEventListener('focus', syncAccount);
+    document.addEventListener('visibilitychange', onFocusOrVisible);
+    return () => {
+      clearInterval(timer);
+      window.removeEventListener('focus', syncAccount);
+      document.removeEventListener('visibilitychange', onFocusOrVisible);
+    };
   }, [authUser?.id]);
 
   useEffect(() => { trackEvent('app_open'); }, []);

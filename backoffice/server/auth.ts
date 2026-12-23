@@ -304,7 +304,12 @@ export function computeUserEntitlements(user: Partial<UserRecord> | null | undef
   const rawTier = String(user?.vipTier || 'trial_48h') as VipTier;
   const PAID_TIERS = new Set<VipTier>(['pass_24h', 'pass_7d', 'vip_monthly', 'vip_annual']);
   const paidActive = status === 'active' && PAID_TIERS.has(rawTier) && storedExpiresAt > now;
-  const vipActive = status === 'active' && (paidActive || freePremium || storedExpiresAt > now);
+  // Si un admin a explicitement révoqué le VIP (vipTier === 'free'), ne JAMAIS le réactiver via freePremium
+  const explicitlyRevokedToFree = rawTier === 'free';
+  const vipActive =
+    status === 'active' &&
+    !explicitlyRevokedToFree &&
+    (paidActive || freePremium || storedExpiresAt > now);
   const tier: VipTier = !vipActive
     ? 'free'
     : paidActive

@@ -157,6 +157,8 @@ export interface AdConfig {
   proStrategy?: {
     hilltopAds?: {
       enabled: boolean;
+      vastEnabled?: boolean;
+      bannerEnabled?: boolean;
       vastTagUrl: string;
       skipDelaySeconds?: number;
       frequencyMinutes?: number;

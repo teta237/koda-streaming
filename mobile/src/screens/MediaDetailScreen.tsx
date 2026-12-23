@@ -1104,7 +1104,7 @@ export const MediaDetailScreen: React.FC<MediaDetailScreenProps> = ({
       // Stratégie Pro Mainstream : 1) HilltopAds VAST pré-roll (ou VAST générique), 2) Pré-roll classique, 3) Monetag SmartLink plafonné
       const hilltop = adConfig?.proStrategy?.hilltopAds;
       const hilltopVastUrl =
-        hilltop?.enabled && hilltop?.vastTagUrl?.trim()
+        hilltop?.enabled && hilltop?.vastEnabled !== false && hilltop?.vastTagUrl?.trim()
           ? hilltop.vastTagUrl.trim()
           : (adConfig?.preRoll as any)?.vastTagUrl?.trim() || '';
       const hilltopFreqMin = Number(hilltop?.frequencyMinutes ?? 0);

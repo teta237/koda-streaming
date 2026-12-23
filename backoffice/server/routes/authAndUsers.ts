@@ -1540,6 +1540,37 @@ document.getElementById('f').addEventListener('submit', async (e) => {
     res.json({ success: true, user: publicUser });
   });
 
+  // --- ADMIN: Passer tous les comptes non-payants (ou tous) en mode Gratuit en 1 clic ---
+  app.post('/api/admin/users/bulk-revoke-vip', (req, res) => {
+    const includePaid = Boolean(req.body?.includePaid);
+    const now = Date.now();
+    const PAID_TIERS = new Set(['pass_24h', 'pass_7d', 'vip_monthly', 'vip_annual']);
+    const users = dbReadUsers();
+    let updatedCount = 0;
+
+    for (const u of users) {
+      const isPaidActive = PAID_TIERS.has(String(u.vipTier || '')) && Number(u.vipExpiresAt || 0) > now;
+      if (isPaidActive && !includePaid) continue;
+      if (u.vipTier !== 'free' || Number(u.vipExpiresAt || 0) !== 0) {
+        u.vipTier = 'free';
+        u.vipExpiresAt = 0;
+        dbUpsertUser(u);
+        updatedCount++;
+      }
+    }
+
+    broadcastMobileSync('user_status_updated', {
+      bulkRevokeVip: true,
+      updatedCount,
+    });
+
+    res.json({
+      success: true,
+      updatedCount,
+      totalUsers: users.length,
+    });
+  });
+
   app.delete('/api/admin/users/:id', (req, res) => {
     const { id } = req.params;
     const removed = dbDeleteUser(id);

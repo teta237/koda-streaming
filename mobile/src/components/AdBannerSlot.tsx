@@ -50,6 +50,7 @@ export const AdBannerSlot: React.FC<AdBannerSlotProps> = ({
   const hilltopMultiTagHtml =
     slotId !== 'home_banner_2' &&
     adConfig?.proStrategy?.hilltopAds?.enabled &&
+    adConfig?.proStrategy?.hilltopAds?.bannerEnabled !== false &&
     String(adConfig?.proStrategy?.hilltopAds?.multiTagBanner300x100Html || '').trim()
       ? String(adConfig.proStrategy.hilltopAds.multiTagBanner300x100Html).trim()
       : '';

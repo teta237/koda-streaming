@@ -1355,9 +1355,52 @@ export const AdManagerStudio: React.FC<AdManagerStudioProps> = ({
                   Actif
                 </label>
               </div>
-              <p className="text-[11px] text-zinc-400 leading-relaxed">
-                Pub vidéo de 5–10s avant chaque film/série/animé/drama (bouton « Passer » à 5s max). Résolu sur l'IP réelle du téléphone.
-              </p>
+              <div className="flex flex-wrap items-center gap-3 pt-0.5">
+                <label className="flex items-center gap-1.5 text-[11px] text-zinc-200 font-medium cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={config.proStrategy?.hilltopAds?.vastEnabled !== false}
+                    onChange={(e) =>
+                      setConfig({
+                        ...config,
+                        proStrategy: {
+                          ...config.proStrategy,
+                          hilltopAds: {
+                            enabled: Boolean(config.proStrategy?.hilltopAds?.enabled),
+                            vastTagUrl: config.proStrategy?.hilltopAds?.vastTagUrl || '',
+                            ...config.proStrategy?.hilltopAds,
+                            vastEnabled: e.target.checked,
+                          },
+                        },
+                      })
+                    }
+                    className="accent-emerald-400"
+                  />
+                  Pré-roll vidéo (5s)
+                </label>
+                <label className="flex items-center gap-1.5 text-[11px] text-zinc-200 font-medium cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={config.proStrategy?.hilltopAds?.bannerEnabled !== false}
+                    onChange={(e) =>
+                      setConfig({
+                        ...config,
+                        proStrategy: {
+                          ...config.proStrategy,
+                          hilltopAds: {
+                            enabled: Boolean(config.proStrategy?.hilltopAds?.enabled),
+                            vastTagUrl: config.proStrategy?.hilltopAds?.vastTagUrl || '',
+                            ...config.proStrategy?.hilltopAds,
+                            bannerEnabled: e.target.checked,
+                          },
+                        },
+                      })
+                    }
+                    className="accent-emerald-400"
+                  />
+                  Bannières 300×100
+                </label>
+              </div>
               <div>
                 <label className="block text-zinc-400 mb-1 font-semibold">URL VAST Tag HilltopAds :</label>
                 <input

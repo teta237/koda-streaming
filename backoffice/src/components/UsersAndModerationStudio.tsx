@@ -115,6 +115,29 @@ export const UsersAndModerationStudio: React.FC<UsersAndModerationStudioProps> =
     }
   };
 
+  const bulkRevokeVip = async () => {
+    const ok = confirm(
+      `Passer tous les comptes gratuits/essai en mode Gratuit (les abonnés payants restent VIP) ?\n\nCes comptes verront immédiatement les publicités activées.`
+    );
+    if (!ok) return;
+    try {
+      const res = await fetch('/api/admin/users/bulk-revoke-vip', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ includePaid: false }),
+      });
+      const data = await res.json();
+      if (data.success) {
+        showToast(`✅ ${data.updatedCount} compte(s) passé(s) en mode Gratuit.`);
+        fetchAll();
+      } else {
+        showToast('❌ ' + (data.error || 'Échec'));
+      }
+    } catch {
+      showToast('❌ Erreur réseau');
+    }
+  };
+
   const deleteUser = async (user: AdminUser) => {
     if (!confirm(`Supprimer définitivement le compte "${user.username}" (${user.email}) ?`)) return;
     try {
@@ -249,17 +272,26 @@ export const UsersAndModerationStudio: React.FC<UsersAndModerationStudioProps> =
           </button>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           {subTab === 'users' && (
-            <select
-              value={statusFilter}
-              onChange={(e) => setStatusFilter(e.target.value as any)}
-              className="bg-zinc-900 border border-zinc-800 rounded-xl px-3 py-2 text-xs text-white"
-            >
-              <option value="all">Tous les statuts</option>
-              <option value="vip">VIP actifs uniquement</option>
-              <option value="banned">Bannis / Suspendus</option>
-            </select>
+            <>
+              <button
+                type="button"
+                onClick={bulkRevokeVip}
+                className="px-3 py-2 rounded-lg bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.1] text-xs font-semibold text-zinc-200 cursor-pointer"
+              >
+                Passer tous en Gratuit
+              </button>
+              <select
+                value={statusFilter}
+                onChange={(e) => setStatusFilter(e.target.value as any)}
+                className="bg-zinc-900 border border-zinc-800 rounded-lg px-3 py-2 text-xs text-white"
+              >
+                <option value="all">Tous les statuts</option>
+                <option value="vip">VIP actifs uniquement</option>
+                <option value="banned">Bannis / Suspendus</option>
+              </select>
+            </>
           )}
           <div className="flex items-center bg-zinc-900 border border-zinc-800 rounded-xl px-3 py-2 gap-2">
             <Search className="w-3.5 h-3.5 text-zinc-400" />
