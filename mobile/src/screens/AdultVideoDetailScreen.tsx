@@ -54,6 +54,9 @@ import {
 import { getOfflineDownloadById } from '../services/downloadsDb';
 import { ProgressiveImage } from '../components/ProgressiveImage';
 import { AdultPreviewCard, useAdultGrazePreview } from '../components/AdultPreviewCard';
+import { VastPreRollOverlay } from '../components/VastPreRollOverlay';
+import { ExoClickAdultBanner } from '../components/ExoClickAdultBanner';
+import { canTriggerAdCooldown, markAdTriggered } from '../services/vastPlayer';
 import { AdConfig } from '../types';
 import { trackEvent } from '../services/analytics';
 
@@ -142,6 +145,28 @@ export const AdultVideoDetailScreen: React.FC<AdultVideoDetailScreenProps> = ({
 
   const [toastMsg, setToastMsg] = useState<string>('');
   const [showProUpgradeModal, setShowProUpgradeModal] = useState<boolean>(false);
+
+  // ExoClick 18+ VAST Pré-Roll (strictement réservé à AdultZone 18+, jamais pour les VIP)
+  const exoAdultConfig = adConfig?.proStrategy?.exoClickAdult;
+  const exoVastUrl =
+    !isVip && adConfig?.enabled && exoAdultConfig?.enabled && exoAdultConfig?.vastTagUrl?.trim()
+      ? exoAdultConfig.vastTagUrl.trim()
+      : '';
+  const [isExoVastActive, setIsExoVastActive] = useState<boolean>(false);
+
+  useEffect(() => {
+    if (!exoVastUrl) {
+      setIsExoVastActive(false);
+      return;
+    }
+    const freqMin = Number(exoAdultConfig?.frequencyMinutes ?? 0);
+    if (canTriggerAdCooldown('exoclick_vast', freqMin)) {
+      markAdTriggered('exoclick_vast');
+      setIsExoVastActive(true);
+    } else {
+      setIsExoVastActive(false);
+    }
+  }, [video.id, exoVastUrl]);
 
   // Favorites synced with AdultZoneScreen localStorage
   const [isFavorite, setIsFavorite] = useState<boolean>(() =>
@@ -441,7 +466,9 @@ export const AdultVideoDetailScreen: React.FC<AdultVideoDetailScreenProps> = ({
           hls.currentLevel = targetIdx;
         }
         setIsBuffering(false);
-        vid.play().then(() => setIsPlaying(true)).catch(() => {});
+        if (!isExoVastActive) {
+          vid.play().then(() => setIsPlaying(true)).catch(() => {});
+        }
       });
       hls.on(Hls.Events.ERROR, (_evt, data) => {
         if (!data?.fatal) return;
@@ -459,7 +486,9 @@ export const AdultVideoDetailScreen: React.FC<AdultVideoDetailScreenProps> = ({
       });
     } else {
       vid.src = resolvedStreamUrl;
-      vid.play().then(() => setIsPlaying(true)).catch(() => {});
+      if (!isExoVastActive) {
+        vid.play().then(() => setIsPlaying(true)).catch(() => {});
+      }
     }
 
     return () => {
@@ -781,6 +810,21 @@ export const AdultVideoDetailScreen: React.FC<AdultVideoDetailScreenProps> = ({
           </div>
         )}
 
+        {/* ExoClick 18+ VAST Pré-Roll (exclusif AdultZone, max 5s avant Passer) */}
+        {isExoVastActive && exoVastUrl && !isVip && adConfig?.enabled && (
+          <VastPreRollOverlay
+            vastTagUrl={exoVastUrl}
+            skipDelaySeconds={exoAdultConfig?.skipDelaySeconds ?? 5}
+            badgeLabel="Sponsor 18+"
+            onFinish={() => {
+              setIsExoVastActive(false);
+              if (videoRef.current) {
+                videoRef.current.play().then(() => setIsPlaying(true)).catch(() => {});
+              }
+            }}
+          />
+        )}
+
         {/* Controls Overlay: visible 3s on Play, fades out, reappears ONLY on tap */}
         <div
           className={`absolute inset-0 flex flex-col justify-between bg-gradient-to-t from-black/85 via-black/20 to-black/65 transition-opacity duration-200 ${
@@ -881,6 +925,7 @@ export const AdultVideoDetailScreen: React.FC<AdultVideoDetailScreenProps> = ({
 
       {/* 2. TITLE, METADATA & ACTION BUTTONS (MIRRORS MediaDetailScreen) */}
       <div className="px-3.5 pt-3.5 space-y-3">
+        <ExoClickAdultBanner adConfig={adConfig} isVip={isVip} />
         <div>
           <h1 className="text-[15px] font-extrabold text-white leading-snug">{video.title}</h1>
           <div className="flex items-center flex-wrap gap-2 mt-1.5 text-[11px] font-bold text-slate-400">

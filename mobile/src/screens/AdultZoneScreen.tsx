@@ -27,6 +27,7 @@ import { prefetchAdultStream } from '../services/nativeStreamExtractor';
 import { MediaItem } from '../types';
 import { ProgressiveImage } from '../components/ProgressiveImage';
 import { AdultPreviewCard, useAdultGrazePreview } from '../components/AdultPreviewCard';
+import { ExoClickAdultBanner } from '../components/ExoClickAdultBanner';
 import { AdConfig } from '../types';
 
 export function getAdultEmbedFrameUrl(v: AdultVideoItem): string {
@@ -358,6 +359,9 @@ export const AdultZoneScreen: React.FC<AdultZoneScreenProps> = ({
           </form>
         )}
       </header>
+
+      {/* Bannière ExoClick 18+ (invisible 0px si non configurée ou VIP) */}
+      <ExoClickAdultBanner adConfig={adConfig} isVip={isVip} className="px-3.5" />
 
       {/* Free-Mode Ad Banner inside AdultZone (0 ads for PRO members) */}
       {!isVip && adConfig?.enabled && (

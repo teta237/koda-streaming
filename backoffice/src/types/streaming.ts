@@ -248,6 +248,29 @@ export interface AdSettings {
     footerScript?: string;
   };
   adNetworks?: AdNetworkSlot[];
+  proStrategy?: {
+    hilltopAds?: {
+      enabled: boolean;
+      vastTagUrl: string;
+      skipDelaySeconds?: number;
+      frequencyMinutes?: number;
+      directLinkUrl?: string;
+    };
+    monetag?: {
+      enabled: boolean;
+      smartLinkUrl: string;
+      cooldownMinutes?: number;
+      scriptHtml?: string;
+    };
+    exoClickAdult?: {
+      enabled: boolean;
+      vastTagUrl: string;
+      skipDelaySeconds?: number;
+      frequencyMinutes?: number;
+      bannerZoneId?: string;
+      bannerHtml?: string;
+    };
+  };
   campaigns?: AdCampaign[];
 }
 

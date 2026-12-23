@@ -1324,6 +1324,354 @@ export const AdManagerStudio: React.FC<AdManagerStudioProps> = ({
       )}
 
       {/* TAB 6: THIRD-PARTY AD SCRIPTS */}
+      {/* Stratégie Pro Prête à l'Emploi : HilltopAds (Mainstream VAST) + Monetag (SmartLink Afrique) + ExoClick (18+ AdultZone) */}
+      {activeTab === 'networks' && (
+        <div className="p-6 rounded-2xl bg-gradient-to-br from-[#131726] via-[#12141e] to-[#1a1322] border border-amber-500/30 space-y-5">
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-zinc-800 pb-3">
+            <div className="flex items-center gap-3">
+              <div className="p-2 rounded-lg bg-amber-500/20 text-amber-400">
+                <Sparkles className="w-5 h-5" />
+              </div>
+              <div>
+                <h3 className="font-bold text-base text-white">Stratégie Pro : HilltopAds + Monetag + ExoClick (18+)</h3>
+                <p className="text-xs text-zinc-400">
+                  Isolation automatique : <strong className="text-emerald-400">HilltopAds & Monetag</strong> tournent uniquement sur Films/Séries/Animés/Dramas, et <strong className="text-rose-400">ExoClick 18+</strong> tourne exclusivement dans AdultZone (zéro risque de blocage).
+                </p>
+              </div>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 text-xs">
+            {/* 1. HILLTOPADS (MAINSTREAM VAST PRE-ROLL) */}
+            <div className="p-4 rounded-2xl bg-black/50 border border-emerald-500/30 space-y-3">
+              <div className="flex items-center justify-between">
+                <div>
+                  <span className="px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-300 font-black text-[10px] uppercase">Mainstream • Recommandé</span>
+                  <h4 className="font-bold text-sm text-white mt-1">1. HilltopAds (VAST Pré-Roll)</h4>
+                </div>
+                <label className="flex items-center gap-1.5 text-[11px] text-zinc-200 font-bold cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={Boolean(config.proStrategy?.hilltopAds?.enabled)}
+                    onChange={(e) =>
+                      setConfig({
+                        ...config,
+                        proStrategy: {
+                          ...config.proStrategy,
+                          hilltopAds: {
+                            vastTagUrl: '',
+                            skipDelaySeconds: 5,
+                            frequencyMinutes: 0,
+                            ...config.proStrategy?.hilltopAds,
+                            enabled: e.target.checked,
+                          },
+                        },
+                      })
+                    }
+                    className="accent-emerald-400 w-4 h-4"
+                  />
+                  Actif
+                </label>
+              </div>
+              <p className="text-[11px] text-zinc-400 leading-relaxed">
+                Pub vidéo de 5–10s avant chaque film/série/animé/drama (bouton « Passer » à 5s max). Résolu sur l'IP réelle du téléphone.
+              </p>
+              <div>
+                <label className="block text-zinc-400 mb-1 font-semibold">URL VAST Tag HilltopAds :</label>
+                <input
+                  type="url"
+                  value={config.proStrategy?.hilltopAds?.vastTagUrl || ''}
+                  onChange={(e) =>
+                    setConfig({
+                      ...config,
+                      proStrategy: {
+                        ...config.proStrategy,
+                        hilltopAds: {
+                          enabled: Boolean(config.proStrategy?.hilltopAds?.enabled),
+                          skipDelaySeconds: 5,
+                          frequencyMinutes: 0,
+                          ...config.proStrategy?.hilltopAds,
+                          vastTagUrl: e.target.value,
+                        },
+                      },
+                    })
+                  }
+                  placeholder="https://...hilltopads.../vast?zone=..."
+                  className="w-full bg-zinc-950 border border-zinc-700 rounded-xl px-3 py-2 text-emerald-300 font-mono text-[11px]"
+                />
+              </div>
+              <div className="grid grid-cols-2 gap-2">
+                <div>
+                  <label className="block text-zinc-400 mb-1 font-semibold">Passer après (max 5s)</label>
+                  <input
+                    type="number"
+                    min={1}
+                    max={5}
+                    value={config.proStrategy?.hilltopAds?.skipDelaySeconds ?? 5}
+                    onChange={(e) =>
+                      setConfig({
+                        ...config,
+                        proStrategy: {
+                          ...config.proStrategy,
+                          hilltopAds: {
+                            enabled: Boolean(config.proStrategy?.hilltopAds?.enabled),
+                            vastTagUrl: config.proStrategy?.hilltopAds?.vastTagUrl || '',
+                            ...config.proStrategy?.hilltopAds,
+                            skipDelaySeconds: Math.min(5, Math.max(1, Number(e.target.value) || 5)),
+                          },
+                        },
+                      })
+                    }
+                    className="w-full bg-zinc-950 border border-zinc-700 rounded-xl px-2.5 py-1.5 text-white"
+                  />
+                </div>
+                <div>
+                  <label className="block text-zinc-400 mb-1 font-semibold">Cooldown (min, 0=tout)</label>
+                  <input
+                    type="number"
+                    min={0}
+                    max={120}
+                    value={config.proStrategy?.hilltopAds?.frequencyMinutes ?? 0}
+                    onChange={(e) =>
+                      setConfig({
+                        ...config,
+                        proStrategy: {
+                          ...config.proStrategy,
+                          hilltopAds: {
+                            enabled: Boolean(config.proStrategy?.hilltopAds?.enabled),
+                            vastTagUrl: config.proStrategy?.hilltopAds?.vastTagUrl || '',
+                            ...config.proStrategy?.hilltopAds,
+                            frequencyMinutes: Math.max(0, Number(e.target.value) || 0),
+                          },
+                        },
+                      })
+                    }
+                    className="w-full bg-zinc-950 border border-zinc-700 rounded-xl px-2.5 py-1.5 text-white"
+                  />
+                </div>
+              </div>
+            </div>
+
+            {/* 2. MONETAG (MAINSTREAM SMARTLINK / SCRIPT — RETRAIT $5) */}
+            <div className="p-4 rounded-2xl bg-black/50 border border-sky-500/30 space-y-3">
+              <div className="flex items-center justify-between">
+                <div>
+                  <span className="px-2 py-0.5 rounded bg-sky-500/20 text-sky-300 font-black text-[10px] uppercase">Mainstream • Retrait $5</span>
+                  <h4 className="font-bold text-sm text-white mt-1">2. Monetag (SmartLink / Mobile)</h4>
+                </div>
+                <label className="flex items-center gap-1.5 text-[11px] text-zinc-200 font-bold cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={Boolean(config.proStrategy?.monetag?.enabled)}
+                    onChange={(e) =>
+                      setConfig({
+                        ...config,
+                        proStrategy: {
+                          ...config.proStrategy,
+                          monetag: {
+                            smartLinkUrl: '',
+                            cooldownMinutes: 15,
+                            scriptHtml: '',
+                            ...config.proStrategy?.monetag,
+                            enabled: e.target.checked,
+                          },
+                        },
+                      })
+                    }
+                    className="accent-sky-400 w-4 h-4"
+                  />
+                  Actif
+                </label>
+              </div>
+              <p className="text-[11px] text-zinc-400 leading-relaxed">
+                Très rentable sur mobile en Afrique francophone. Jamais déclenché dans AdultZone 18+.
+              </p>
+              <div>
+                <label className="block text-zinc-400 mb-1 font-semibold">Monetag Direct Link (SmartLink) :</label>
+                <input
+                  type="url"
+                  value={config.proStrategy?.monetag?.smartLinkUrl || ''}
+                  onChange={(e) =>
+                    setConfig({
+                      ...config,
+                      proStrategy: {
+                        ...config.proStrategy,
+                        monetag: {
+                          enabled: Boolean(config.proStrategy?.monetag?.enabled),
+                          cooldownMinutes: 15,
+                          ...config.proStrategy?.monetag,
+                          smartLinkUrl: e.target.value,
+                        },
+                      },
+                    })
+                  }
+                  placeholder="https://...monetag.../direct-link"
+                  className="w-full bg-zinc-950 border border-zinc-700 rounded-xl px-3 py-2 text-sky-300 font-mono text-[11px]"
+                />
+              </div>
+              <div>
+                <label className="block text-zinc-400 mb-1 font-semibold">Cooldown SmartLink (minutes, min 5) :</label>
+                <input
+                  type="number"
+                  min={5}
+                  max={240}
+                  value={config.proStrategy?.monetag?.cooldownMinutes ?? 15}
+                  onChange={(e) =>
+                    setConfig({
+                      ...config,
+                      proStrategy: {
+                        ...config.proStrategy,
+                        monetag: {
+                          enabled: Boolean(config.proStrategy?.monetag?.enabled),
+                          smartLinkUrl: config.proStrategy?.monetag?.smartLinkUrl || '',
+                          ...config.proStrategy?.monetag,
+                          cooldownMinutes: Math.max(5, Number(e.target.value) || 15),
+                        },
+                      },
+                    })
+                  }
+                  className="w-full bg-zinc-950 border border-zinc-700 rounded-xl px-2.5 py-1.5 text-white"
+                />
+              </div>
+              <div>
+                <label className="block text-zinc-400 mb-1 font-semibold">Script Vignette/Tag Monetag (optionnel) :</label>
+                <textarea
+                  rows={2}
+                  value={config.proStrategy?.monetag?.scriptHtml || ''}
+                  onChange={(e) =>
+                    setConfig({
+                      ...config,
+                      proStrategy: {
+                        ...config.proStrategy,
+                        monetag: {
+                          enabled: Boolean(config.proStrategy?.monetag?.enabled),
+                          smartLinkUrl: config.proStrategy?.monetag?.smartLinkUrl || '',
+                          ...config.proStrategy?.monetag,
+                          scriptHtml: e.target.value,
+                        },
+                      },
+                    })
+                  }
+                  placeholder="<script src='https://...'></script>"
+                  className="w-full bg-zinc-950 border border-zinc-700 rounded-xl p-2 text-sky-300 font-mono text-[10px]"
+                />
+              </div>
+            </div>
+
+            {/* 3. EXOCLICK (EXCLUSIF ADULTZONE 18+) */}
+            <div className="p-4 rounded-2xl bg-black/50 border border-rose-500/35 space-y-3">
+              <div className="flex items-center justify-between">
+                <div>
+                  <span className="px-2 py-0.5 rounded bg-rose-500/20 text-rose-300 font-black text-[10px] uppercase">AdultZone 18+ Exclusif</span>
+                  <h4 className="font-bold text-sm text-white mt-1">3. ExoClick 18+ (VAST + Bannière)</h4>
+                </div>
+                <label className="flex items-center gap-1.5 text-[11px] text-zinc-200 font-bold cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={Boolean(config.proStrategy?.exoClickAdult?.enabled)}
+                    onChange={(e) =>
+                      setConfig({
+                        ...config,
+                        proStrategy: {
+                          ...config.proStrategy,
+                          exoClickAdult: {
+                            vastTagUrl: '',
+                            skipDelaySeconds: 5,
+                            frequencyMinutes: 0,
+                            bannerZoneId: '',
+                            bannerHtml: '',
+                            ...config.proStrategy?.exoClickAdult,
+                            enabled: e.target.checked,
+                          },
+                        },
+                      })
+                    }
+                    className="accent-rose-500 w-4 h-4"
+                  />
+                  Actif
+                </label>
+              </div>
+              <p className="text-[11px] text-zinc-400 leading-relaxed">
+                CPM 2× à 3× plus élevé sur la zone adulte. Apparaît uniquement après le code PIN dans AdultZone.
+              </p>
+              <div>
+                <label className="block text-zinc-400 mb-1 font-semibold">URL VAST In-Stream 18+ ExoClick :</label>
+                <input
+                  type="url"
+                  value={config.proStrategy?.exoClickAdult?.vastTagUrl || ''}
+                  onChange={(e) =>
+                    setConfig({
+                      ...config,
+                      proStrategy: {
+                        ...config.proStrategy,
+                        exoClickAdult: {
+                          enabled: Boolean(config.proStrategy?.exoClickAdult?.enabled),
+                          skipDelaySeconds: 5,
+                          frequencyMinutes: 0,
+                          ...config.proStrategy?.exoClickAdult,
+                          vastTagUrl: e.target.value,
+                        },
+                      },
+                    })
+                  }
+                  placeholder="https://syndication.exdynsrv.com/splash.php?idzone=..."
+                  className="w-full bg-zinc-950 border border-zinc-700 rounded-xl px-3 py-2 text-rose-300 font-mono text-[11px]"
+                />
+              </div>
+              <div className="grid grid-cols-2 gap-2">
+                <div>
+                  <label className="block text-zinc-400 mb-1 font-semibold">Zone ID Bannière 18+</label>
+                  <input
+                    type="text"
+                    value={config.proStrategy?.exoClickAdult?.bannerZoneId || ''}
+                    onChange={(e) =>
+                      setConfig({
+                        ...config,
+                        proStrategy: {
+                          ...config.proStrategy,
+                          exoClickAdult: {
+                            enabled: Boolean(config.proStrategy?.exoClickAdult?.enabled),
+                            vastTagUrl: config.proStrategy?.exoClickAdult?.vastTagUrl || '',
+                            ...config.proStrategy?.exoClickAdult,
+                            bannerZoneId: e.target.value.replace(/[^0-9]/g, ''),
+                          },
+                        },
+                      })
+                    }
+                    placeholder="Ex: 5432198"
+                    className="w-full bg-zinc-950 border border-zinc-700 rounded-xl px-2.5 py-1.5 text-rose-300 font-mono"
+                  />
+                </div>
+                <div>
+                  <label className="block text-zinc-400 mb-1 font-semibold">Cooldown VAST (min)</label>
+                  <input
+                    type="number"
+                    min={0}
+                    max={120}
+                    value={config.proStrategy?.exoClickAdult?.frequencyMinutes ?? 0}
+                    onChange={(e) =>
+                      setConfig({
+                        ...config,
+                        proStrategy: {
+                          ...config.proStrategy,
+                          exoClickAdult: {
+                            enabled: Boolean(config.proStrategy?.exoClickAdult?.enabled),
+                            vastTagUrl: config.proStrategy?.exoClickAdult?.vastTagUrl || '',
+                            ...config.proStrategy?.exoClickAdult,
+                            frequencyMinutes: Math.max(0, Number(e.target.value) || 0),
+                          },
+                        },
+                      })
+                    }
+                    className="w-full bg-zinc-950 border border-zinc-700 rounded-xl px-2.5 py-1.5 text-white"
+                  />
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
       {activeTab === 'networks' && (
         <div className="p-6 rounded-2xl bg-[#12141e] border border-zinc-800/90 space-y-4">
           <div className="flex items-center gap-3 border-b border-zinc-800 pb-3">

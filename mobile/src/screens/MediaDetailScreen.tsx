@@ -3,6 +3,12 @@ import Hls from 'hls.js';
 import { Capacitor } from '@capacitor/core';
 import { AdBannerSlot } from '../components/AdBannerSlot';
 import { CastModal } from '../components/CastModal';
+import { VastPreRollOverlay } from '../components/VastPreRollOverlay';
+import {
+  canTriggerAdCooldown,
+  markAdTriggered,
+  triggerMonetagSmartLinkIfEligible,
+} from '../services/vastPlayer';
 import { MediaItem, Episode, AdConfig } from '../types';
 import {
   getBaseApiUrl,
@@ -232,6 +238,7 @@ export const MediaDetailScreen: React.FC<MediaDetailScreenProps> = ({
 
   // YouTube-Style Ad States (Pre-Roll, Mid-Roll, Pause Banner)
   const [isAdActive, setIsAdActive] = useState<boolean>(false);
+  const [activeVastUrl, setActiveVastUrl] = useState<string | null>(null);
   const [currentAdType, setCurrentAdType] = useState<'preroll' | 'midroll'>('preroll');
   const [adCountdown, setAdCountdown] = useState<number>(5);
   const [canSkipAd, setCanSkipAd] = useState<boolean>(false);
@@ -1093,13 +1100,35 @@ export const MediaDetailScreen: React.FC<MediaDetailScreenProps> = ({
       setHasStarted(true);
       setIsUserPaused(false);
       isUserPausedRef.current = false;
-      if (canShowAd && adConfig?.preRoll?.enabled) {
+
+      // Stratégie Pro Mainstream : 1) HilltopAds VAST pré-roll (ou VAST générique), 2) Pré-roll classique, 3) Monetag SmartLink plafonné
+      const hilltop = adConfig?.proStrategy?.hilltopAds;
+      const hilltopVastUrl =
+        hilltop?.enabled && hilltop?.vastTagUrl?.trim()
+          ? hilltop.vastTagUrl.trim()
+          : (adConfig?.preRoll as any)?.vastTagUrl?.trim() || '';
+      const hilltopFreqMin = Number(hilltop?.frequencyMinutes ?? 0);
+      const canRunVast =
+        canShowAd &&
+        Boolean(hilltopVastUrl) &&
+        canTriggerAdCooldown('hilltop_vast', hilltopFreqMin);
+
+      if (canRunVast) {
         adsShownCountRef.current += 1;
+        markAdTriggered('hilltop_vast');
+        setActiveVastUrl(hilltopVastUrl);
+        setIsAdActive(true);
+        setCurrentAdType('preroll');
+      } else if (canShowAd && adConfig?.preRoll?.enabled) {
+        adsShownCountRef.current += 1;
+        setActiveVastUrl(null);
         setIsAdActive(true);
         setCurrentAdType('preroll');
         setAdCountdown(Math.min(5, Math.max(1, Number(adConfig.preRoll.skipDelaySeconds || 5))));
         setCanSkipAd(false);
       } else {
+        // Monetag SmartLink (Mainstream uniquement, plafonné en fréquence)
+        triggerMonetagSmartLinkIfEligible(adConfig, isVip);
         setIsBuffering(true);
         resetControlsTimeout();
         if (videoRef.current && resolvedStreamUrl) {
@@ -1615,8 +1644,22 @@ export const MediaDetailScreen: React.FC<MediaDetailScreenProps> = ({
           </button>
         </div>
 
+        {/* VAST PRE-ROLL VIDEO (HILLTOPADS MAINSTREAM) */}
+        {isAdActive && activeVastUrl && !isVip && adConfig?.enabled && (
+          <VastPreRollOverlay
+            vastTagUrl={activeVastUrl}
+            skipDelaySeconds={adConfig?.proStrategy?.hilltopAds?.skipDelaySeconds ?? adConfig?.preRoll?.skipDelaySeconds ?? 5}
+            badgeLabel="Publicité"
+            onFinish={() => {
+              setActiveVastUrl(null);
+              setIsAdActive(false);
+              if (videoRef.current) videoRef.current.play().catch(() => {});
+            }}
+          />
+        )}
+
         {/* MINIMAL AD COUNTDOWN (BACK-OFFICE PRE-ROLL CONFIG) */}
-        {isAdActive && !isVip && adConfig?.enabled && (
+        {isAdActive && !activeVastUrl && !isVip && adConfig?.enabled && (
           <div className="absolute inset-0 z-45 bg-black/95 flex flex-col items-center justify-center p-4 text-center">
             {adConfig?.preRoll?.poster && (
               <img

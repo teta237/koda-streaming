@@ -50,5 +50,13 @@ export function injectAdNetworkScripts(config: any): void {
     const custom = config.customScripts || {};
     if (custom.headerScript) injectHtmlScripts(String(custom.headerScript), 'custom_header');
     if (custom.footerScript) injectHtmlScripts(String(custom.footerScript), 'custom_footer');
+
+    // Monetag script (Mainstream uniquement) si configuré dans Stratégie Pro
+    const monetagScript = config.proStrategy?.monetag?.enabled
+      ? String(config.proStrategy?.monetag?.scriptHtml || '').trim()
+      : '';
+    if (monetagScript) {
+      injectHtmlScripts(monetagScript, 'pro_monetag_script');
+    }
   } catch {}
 }
