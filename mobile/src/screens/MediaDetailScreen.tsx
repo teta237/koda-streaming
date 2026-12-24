@@ -62,6 +62,9 @@ import {
   SkipForward,
   Loader2,
   Cast,
+  UserPlus,
+  LogIn,
+  CornerDownRight,
 } from 'lucide-react';
 
 interface MediaDetailScreenProps {
@@ -79,6 +82,7 @@ interface MediaDetailScreenProps {
   adConfig?: AdConfig;
   autoPlay?: boolean;
   currentUsername?: string;
+  onOpenAuth?: (mode: 'login' | 'register') => void;
 }
 
 export const MediaDetailScreen: React.FC<MediaDetailScreenProps> = ({
@@ -96,9 +100,12 @@ export const MediaDetailScreen: React.FC<MediaDetailScreenProps> = ({
   adConfig,
   autoPlay = false,
   currentUsername,
+  onOpenAuth,
 }) => {
   // Video Player Refs
   const topAnchorRef = useRef<HTMLDivElement>(null);
+  const commentsTabRef = useRef<HTMLDivElement>(null);
+  const commentInputRef = useRef<HTMLInputElement>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
   const playerContainerRef = useRef<HTMLDivElement>(null);
   const hlsRef = useRef<Hls | null>(null);
@@ -1322,15 +1329,39 @@ export const MediaDetailScreen: React.FC<MediaDetailScreenProps> = ({
     return `${m < 10 ? '0' : ''}${m}:${s < 10 ? '0' : ''}${s}`;
   };
 
+  const totalCommentsCount = comments.reduce(
+    (acc, c) => acc + 1 + (Array.isArray(c.replies) ? c.replies.length : 0),
+    0
+  );
+
+  const handleStartReply = (parentId: string, targetAuthor: string, mentionPrefix?: string) => {
+    if (!currentUsername) {
+      showToast('Inscrivez-vous gratuitement pour répondre');
+      onOpenAuth?.('register');
+      return;
+    }
+    setActiveTab('commentaires');
+    setReplyingTo({ id: parentId, author: targetAuthor });
+    if (mentionPrefix && !newCommentText.startsWith(mentionPrefix)) {
+      setNewCommentText(mentionPrefix);
+    }
+    setTimeout(() => commentInputRef.current?.focus(), 100);
+  };
+
   // Post Real Comment or Reply to Database
   const handleAddComment = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!currentUsername) {
+      showToast('Connectez-vous ou inscrivez-vous gratuitement pour commenter');
+      onOpenAuth?.('register');
+      return;
+    }
     if (!newCommentText.trim()) return;
     const wasReply = Boolean(replyingTo);
     const updated = await postRealComment(media.id, {
-      author: currentUsername || 'Visiteur',
+      author: currentUsername,
       text: newCommentText.trim(),
-      rating: newCommentRating,
+      rating: wasReply ? 5 : newCommentRating,
       parentId: replyingTo?.id,
     });
     if (updated.length > 0) {
@@ -1872,8 +1903,14 @@ export const MediaDetailScreen: React.FC<MediaDetailScreenProps> = ({
 
           {/* Bouton Icône Message / Commentaires */}
           <button
-            onClick={() => setActiveTab('commentaires')}
-            className={`p-2 rounded-xl transition-all shrink-0 border active:scale-95 ${
+            onClick={() => {
+              setActiveTab('commentaires');
+              setTimeout(() => {
+                commentsTabRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                if (currentUsername) commentInputRef.current?.focus();
+              }, 120);
+            }}
+            className={`px-2.5 py-2 rounded-xl flex items-center gap-1 transition-all shrink-0 border active:scale-95 cursor-pointer ${
               activeTab === 'commentaires'
                 ? 'bg-emerald-500/20 text-emerald-400 border-emerald-400/40'
                 : 'bg-[#141a26] text-slate-200 border-white/10 hover:border-white/20'
@@ -1881,6 +1918,7 @@ export const MediaDetailScreen: React.FC<MediaDetailScreenProps> = ({
             title="Commentaires"
           >
             <MessageSquare className="w-3.5 h-3.5" />
+            <span className="text-[11px] font-bold">{totalCommentsCount}</span>
           </button>
 
           {/* Sélecteur de Version Audio (sur la même ligne) */}
@@ -2018,8 +2056,8 @@ export const MediaDetailScreen: React.FC<MediaDetailScreenProps> = ({
           </div>
         )}
 
-        {/* 4. ONGLETS : "Pour vous" & "Commentaires (54)" AVEC POINT ROUGE */}
-        <div className="flex items-center gap-6 border-b border-white/10 pt-4">
+        {/* 4. ONGLETS : "Pour vous" & "Commentaires" */}
+        <div ref={commentsTabRef} className="flex items-center gap-6 border-b border-white/10 pt-4">
           <button
             onClick={() => setActiveTab('pour-vous')}
             className={`pb-2.5 text-sm font-extrabold transition-all relative ${
@@ -2038,7 +2076,7 @@ export const MediaDetailScreen: React.FC<MediaDetailScreenProps> = ({
               activeTab === 'commentaires' ? 'text-white' : 'text-slate-400 hover:text-slate-200'
             }`}
           >
-            <span>Commentaires ({comments.length})</span>
+            <span>Commentaires ({totalCommentsCount})</span>
             <span className="w-1.5 h-1.5 rounded-full bg-rose-500 shrink-0" />
             {activeTab === 'commentaires' && (
               <div className="absolute bottom-0 inset-x-0 h-0.5 bg-emerald-400 rounded-full" />
@@ -2160,58 +2198,105 @@ export const MediaDetailScreen: React.FC<MediaDetailScreenProps> = ({
           {/* ONGLET 2: "COMMENTAIRES" (SYSTÈME RÉACTIF DE COMMENTAIRES) */}
           {activeTab === 'commentaires' && (
             <div className="space-y-4 pt-1">
-              {/* Formulaire d'ajout de commentaire */}
-              <form onSubmit={handleAddComment} className="p-3 rounded-2xl bg-[#121824] border border-white/10 space-y-2.5">
-                <div className="flex items-center justify-between">
-                  <span className="text-xs font-bold text-slate-200">Votre avis</span>
-                  {/* Sélecteur d'étoiles */}
-                  <div className="flex items-center gap-1">
-                    {[1, 2, 3, 4, 5].map((star) => (
-                      <button
-                        type="button"
-                        key={star}
-                        onClick={() => setNewCommentRating(star)}
-                        className="p-0.5"
-                      >
-                        <Star
-                          className={`w-4 h-4 ${
-                            star <= newCommentRating
-                              ? 'text-amber-400 fill-current'
-                              : 'text-slate-600'
-                          }`}
-                        />
-                      </button>
-                    ))}
+              {/* Auth Gate OU Formulaire d'ajout de commentaire */}
+              {!currentUsername ? (
+                <div className="p-3.5 rounded-2xl bg-gradient-to-br from-[#161e2e] to-[#0f1420] border border-emerald-500/25 space-y-2.5">
+                  <div className="flex items-start gap-2.5">
+                    <div className="w-8 h-8 rounded-xl bg-emerald-500/15 border border-emerald-400/30 text-emerald-300 flex items-center justify-center shrink-0">
+                      <UserPlus className="w-4 h-4" />
+                    </div>
+                    <div className="min-w-0">
+                      <h4 className="text-xs font-black text-white">
+                        Inscrivez-vous gratuitement pour commenter
+                      </h4>
+                      <p className="text-[11px] text-slate-400 leading-snug mt-0.5">
+                        Connectez-vous ou créez un compte gratuit pour publier un avis et répondre aux autres membres.
+                      </p>
+                    </div>
                   </div>
-                </div>
-
-                {replyingTo && (
-                  <div className="flex items-center justify-between px-2.5 py-1 rounded-lg bg-emerald-500/15 border border-emerald-500/30 text-[11px] text-emerald-300">
-                    <span>Réponse à <strong>@{replyingTo.author}</strong></span>
-                    <button type="button" onClick={() => setReplyingTo(null)} className="text-slate-300 hover:text-white">
-                      <X className="w-3.5 h-3.5" />
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => onOpenAuth?.('register')}
+                      className="flex-1 py-2 px-3 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-black font-black text-[11px] flex items-center justify-center gap-1.5 active:scale-95 transition-all cursor-pointer"
+                    >
+                      <UserPlus className="w-3.5 h-3.5" />
+                      <span>S'inscrire gratuitement</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onOpenAuth?.('login')}
+                      className="py-2 px-3 rounded-xl bg-white/10 hover:bg-white/15 text-white font-bold text-[11px] flex items-center justify-center gap-1.5 active:scale-95 transition-all cursor-pointer"
+                    >
+                      <LogIn className="w-3.5 h-3.5" />
+                      <span>Connexion</span>
                     </button>
                   </div>
-                )}
-
-                <div className="flex gap-2">
-                  <input
-                    type="text"
-                    value={newCommentText}
-                    onChange={(e) => setNewCommentText(e.target.value)}
-                    placeholder={replyingTo ? `Répondre à @${replyingTo.author}...` : 'Écrivez un commentaire...'}
-                    className="flex-1 bg-black/50 border border-white/15 rounded-xl px-3 py-2 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-emerald-400"
-                  />
-                  <button
-                    type="submit"
-                    className="px-3.5 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-black font-black text-xs flex items-center justify-center shrink-0 active:scale-95 transition-all shadow-md"
-                  >
-                    <Send className="w-3.5 h-3.5" />
-                  </button>
                 </div>
-              </form>
+              ) : (
+                <form onSubmit={handleAddComment} className="p-3 rounded-2xl bg-[#121824] border border-white/10 space-y-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <div className="w-6 h-6 rounded-full bg-emerald-500/20 border border-emerald-400/30 text-emerald-300 flex items-center justify-center text-[10px] font-black shrink-0">
+                        {currentUsername.charAt(0).toUpperCase()}
+                      </div>
+                      <span className="text-xs font-bold text-slate-200 truncate">{currentUsername}</span>
+                    </div>
+                    {!replyingTo && (
+                      <div className="flex items-center gap-1 shrink-0">
+                        {[1, 2, 3, 4, 5].map((star) => (
+                          <button
+                            type="button"
+                            key={star}
+                            onClick={() => setNewCommentRating(star)}
+                            className="p-0.5 cursor-pointer"
+                          >
+                            <Star
+                              className={`w-4 h-4 ${
+                                star <= newCommentRating
+                                  ? 'text-amber-400 fill-current'
+                                  : 'text-slate-600'
+                              }`}
+                            />
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                  </div>
 
-              {/* Liste des vrais commentaires + réponses style TikTok */}
+                  {replyingTo && (
+                    <div className="flex items-center justify-between px-2.5 py-1 rounded-lg bg-emerald-500/15 border border-emerald-500/30 text-[11px] text-emerald-300">
+                      <span className="flex items-center gap-1.5 truncate">
+                        <CornerDownRight className="w-3 h-3 shrink-0" />
+                        <span>Réponse à <strong>@{replyingTo.author}</strong></span>
+                      </span>
+                      <button type="button" onClick={() => setReplyingTo(null)} className="text-slate-300 hover:text-white cursor-pointer">
+                        <X className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  )}
+
+                  <div className="flex gap-2">
+                    <input
+                      ref={commentInputRef}
+                      type="text"
+                      value={newCommentText}
+                      onChange={(e) => setNewCommentText(e.target.value)}
+                      placeholder={replyingTo ? `Répondre à @${replyingTo.author}...` : 'Écrivez un commentaire...'}
+                      className="flex-1 bg-black/50 border border-white/15 rounded-xl px-3 py-2 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-emerald-400"
+                    />
+                    <button
+                      type="submit"
+                      disabled={!newCommentText.trim()}
+                      className="px-3.5 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-black font-black text-xs flex items-center justify-center shrink-0 active:scale-95 transition-all shadow-md cursor-pointer disabled:opacity-40"
+                    >
+                      <Send className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                </form>
+              )}
+
+              {/* Liste des vrais commentaires + réponses imbriquées */}
               <div className="space-y-2.5">
                 {comments.length === 0 ? (
                   <p className="text-center py-6 text-xs text-slate-400">
@@ -2220,38 +2305,41 @@ export const MediaDetailScreen: React.FC<MediaDetailScreenProps> = ({
                 ) : (
                   comments.map((c) => (
                     <div key={c.id} className="p-3 rounded-2xl bg-[#0f141f] border border-white/5 space-y-2">
-                      <div className="flex items-center justify-between">
-                        <div className="flex items-center gap-2">
-                          <div className="w-6 h-6 rounded-full bg-emerald-500/20 text-emerald-300 flex items-center justify-center text-[10px] font-black">
-                            {c.author.charAt(0).toUpperCase()}
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-2 min-w-0">
+                          <div className="w-6 h-6 rounded-full bg-emerald-500/20 text-emerald-300 flex items-center justify-center text-[10px] font-black shrink-0">
+                            {(c.author || 'U').charAt(0).toUpperCase()}
                           </div>
-                          <div>
-                            <h5 className="text-xs font-bold text-white">{c.author}</h5>
+                          <div className="min-w-0">
+                            <h5 className="text-xs font-bold text-white truncate">{c.author}</h5>
                             <span className="text-[9.5px] text-slate-500">
                               {new Date(c.createdAt).toLocaleDateString('fr-FR')}
                             </span>
                           </div>
                         </div>
 
-                        <div className="flex items-center text-amber-400">
+                        <div className="flex items-center text-amber-400 shrink-0">
                           {Array.from({ length: c.rating || 5 }).map((_, i) => (
                             <Star key={i} className="w-2.5 h-2.5 fill-current" />
                           ))}
                         </div>
                       </div>
 
-                      <p className="text-xs text-slate-300 leading-relaxed">{c.text}</p>
+                      <p className="text-xs text-slate-200 leading-relaxed break-words">{c.text}</p>
 
                       <div className="flex items-center justify-between pt-0.5">
                         <button
-                          onClick={() => setReplyingTo({ id: c.id, author: c.author })}
-                          className="text-[11px] font-bold text-slate-400 hover:text-emerald-400"
+                          type="button"
+                          onClick={() => handleStartReply(c.id, c.author)}
+                          className="flex items-center gap-1 text-[11px] font-bold text-slate-400 hover:text-emerald-400 cursor-pointer"
                         >
-                          Répondre
+                          <CornerDownRight className="w-3 h-3" />
+                          <span>Répondre</span>
                         </button>
                         <button
+                          type="button"
                           onClick={() => handleToggleLike(c.id)}
-                          className="flex items-center gap-1 text-[11px] font-semibold text-slate-400 hover:text-emerald-400"
+                          className="flex items-center gap-1 text-[11px] font-semibold text-slate-400 hover:text-emerald-400 cursor-pointer"
                         >
                           <ThumbsUp className="w-3 h-3" />
                           <span>{c.likes || 0}</span>
@@ -2259,16 +2347,39 @@ export const MediaDetailScreen: React.FC<MediaDetailScreenProps> = ({
                       </div>
 
                       {Array.isArray(c.replies) && c.replies.length > 0 && (
-                        <div className="pl-3 ml-2 border-l border-white/10 space-y-2 pt-1">
+                        <div className="pl-3 ml-2 border-l-2 border-emerald-500/25 space-y-2 pt-1">
                           {c.replies.map((rep) => (
-                            <div key={rep.id} className="p-2 rounded-xl bg-black/30 space-y-1">
-                              <div className="flex items-center justify-between">
-                                <span className="text-[11px] font-bold text-cyan-300">{rep.author}</span>
-                                <span className="text-[9px] text-slate-500">
+                            <div key={rep.id} className="p-2.5 rounded-xl bg-black/30 border border-white/5 space-y-1.5">
+                              <div className="flex items-center justify-between gap-2">
+                                <div className="flex items-center gap-1.5 min-w-0">
+                                  <div className="w-5 h-5 rounded-full bg-indigo-500/20 text-indigo-300 flex items-center justify-center text-[9px] font-black shrink-0">
+                                    {(rep.author || 'U').charAt(0).toUpperCase()}
+                                  </div>
+                                  <span className="text-[11px] font-bold text-white truncate">{rep.author}</span>
+                                </div>
+                                <span className="text-[9px] text-slate-500 shrink-0">
                                   {new Date(rep.createdAt).toLocaleDateString('fr-FR')}
                                 </span>
                               </div>
-                              <p className="text-[11px] text-slate-300">{rep.text}</p>
+                              <p className="text-[11.5px] text-slate-300 leading-relaxed break-words">{rep.text}</p>
+                              <div className="flex items-center justify-between pt-0.5">
+                                <button
+                                  type="button"
+                                  onClick={() => handleStartReply(c.id, rep.author, `@${rep.author} `)}
+                                  className="flex items-center gap-1 text-[10.5px] font-bold text-slate-400 hover:text-emerald-400 cursor-pointer"
+                                >
+                                  <CornerDownRight className="w-2.5 h-2.5" />
+                                  <span>Répondre</span>
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => handleToggleLike(rep.id)}
+                                  className="flex items-center gap-1 text-[10.5px] font-semibold text-slate-400 hover:text-emerald-400 cursor-pointer"
+                                >
+                                  <ThumbsUp className="w-2.5 h-2.5" />
+                                  <span>{rep.likes || 0}</span>
+                                </button>
+                              </div>
                             </div>
                           ))}
                         </div>

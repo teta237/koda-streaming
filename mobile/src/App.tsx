@@ -1206,6 +1206,10 @@ export const App: React.FC = () => {
           adConfig={effectiveAdConfig}
           autoPlay={resumeAutoPlay}
           currentUsername={authUser?.username}
+          onOpenAuth={(mode) => {
+            setAccountAuthMode(mode);
+            setIsAccountDrawerOpen(true);
+          }}
         />
       );
     }
@@ -1311,6 +1315,10 @@ export const App: React.FC = () => {
               onOpenVip={() => setActiveTab('vip')}
               adConfig={effectiveAdConfig}
               currentUsername={authUser?.username}
+              onOpenAuth={(mode) => {
+                setAccountAuthMode(mode);
+                setIsAccountDrawerOpen(true);
+              }}
             />
           );
         }

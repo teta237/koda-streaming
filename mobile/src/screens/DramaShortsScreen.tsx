@@ -24,7 +24,10 @@ import {
   Send,
   Volume2,
   VolumeX,
-  Crown
+  Crown,
+  UserPlus,
+  LogIn,
+  CornerDownRight,
 } from 'lucide-react';
 import { ShareDramaModal } from '../components/ShareDramaModal';
 
@@ -37,6 +40,7 @@ interface DramaShortsScreenProps {
   onOpenVip: () => void;
   adConfig?: AdConfig;
   currentUsername?: string;
+  onOpenAuth?: (mode: 'login' | 'register') => void;
 }
 
 export const DramaShortsScreen: React.FC<DramaShortsScreenProps> = ({
@@ -48,6 +52,7 @@ export const DramaShortsScreen: React.FC<DramaShortsScreenProps> = ({
   onOpenVip,
   adConfig,
   currentUsername,
+  onOpenAuth,
 }) => {
   // Current Drama Index
   const initialIndex = Math.max(
@@ -739,11 +744,33 @@ export const DramaShortsScreen: React.FC<DramaShortsScreenProps> = ({
     }
   };
 
+  const totalCommentsCount = comments.reduce(
+    (acc, c) => acc + 1 + (Array.isArray(c.replies) ? c.replies.length : 0),
+    0
+  );
+
+  const handleStartReply = (parentId: string, targetAuthor: string, mentionPrefix?: string) => {
+    if (!currentUsername) {
+      setShowCommentSheet(false);
+      onOpenAuth?.('register');
+      return;
+    }
+    setReplyingTo({ id: parentId, author: targetAuthor });
+    if (mentionPrefix && !newComment.startsWith(mentionPrefix)) {
+      setNewComment(mentionPrefix);
+    }
+  };
+
   const handleAddComment = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!currentUsername) {
+      setShowCommentSheet(false);
+      onOpenAuth?.('register');
+      return;
+    }
     if (!newComment.trim() || !currentDrama?.id) return;
     const updated = await postRealComment(currentDrama.id, {
-      author: currentUsername || 'Visiteur',
+      author: currentUsername,
       text: newComment.trim(),
       rating: 5,
       parentId: replyingTo?.id,
@@ -1213,12 +1240,12 @@ export const DramaShortsScreen: React.FC<DramaShortsScreenProps> = ({
       {/* 8. COMMENTS BOTTOM SHEET (SLIDE-UP DRAWER) */}
       {showCommentSheet && (
         <div className="absolute inset-0 z-50 bg-black/70 backdrop-blur-sm flex flex-col justify-end">
-          <div className="w-full bg-[#111622] rounded-t-3xl border-t border-white/10 p-4 max-h-[60vh] flex flex-col space-y-3 animate-slideUp">
+          <div className="w-full bg-[#111622] rounded-t-3xl border-t border-white/10 p-4 max-h-[65vh] flex flex-col space-y-3 animate-slideUp">
             <div className="flex items-center justify-between pb-2 border-b border-white/10">
-              <h3 className="text-sm font-black text-white">Commentaires ({comments.length})</h3>
+              <h3 className="text-sm font-black text-white">Commentaires ({totalCommentsCount})</h3>
               <button
                 onClick={() => setShowCommentSheet(false)}
-                className="p-1 rounded-full bg-white/10 text-white"
+                className="p-1 rounded-full bg-white/10 text-white cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -1232,37 +1259,76 @@ export const DramaShortsScreen: React.FC<DramaShortsScreenProps> = ({
               ) : (
                 comments.map((c) => (
                   <div key={c.id} className="p-2.5 rounded-xl bg-white/5 space-y-1.5">
-                    <div className="flex items-center justify-between">
-                      <span className="text-xs font-bold text-rose-400">{c.author}</span>
-                      <span className="text-[10px] text-slate-500">
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-2 min-w-0">
+                        <div className="w-6 h-6 rounded-full bg-rose-500/20 text-rose-300 flex items-center justify-center text-[10px] font-black shrink-0">
+                          {(c.author || 'U').charAt(0).toUpperCase()}
+                        </div>
+                        <span className="text-xs font-bold text-white truncate">{c.author}</span>
+                      </div>
+                      <span className="text-[10px] text-slate-500 shrink-0">
                         {new Date(c.createdAt).toLocaleDateString('fr-FR')}
                       </span>
                     </div>
-                    <p className="text-xs text-slate-200">{c.text}</p>
+                    <p className="text-xs text-slate-200 break-words">{c.text}</p>
                     <div className="flex items-center justify-between pt-0.5">
                       <button
-                        onClick={() => setReplyingTo({ id: c.id, author: c.author })}
-                        className="text-[11px] font-bold text-slate-400 hover:text-rose-400"
+                        type="button"
+                        onClick={() => handleStartReply(c.id, c.author)}
+                        className="flex items-center gap-1 text-[11px] font-bold text-slate-400 hover:text-rose-400 cursor-pointer"
                       >
-                        Répondre
+                        <CornerDownRight className="w-3 h-3" />
+                        <span>Répondre</span>
                       </button>
                       <button
+                        type="button"
                         onClick={async () => {
                           if (!currentDrama?.id) return;
                           const updated = await likeRealComment(currentDrama.id, c.id);
                           if (updated.length > 0) setComments(updated);
                         }}
-                        className="text-[11px] font-bold text-slate-400 hover:text-rose-400"
+                        className="text-[11px] font-bold text-slate-400 hover:text-rose-400 cursor-pointer"
                       >
                         ♥ {c.likes || 0}
                       </button>
                     </div>
                     {Array.isArray(c.replies) && c.replies.length > 0 && (
-                      <div className="pl-3 ml-1 border-l border-white/10 space-y-1.5 pt-1">
+                      <div className="pl-3 ml-1 border-l-2 border-rose-500/25 space-y-1.5 pt-1">
                         {c.replies.map((rep) => (
-                          <div key={rep.id} className="p-2 rounded-lg bg-black/40 space-y-0.5">
-                            <span className="text-[11px] font-bold text-cyan-300">{rep.author}</span>
-                            <p className="text-[11px] text-slate-200">{rep.text}</p>
+                          <div key={rep.id} className="p-2 rounded-lg bg-black/40 space-y-1">
+                            <div className="flex items-center justify-between gap-2">
+                              <div className="flex items-center gap-1.5 min-w-0">
+                                <div className="w-5 h-5 rounded-full bg-cyan-500/20 text-cyan-300 flex items-center justify-center text-[9px] font-black shrink-0">
+                                  {(rep.author || 'U').charAt(0).toUpperCase()}
+                                </div>
+                                <span className="text-[11px] font-bold text-white truncate">{rep.author}</span>
+                              </div>
+                              <span className="text-[9px] text-slate-500 shrink-0">
+                                {new Date(rep.createdAt).toLocaleDateString('fr-FR')}
+                              </span>
+                            </div>
+                            <p className="text-[11px] text-slate-200 break-words">{rep.text}</p>
+                            <div className="flex items-center justify-between pt-0.5">
+                              <button
+                                type="button"
+                                onClick={() => handleStartReply(c.id, rep.author, `@${rep.author} `)}
+                                className="flex items-center gap-1 text-[10.5px] font-bold text-slate-400 hover:text-rose-400 cursor-pointer"
+                              >
+                                <CornerDownRight className="w-2.5 h-2.5" />
+                                <span>Répondre</span>
+                              </button>
+                              <button
+                                type="button"
+                                onClick={async () => {
+                                  if (!currentDrama?.id) return;
+                                  const updated = await likeRealComment(currentDrama.id, rep.id);
+                                  if (updated.length > 0) setComments(updated);
+                                }}
+                                className="text-[10.5px] font-bold text-slate-400 hover:text-rose-400 cursor-pointer"
+                              >
+                                ♥ {rep.likes || 0}
+                              </button>
+                            </div>
                           </div>
                         ))}
                       </div>
@@ -1272,30 +1338,68 @@ export const DramaShortsScreen: React.FC<DramaShortsScreenProps> = ({
               )}
             </div>
 
-            {replyingTo && (
-              <div className="flex items-center justify-between px-2.5 py-1 rounded-lg bg-rose-500/15 border border-rose-500/30 text-[11px] text-rose-300">
-                <span>Réponse à <strong>@{replyingTo.author}</strong></span>
-                <button type="button" onClick={() => setReplyingTo(null)} className="text-slate-300 hover:text-white">
-                  <X className="w-3.5 h-3.5" />
-                </button>
+            {!currentUsername ? (
+              <div className="p-3 rounded-xl bg-white/[0.04] border border-rose-500/25 space-y-2">
+                <p className="text-[11px] text-slate-300 leading-snug">
+                  <strong className="text-white">Inscrivez-vous gratuitement</strong> ou connectez-vous pour publier un commentaire et répondre.
+                </p>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowCommentSheet(false);
+                      onOpenAuth?.('register');
+                    }}
+                    className="flex-1 py-2 px-3 rounded-xl bg-rose-500 hover:bg-rose-400 text-black font-black text-[11px] flex items-center justify-center gap-1.5 cursor-pointer"
+                  >
+                    <UserPlus className="w-3.5 h-3.5" />
+                    <span>S'inscrire gratuitement</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowCommentSheet(false);
+                      onOpenAuth?.('login');
+                    }}
+                    className="py-2 px-3 rounded-xl bg-white/10 hover:bg-white/15 text-white font-bold text-[11px] flex items-center justify-center gap-1.5 cursor-pointer"
+                  >
+                    <LogIn className="w-3.5 h-3.5" />
+                    <span>Connexion</span>
+                  </button>
+                </div>
               </div>
-            )}
+            ) : (
+              <>
+                {replyingTo && (
+                  <div className="flex items-center justify-between px-2.5 py-1 rounded-lg bg-rose-500/15 border border-rose-500/30 text-[11px] text-rose-300">
+                    <span className="flex items-center gap-1.5 truncate">
+                      <CornerDownRight className="w-3 h-3 shrink-0" />
+                      <span>Réponse à <strong>@{replyingTo.author}</strong></span>
+                    </span>
+                    <button type="button" onClick={() => setReplyingTo(null)} className="text-slate-300 hover:text-white cursor-pointer">
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                )}
 
-            <form onSubmit={handleAddComment} className="flex gap-2 pt-2 border-t border-white/10">
-              <input
-                type="text"
-                value={newComment}
-                onChange={(e) => setNewComment(e.target.value)}
-                placeholder={replyingTo ? `Répondre à @${replyingTo.author}...` : 'Votre avis sur ce drama...'}
-                className="flex-1 bg-black/50 border border-white/15 rounded-xl px-3 py-2 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-rose-500"
-              />
-              <button
-                type="submit"
-                className="px-4 py-2 rounded-xl bg-rose-500 text-black font-black text-xs shrink-0 active:scale-95"
-              >
-                <Send className="w-3.5 h-3.5" />
-              </button>
-            </form>
+                <form onSubmit={handleAddComment} className="flex gap-2 pt-2 border-t border-white/10">
+                  <input
+                    type="text"
+                    value={newComment}
+                    onChange={(e) => setNewComment(e.target.value)}
+                    placeholder={replyingTo ? `Répondre à @${replyingTo.author}...` : `Commenter en tant que ${currentUsername}...`}
+                    className="flex-1 bg-black/50 border border-white/15 rounded-xl px-3 py-2 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-rose-500"
+                  />
+                  <button
+                    type="submit"
+                    disabled={!newComment.trim()}
+                    className="px-4 py-2 rounded-xl bg-rose-500 text-black font-black text-xs shrink-0 active:scale-95 cursor-pointer disabled:opacity-40"
+                  >
+                    <Send className="w-3.5 h-3.5" />
+                  </button>
+                </form>
+              </>
+            )}
           </div>
         </div>
       )}
