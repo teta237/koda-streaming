@@ -2191,8 +2191,9 @@ function prioritizeWorkingServers(servers: any[] = [], filterDown: boolean = fal
     else if (h.includes('lplaygo') || u.includes('lplaygo.') || h.includes('luplaylu') || u.includes('luplaylu.') || h.includes('lulustream') || u.includes('lulustream.') || h.includes('luluvid') || u.includes('luluvid.')) baseScore = 880;
     else if (h.includes('fsvid') || u.includes('fsvid.')) baseScore = 860;
     else if (h.includes('sibnet') || u.includes('sibnet.') || h.includes('sendvid') || u.includes('sendvid.')) baseScore = 830;
-    else if (h.includes('voe') || u.includes('voe.') || h.includes('vidara') || u.includes('vidara.')) baseScore = 790;
-    else if (h.includes('vidzy') || u.includes('vidzy.')) baseScore = STREAM_HOST_HEALTH['vidzy.org']?.healthy ? 720 : 5;
+    else if (h.includes('vidara') || u.includes('vidara.') || u.includes('vidaraa.')) baseScore = 925;
+    else if (h.includes('vidzy') || u.includes('vidzy.')) baseScore = STREAM_HOST_HEALTH['vidzy.org']?.healthy ? 920 : 5;
+    else if (h.includes('voe') || u.includes('voe.')) baseScore = 790;
     else if (u.includes('fsprotect.link')) baseScore = 5;
     else if (u.startsWith('http')) baseScore = 500;
 
@@ -2950,7 +2951,8 @@ async function refreshStreamHostHealth() {
   _isRefreshingHostHealth = true;
   try {
     const samplesByHost = new Map<string, string[]>();
-    const catalog = readCatalogDb();
+    // Scan newest items first (up to 12 diverse URLs per host) so 3 old expired files don't mark an active host DOWN
+    const catalog = [...readCatalogDb()].reverse();
     for (const it of catalog) {
       if (it?.isPublished === false) continue;
       const srvs = [...(Array.isArray(it.servers) ? it.servers : []), ...(Array.isArray(it.seasons?.[0]?.episodes?.[0]?.servers) ? it.seasons[0].episodes[0].servers : [])];
@@ -2962,10 +2964,11 @@ async function refreshStreamHostHealth() {
           const familyMatch =
             low.includes(host) ||
             (host === 'kokoflix.lol' && (low.includes('sufgbva.') || low.includes('pioqthn.'))) ||
+            (host === 'vidara.to' && (low.includes('vidara.') || low.includes('vidaraa.'))) ||
             (host === 'uqload.vc' && low.includes('uqload.'));
           if (familyMatch) {
             const arr = samplesByHost.get(host) || [];
-            if (arr.length < 3 && !arr.includes(u)) {
+            if (arr.length < 12 && !arr.includes(u)) {
               arr.push(u);
               samplesByHost.set(host, arr);
             }
@@ -13702,9 +13705,10 @@ async function resolveStreamFromEmbed(rawEmbedUrl: string): Promise<{ streamUrl:
       };
 
       const directSrcMatch =
-        html.match(/sources:\s*\[\{\s*src:\s*["'](https?:\/\/[^"']+\.m3u8[^"']*)["']/i) ||
-        html.match(/\bvar\s+RU\s*=\s*["'](https?:\/\/[^"']+\.m3u8[^"']*)["']/i);
-      if (directSrcMatch) return saveVidzy(directSrcMatch[1]);
+        html.match(/\bSRC\s*=\s*["'](https?:\\?\/\\?\/[^"']+\.m3u8[^"']*)["']/i) ||
+        html.match(/sources:\s*\[\{\s*src:\s*["'](https?:\\?\/\\?\/[^"']+\.m3u8[^"']*)["']/i) ||
+        html.match(/\bvar\s+RU\s*=\s*["'](https?:\\?\/\\?\/[^"']+\.m3u8[^"']*)["']/i);
+      if (directSrcMatch) return saveVidzy(directSrcMatch[1].replace(/\\\//g, '/'));
 
       const scriptRegex = /<script[^>]*>([\s\S]*?)<\/script>/gi;
       let sMatch;
@@ -14097,7 +14101,14 @@ app.get(['/api/stream-url', '/api/resolve-stream'], async (req, res) => {
       }
     }
     const proxyPath = result.proxyUrl || `/api/proxy-stream?url=${encodeURIComponent(result.streamUrl)}`;
-    const preferProxy = Boolean(result.streamUrl.includes('92.4.142.34') || /[?&]i=92\.4\b/i.test(result.streamUrl));
+    const isVidzySignedHls =
+      result.host === 'vidzy' ||
+      (result.streamUrl.includes('vidzy.') && result.streamUrl.includes('.m3u8') && result.streamUrl.includes('s='));
+    const preferProxy = Boolean(
+      isVidzySignedHls ||
+      result.streamUrl.includes('92.4.142.34') ||
+      /[?&]i=92\.4\b/i.test(result.streamUrl)
+    );
     return res.json({
       success: true,
       playable: true,
@@ -14215,8 +14226,11 @@ app.get(['/api/proxy-stream', '/proxy-stream'], async (req, res) => {
           if (trimmed.includes('URI="')) {
             return trimmed.replace(/URI="([^"]+)"/, (_, uri) => {
               try {
-                const abs = new URL(uri, finalTarget).href;
-                return `URI="/api/proxy-stream?url=${encodeURIComponent(abs)}${refSuffix}"`;
+                const abs = new URL(uri, finalTarget);
+                if (!abs.search && finalParsed.search) {
+                  abs.search = finalParsed.search;
+                }
+                return `URI="/api/proxy-stream?url=${encodeURIComponent(abs.href)}${refSuffix}"`;
               } catch {
                 return `URI="${uri}"`;
               }
