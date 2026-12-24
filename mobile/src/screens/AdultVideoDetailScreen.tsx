@@ -26,6 +26,7 @@ import {
   UserPlus,
   LogIn,
   CornerDownRight,
+  Megaphone,
 } from 'lucide-react';
 import Hls from 'hls.js';
 import { Capacitor } from '@capacitor/core';
@@ -595,6 +596,7 @@ export const AdultVideoDetailScreen: React.FC<AdultVideoDetailScreenProps> = ({
     e?.stopPropagation();
     const nextFs = !isFullscreen;
     setIsFullscreen(nextFs);
+    if (nextFs) setTickerDismissed(false);
     const el = playerContainerRef.current;
     try {
       if (nextFs && el?.requestFullscreen) {
@@ -607,16 +609,36 @@ export const AdultVideoDetailScreen: React.FC<AdultVideoDetailScreenProps> = ({
   };
 
   useEffect(() => {
+    const syncFsState = () => {
+      const docFs = Boolean(
+        document.fullscreenElement || (document as any).webkitFullscreenElement
+      );
+      const isLandscape = window.innerWidth > window.innerHeight && window.innerWidth >= 500;
+      const nextFs = docFs || isLandscape;
+      setIsFullscreen((prev) => {
+        if (!prev && nextFs) setTickerDismissed(false);
+        return nextFs;
+      });
+    };
     const onFsChange = () => {
-      const fs = Boolean(document.fullscreenElement);
-      setIsFullscreen(fs);
-      if (!fs) {
+      const fs = Boolean(
+        document.fullscreenElement || (document as any).webkitFullscreenElement
+      );
+      if (!fs && window.innerWidth <= window.innerHeight) {
+        setIsFullscreen(false);
         setNativeOrientation('portrait').catch(() => {});
+      } else if (fs) {
+        setIsFullscreen(true);
+        setTickerDismissed(false);
       }
     };
     document.addEventListener('fullscreenchange', onFsChange);
+    document.addEventListener('webkitfullscreenchange', onFsChange);
+    window.addEventListener('resize', syncFsState);
     return () => {
       document.removeEventListener('fullscreenchange', onFsChange);
+      document.removeEventListener('webkitfullscreenchange', onFsChange);
+      window.removeEventListener('resize', syncFsState);
       setNativeOrientation('portrait').catch(() => {});
     };
   }, []);
@@ -1038,7 +1060,7 @@ export const AdultVideoDetailScreen: React.FC<AdultVideoDetailScreenProps> = ({
         {showEndScreen && !isExoVastActive && similarVideos.length > 0 && (
           <div
             onClick={(e) => e.stopPropagation()}
-            className="absolute inset-0 z-35 bg-black/92 backdrop-blur-sm p-2.5 flex flex-col justify-between gap-2 overflow-hidden"
+            className="absolute inset-0 z-[35] bg-black/92 backdrop-blur-sm p-2.5 flex flex-col justify-between gap-2 overflow-hidden"
           >
             <div className="flex items-center justify-between px-0.5">
               <span className="text-[11px] font-black uppercase tracking-wider text-white">
@@ -1089,41 +1111,51 @@ export const AdultVideoDetailScreen: React.FC<AdultVideoDetailScreenProps> = ({
           !isVip &&
           adConfig?.enabled &&
           adConfig?.bottomOverlay?.enabled &&
-          adConfig?.bottomOverlay?.text && (
-            <div
-              onClick={(e) => e.stopPropagation()}
-              className="absolute bottom-11 left-3 z-45 max-w-[88%] flex items-center gap-2 px-3 py-1.5 rounded-xl bg-black/90 border border-white/15 shadow-2xl backdrop-blur-md"
-            >
-              <Sparkles className="w-3.5 h-3.5 text-amber-400 shrink-0" />
-              <span className="text-[11px] font-semibold text-white/95 truncate">
-                Sponsorisé • {adConfig.bottomOverlay.text.replace(/MovieBox/gi, 'Koda')}
-              </span>
-              {adConfig.bottomOverlay.linkText && (
-                <a
-                  href={adConfig.bottomOverlay.targetUrl || '#'}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  onClick={(e) => {
-                    if (!adConfig.bottomOverlay?.targetUrl) {
-                      e.preventDefault();
-                      onOpenVip?.();
-                    }
-                  }}
-                  className="text-[11px] font-black text-amber-400 hover:text-amber-300 shrink-0 whitespace-nowrap"
-                >
-                  {adConfig.bottomOverlay.linkText}
-                </a>
-              )}
-              <button
-                type="button"
-                onClick={() => setTickerDismissed(true)}
-                className="p-0.5 text-slate-400 hover:text-white cursor-pointer shrink-0"
-                aria-label="Fermer"
+          adConfig?.bottomOverlay?.text && (() => {
+            const rawText = adConfig.bottomOverlay.text.replace(/MovieBox/gi, 'Koda').trim();
+            const displayText = /^sponsoris/i.test(rawText) ? rawText : `Sponsorisé • ${rawText}`;
+            return (
+              <div
+                onClick={(e) => e.stopPropagation()}
+                className={`absolute left-3 sm:left-5 z-[60] pointer-events-auto max-w-[90%] flex items-center gap-2.5 px-3.5 py-2 rounded-xl bg-black/90 border border-white/15 shadow-2xl backdrop-blur-md transition-all duration-300 ${
+                  showControls ? 'bottom-14' : 'bottom-4'
+                }`}
               >
-                <X className="w-3.5 h-3.5" />
-              </button>
-            </div>
-          )}
+                <Megaphone className="w-4 h-4 text-amber-400 shrink-0" />
+                <span className="text-[11px] sm:text-xs font-semibold text-white/95 truncate">
+                  {displayText}
+                </span>
+                {adConfig.bottomOverlay.linkText && (
+                  <a
+                    href={adConfig.bottomOverlay.targetUrl || '#'}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      if (!adConfig.bottomOverlay?.targetUrl) {
+                        e.preventDefault();
+                        onOpenVip?.();
+                      }
+                    }}
+                    className="text-[11px] sm:text-xs font-black text-amber-400 hover:text-amber-300 shrink-0 whitespace-nowrap ml-0.5"
+                  >
+                    {adConfig.bottomOverlay.linkText}
+                  </a>
+                )}
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setTickerDismissed(true);
+                  }}
+                  className="p-0.5 text-slate-400 hover:text-white cursor-pointer shrink-0 ml-1"
+                  aria-label="Fermer"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            );
+          })()}
 
         {/* Controls Overlay: visible 3s on Play, fades out, reappears ONLY on tap */}
         <div

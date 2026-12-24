@@ -68,6 +68,7 @@ import {
   UserPlus,
   LogIn,
   CornerDownRight,
+  Megaphone,
 } from 'lucide-react';
 
 interface MediaDetailScreenProps {
@@ -1254,6 +1255,7 @@ export const MediaDetailScreen: React.FC<MediaDetailScreenProps> = ({
         }
         await setNativeOrientation('landscape');
         setIsFullscreen(true);
+        setTickerDismissed(false);
       } else {
         (window as any).AndroidFullscreen?.exitFullscreen?.();
         if (document.fullscreenElement) {
@@ -1272,19 +1274,37 @@ export const MediaDetailScreen: React.FC<MediaDetailScreenProps> = ({
   };
 
   useEffect(() => {
+    const syncFsState = () => {
+      const docFs = Boolean(
+        document.fullscreenElement || (document as any).webkitFullscreenElement
+      );
+      const isLandscape = window.innerWidth > window.innerHeight && window.innerWidth >= 500;
+      const nextFs = docFs || isLandscape;
+      setIsFullscreen((prev) => {
+        if (!prev && nextFs) setTickerDismissed(false);
+        return nextFs;
+      });
+    };
     const handleFsChange = () => {
-      const isFs = !!document.fullscreenElement;
-      if (!isFs) {
+      const isFs = Boolean(
+        document.fullscreenElement || (document as any).webkitFullscreenElement
+      );
+      if (!isFs && window.innerWidth <= window.innerHeight) {
         setIsFullscreen(false);
         (window as any).AndroidFullscreen?.exitFullscreen?.();
         setNativeOrientation('portrait');
-      } else {
+      } else if (isFs) {
         setIsFullscreen(true);
+        setTickerDismissed(false);
       }
     };
     document.addEventListener('fullscreenchange', handleFsChange);
+    document.addEventListener('webkitfullscreenchange', handleFsChange);
+    window.addEventListener('resize', syncFsState);
     return () => {
       document.removeEventListener('fullscreenchange', handleFsChange);
+      document.removeEventListener('webkitfullscreenchange', handleFsChange);
+      window.removeEventListener('resize', syncFsState);
       (window as any).AndroidFullscreen?.exitFullscreen?.();
       setNativeOrientation('portrait');
     };
@@ -1946,45 +1966,55 @@ export const MediaDetailScreen: React.FC<MediaDetailScreenProps> = ({
           !isVip &&
           adConfig?.enabled &&
           adConfig?.bottomOverlay?.enabled &&
-          adConfig?.bottomOverlay?.text && (
-            <div
-              onClick={(e) => e.stopPropagation()}
-              className="absolute bottom-11 left-3 z-45 max-w-[88%] flex items-center gap-2 px-3 py-1.5 rounded-xl bg-black/90 border border-white/15 shadow-2xl backdrop-blur-md"
-            >
-              <Sparkles className="w-3.5 h-3.5 text-amber-400 shrink-0" />
-              <span className="text-[11px] font-semibold text-white/95 truncate">
-                Sponsorisé • {adConfig.bottomOverlay.text.replace(/MovieBox/gi, 'Koda')}
-              </span>
-              {adConfig.bottomOverlay.linkText && (
-                <a
-                  href={adConfig.bottomOverlay.targetUrl || '#'}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  onClick={(e) => {
-                    if (!adConfig.bottomOverlay?.targetUrl) {
-                      e.preventDefault();
-                      onOpenVip?.();
-                    }
-                  }}
-                  className="text-[11px] font-black text-amber-400 hover:text-amber-300 shrink-0 whitespace-nowrap"
-                >
-                  {adConfig.bottomOverlay.linkText}
-                </a>
-              )}
-              <button
-                type="button"
-                onClick={() => setTickerDismissed(true)}
-                className="p-0.5 text-slate-400 hover:text-white cursor-pointer shrink-0"
-                aria-label="Fermer"
+          adConfig?.bottomOverlay?.text && (() => {
+            const rawText = adConfig.bottomOverlay.text.replace(/MovieBox/gi, 'Koda').trim();
+            const displayText = /^sponsoris/i.test(rawText) ? rawText : `Sponsorisé • ${rawText}`;
+            return (
+              <div
+                onClick={(e) => e.stopPropagation()}
+                className={`absolute left-3 sm:left-5 z-[60] pointer-events-auto max-w-[90%] flex items-center gap-2.5 px-3.5 py-2 rounded-xl bg-black/90 border border-white/15 shadow-2xl backdrop-blur-md transition-all duration-300 ${
+                  showControls || !hasStarted ? 'bottom-14' : 'bottom-4'
+                }`}
               >
-                <X className="w-3.5 h-3.5" />
-              </button>
-            </div>
-          )}
+                <Megaphone className="w-4 h-4 text-amber-400 shrink-0" />
+                <span className="text-[11px] sm:text-xs font-semibold text-white/95 truncate">
+                  {displayText}
+                </span>
+                {adConfig.bottomOverlay.linkText && (
+                  <a
+                    href={adConfig.bottomOverlay.targetUrl || '#'}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      if (!adConfig.bottomOverlay?.targetUrl) {
+                        e.preventDefault();
+                        onOpenVip?.();
+                      }
+                    }}
+                    className="text-[11px] sm:text-xs font-black text-amber-400 hover:text-amber-300 shrink-0 whitespace-nowrap ml-0.5"
+                  >
+                    {adConfig.bottomOverlay.linkText}
+                  </a>
+                )}
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setTickerDismissed(true);
+                  }}
+                  className="p-0.5 text-slate-400 hover:text-white cursor-pointer shrink-0 ml-1"
+                  aria-label="Fermer"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            );
+          })()}
 
         {/* MINIMAL AD COUNTDOWN (BACK-OFFICE PRE-ROLL CONFIG) */}
         {isAdActive && !activeVastUrl && !isVip && adConfig?.enabled && (
-          <div className="absolute inset-0 z-45 bg-black/95 flex flex-col items-center justify-center p-4 text-center">
+          <div className="absolute inset-0 z-[50] bg-black/95 flex flex-col items-center justify-center p-4 text-center">
             {adConfig?.preRoll?.poster && (
               <img
                 src={adConfig.preRoll.poster}
