@@ -1458,6 +1458,11 @@ export const App: React.FC = () => {
               isVip={isVip}
               adConfig={effectiveAdultAdConfig}
               adultProConfig={adultPinStatus}
+              currentUser={authUser ? { id: authUser.id, username: authUser.username, email: authUser.email } : null}
+              onOpenAuth={(mode) => {
+                setAccountAuthMode(mode);
+                setIsAccountDrawerOpen(true);
+              }}
               onBack={() => setSelectedAdultVideo(null)}
               onSelectVideo={(nextVid) => setSelectedAdultVideo(nextVid)}
               onOpenVip={() => {

@@ -21,6 +21,11 @@ import {
   AlertCircle,
   Sparkles,
   X,
+  ChevronDown,
+  ChevronUp,
+  UserPlus,
+  LogIn,
+  CornerDownRight,
 } from 'lucide-react';
 import Hls from 'hls.js';
 import { Capacitor } from '@capacitor/core';
@@ -74,6 +79,12 @@ interface AdultVideoDetailScreenProps {
     proTitle?: string;
     proMessage?: string;
   };
+  currentUser?: {
+    id: string;
+    username: string;
+    email?: string;
+  } | null;
+  onOpenAuth?: (mode: 'login' | 'register') => void;
   onBack: () => void;
   onSelectVideo: (nextVideo: AdultVideoItem) => void;
   onOpenVip?: () => void;
@@ -95,6 +106,8 @@ export const AdultVideoDetailScreen: React.FC<AdultVideoDetailScreenProps> = ({
   isVip = false,
   adConfig,
   adultProConfig,
+  currentUser = null,
+  onOpenAuth,
   onBack,
   onSelectVideo,
   onOpenVip,
@@ -186,10 +199,16 @@ export const AdultVideoDetailScreen: React.FC<AdultVideoDetailScreenProps> = ({
 
   // Comments synced with backend /api/comments/:mediaId
   const [comments, setComments] = useState<RealComment[]>([]);
+  const [showCommentsPanel, setShowCommentsPanel] = useState<boolean>(false);
   const [newCommentText, setNewCommentText] = useState<string>('');
   const [newCommentRating, setNewCommentRating] = useState<number>(5);
   const [replyingTo, setReplyingTo] = useState<{ id: string; author: string } | null>(null);
   const [isSubmittingComment, setIsSubmittingComment] = useState<boolean>(false);
+
+  const totalCommentsCount = useMemo(
+    () => comments.reduce((acc, c) => acc + 1 + (Array.isArray(c.replies) ? c.replies.length : 0), 0),
+    [comments]
+  );
 
   // Similar Videos (>= 9, diversified across categories) — hydrate immediately from fallbackVideos so covers load at t=0ms
   const [similarVideos, setSimilarVideos] = useState<AdultVideoItem[]>(() =>
@@ -246,6 +265,8 @@ export const AdultVideoDetailScreen: React.FC<AdultVideoDetailScreenProps> = ({
   // Load real comments for this adult video
   useEffect(() => {
     let cancelled = false;
+    setShowCommentsPanel(false);
+    setReplyingTo(null);
     fetchRealComments(video.id)
       .then((list) => {
         if (!cancelled) setComments(list);
@@ -639,20 +660,47 @@ export const AdultVideoDetailScreen: React.FC<AdultVideoDetailScreenProps> = ({
   };
 
   const handleFocusComments = () => {
-    commentSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-    setTimeout(() => commentInputRef.current?.focus(), 320);
+    setShowCommentsPanel((prev) => {
+      const next = !prev;
+      if (next) {
+        setTimeout(() => {
+          commentSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+          if (currentUser?.username) commentInputRef.current?.focus();
+        }, 120);
+      }
+      return next;
+    });
+  };
+
+  const handleStartReply = (parentId: string, targetAuthor: string, mentionPrefix?: string) => {
+    if (!currentUser?.username) {
+      showToast('Inscrivez-vous gratuitement pour répondre');
+      onOpenAuth?.('register');
+      return;
+    }
+    setShowCommentsPanel(true);
+    setReplyingTo({ id: parentId, author: targetAuthor });
+    if (mentionPrefix && !newCommentText.startsWith(mentionPrefix)) {
+      setNewCommentText(mentionPrefix);
+    }
+    setTimeout(() => commentInputRef.current?.focus(), 100);
   };
 
   const handleSubmitComment = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!currentUser?.username) {
+      showToast('Connectez-vous ou inscrivez-vous gratuitement pour commenter');
+      onOpenAuth?.('register');
+      return;
+    }
     const text = newCommentText.trim();
     if (!text || isSubmittingComment) return;
     setIsSubmittingComment(true);
     try {
       const updated = await postRealComment(video.id, {
-        author: 'Membre Koda',
+        author: currentUser.username,
         text,
-        rating: newCommentRating,
+        rating: replyingTo ? 5 : newCommentRating,
         parentId: replyingTo?.id,
       });
       if (updated && updated.length > 0) {
@@ -660,7 +708,7 @@ export const AdultVideoDetailScreen: React.FC<AdultVideoDetailScreenProps> = ({
       }
       setNewCommentText('');
       setReplyingTo(null);
-      showToast('Commentaire publié');
+      showToast(replyingTo ? 'Réponse publiée' : 'Commentaire publié');
     } catch {
       showToast('Impossible de publier le commentaire');
     } finally {
@@ -1039,12 +1087,246 @@ export const AdultVideoDetailScreen: React.FC<AdultVideoDetailScreenProps> = ({
           <button
             type="button"
             onClick={handleFocusComments}
-            className="flex items-center justify-center gap-1 py-2 px-2.5 rounded-xl bg-[#141a26] text-slate-200 border border-white/10 hover:border-emerald-400/40 active:scale-95 transition-all text-[11px] font-bold cursor-pointer"
+            className={`flex items-center justify-center gap-1 py-2 px-2.5 rounded-xl border active:scale-95 transition-all text-[11px] font-bold cursor-pointer ${
+              showCommentsPanel
+                ? 'bg-emerald-500/20 text-emerald-300 border-emerald-400/50'
+                : 'bg-[#141a26] text-slate-200 border-white/10 hover:border-emerald-400/40'
+            }`}
             title="Commentaires"
           >
             <MessageSquare className="w-3.5 h-3.5 text-emerald-400" />
-            <span>{comments.length}</span>
+            <span>{totalCommentsCount}</span>
           </button>
+        </div>
+
+        {/* COMPACT COMMENTS BAR & SEAMLESS PANEL RIGHT BELOW VIDEO (NO SCROLLING PAST SIMILAR VIDEOS) */}
+        <div ref={commentSectionRef} className="rounded-2xl bg-[#111622] border border-white/10 overflow-hidden">
+          <button
+            type="button"
+            onClick={() => setShowCommentsPanel((v) => !v)}
+            className="w-full px-3.5 py-2.5 flex items-center justify-between gap-2 text-left hover:bg-white/[0.03] transition-colors cursor-pointer"
+          >
+            <div className="min-w-0 flex-1">
+              <div className="flex items-center gap-2">
+                <MessageSquare className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                <span className="text-xs font-black text-white">
+                  Commentaires
+                </span>
+                <span className="text-[11px] font-bold text-slate-400">
+                  ({totalCommentsCount})
+                </span>
+              </div>
+              {!showCommentsPanel && (
+                <p className="mt-1 text-[11px] text-slate-400 truncate">
+                  {comments.length > 0
+                    ? `${comments[0].author} : ${comments[0].text}`
+                    : 'Appuyez pour voir ou publier un commentaire...'}
+                </p>
+              )}
+            </div>
+            <div className="shrink-0 w-7 h-7 rounded-full bg-white/5 flex items-center justify-center text-slate-300">
+              {showCommentsPanel ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
+            </div>
+          </button>
+
+          {showCommentsPanel && (
+            <div className="px-3.5 pb-3.5 pt-1 border-t border-white/10 space-y-3">
+              {/* Auth Gate OR Authenticated Comment Form */}
+              {!currentUser?.username ? (
+                <div className="p-3.5 rounded-xl bg-gradient-to-br from-[#161e2e] to-[#0f1420] border border-emerald-500/25 space-y-2.5">
+                  <div className="flex items-start gap-2.5">
+                    <div className="w-8 h-8 rounded-xl bg-emerald-500/15 border border-emerald-400/30 text-emerald-300 flex items-center justify-center shrink-0">
+                      <UserPlus className="w-4 h-4" />
+                    </div>
+                    <div className="min-w-0">
+                      <h4 className="text-xs font-black text-white">
+                        Inscrivez-vous gratuitement pour commenter
+                      </h4>
+                      <p className="text-[11px] text-slate-400 leading-snug mt-0.5">
+                        Connectez-vous ou créez un compte gratuit pour publier un commentaire et répondre aux autres membres.
+                      </p>
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => onOpenAuth?.('register')}
+                      className="flex-1 py-2 px-3 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-black font-black text-[11px] flex items-center justify-center gap-1.5 active:scale-95 transition-all cursor-pointer"
+                    >
+                      <UserPlus className="w-3.5 h-3.5" />
+                      <span>S'inscrire gratuitement</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onOpenAuth?.('login')}
+                      className="py-2 px-3 rounded-xl bg-white/10 hover:bg-white/15 text-white font-bold text-[11px] flex items-center justify-center gap-1.5 active:scale-95 transition-all cursor-pointer"
+                    >
+                      <LogIn className="w-3.5 h-3.5" />
+                      <span>Connexion</span>
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <form onSubmit={handleSubmitComment} className="p-2.5 rounded-xl bg-black/35 border border-white/10 space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <div className="w-6 h-6 rounded-full bg-emerald-500/20 border border-emerald-400/30 text-emerald-300 flex items-center justify-center text-[10px] font-black shrink-0">
+                        {currentUser.username.charAt(0).toUpperCase()}
+                      </div>
+                      <span className="text-[11px] font-bold text-slate-200 truncate">
+                        {currentUser.username}
+                      </span>
+                    </div>
+                    {!replyingTo && (
+                      <div className="flex items-center gap-0.5 shrink-0">
+                        {[1, 2, 3, 4, 5].map((star) => (
+                          <button
+                            type="button"
+                            key={star}
+                            onClick={() => setNewCommentRating(star)}
+                            className="p-0.5 cursor-pointer"
+                          >
+                            <Star
+                              className={`w-3.5 h-3.5 ${
+                                star <= newCommentRating ? 'text-amber-400 fill-current' : 'text-slate-600'
+                              }`}
+                            />
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+
+                  {replyingTo && (
+                    <div className="flex items-center justify-between px-2.5 py-1 rounded-lg bg-emerald-500/15 border border-emerald-500/30 text-[11px] text-emerald-300">
+                      <span className="flex items-center gap-1.5 truncate">
+                        <CornerDownRight className="w-3 h-3 shrink-0" />
+                        <span>
+                          Réponse à <strong>@{replyingTo.author}</strong>
+                        </span>
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setReplyingTo(null)}
+                        className="text-slate-300 hover:text-white cursor-pointer"
+                      >
+                        <X className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  )}
+
+                  <div className="flex gap-2">
+                    <input
+                      ref={commentInputRef}
+                      type="text"
+                      value={newCommentText}
+                      onChange={(e) => setNewCommentText(e.target.value)}
+                      placeholder={replyingTo ? `Répondre à @${replyingTo.author}...` : 'Écrire un commentaire...'}
+                      className="flex-1 bg-[#0b0f18] border border-white/15 rounded-xl px-3 py-2 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-emerald-400"
+                    />
+                    <button
+                      type="submit"
+                      disabled={isSubmittingComment || !newCommentText.trim()}
+                      className="px-3.5 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-black font-black text-xs flex items-center justify-center shrink-0 active:scale-95 transition-all cursor-pointer disabled:opacity-40"
+                    >
+                      <Send className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                </form>
+              )}
+
+              {/* Comments & Nested Replies List */}
+              <div className="space-y-2.5 max-h-[420px] overflow-y-auto pr-0.5">
+                {comments.length === 0 ? (
+                  <p className="text-center py-4 text-xs text-slate-400">
+                    Aucun commentaire pour le moment. Soyez le premier à donner votre avis !
+                  </p>
+                ) : (
+                  comments.map((c) => (
+                    <div key={c.id} className="p-3 rounded-xl bg-[#0b0f18] border border-white/5 space-y-2">
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-2 min-w-0">
+                          <div className="w-6 h-6 rounded-full bg-emerald-500/20 text-emerald-300 flex items-center justify-center text-[10px] font-black shrink-0">
+                            {(c.author || 'U').charAt(0).toUpperCase()}
+                          </div>
+                          <div className="min-w-0">
+                            <h5 className="text-xs font-bold text-white truncate">{c.author}</h5>
+                            <span className="text-[9.5px] text-slate-500">
+                              {new Date(c.createdAt).toLocaleDateString('fr-FR')}
+                            </span>
+                          </div>
+                        </div>
+                        <div className="flex items-center text-amber-400 shrink-0">
+                          {Array.from({ length: c.rating || 5 }).map((_, i) => (
+                            <Star key={i} className="w-2.5 h-2.5 fill-current" />
+                          ))}
+                        </div>
+                      </div>
+                      <p className="text-xs text-slate-200 leading-relaxed break-words">{c.text}</p>
+                      <div className="flex items-center justify-between pt-0.5">
+                        <button
+                          type="button"
+                          onClick={() => handleStartReply(c.id, c.author)}
+                          className="flex items-center gap-1 text-[11px] font-bold text-slate-400 hover:text-emerald-400 cursor-pointer"
+                        >
+                          <CornerDownRight className="w-3 h-3" />
+                          <span>Répondre</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleLikeComment(c.id)}
+                          className="flex items-center gap-1 text-[11px] font-semibold text-slate-400 hover:text-emerald-400 cursor-pointer"
+                        >
+                          <ThumbsUp className="w-3 h-3" />
+                          <span>{c.likes || 0}</span>
+                        </button>
+                      </div>
+
+                      {/* Threaded Replies */}
+                      {Array.isArray(c.replies) && c.replies.length > 0 && (
+                        <div className="mt-2 pl-3 ml-2 border-l-2 border-emerald-500/25 space-y-2">
+                          {c.replies.map((rep) => (
+                            <div key={rep.id} className="p-2.5 rounded-lg bg-white/[0.03] border border-white/5 space-y-1.5">
+                              <div className="flex items-center justify-between gap-2">
+                                <div className="flex items-center gap-1.5 min-w-0">
+                                  <div className="w-5 h-5 rounded-full bg-indigo-500/20 text-indigo-300 flex items-center justify-center text-[9px] font-black shrink-0">
+                                    {(rep.author || 'U').charAt(0).toUpperCase()}
+                                  </div>
+                                  <span className="text-[11px] font-bold text-white truncate">{rep.author}</span>
+                                  <span className="text-[9px] text-slate-500 shrink-0">
+                                    {new Date(rep.createdAt).toLocaleDateString('fr-FR')}
+                                  </span>
+                                </div>
+                              </div>
+                              <p className="text-[11.5px] text-slate-300 leading-relaxed break-words">{rep.text}</p>
+                              <div className="flex items-center justify-between pt-0.5">
+                                <button
+                                  type="button"
+                                  onClick={() => handleStartReply(c.id, rep.author, `@${rep.author} `)}
+                                  className="flex items-center gap-1 text-[10.5px] font-bold text-slate-400 hover:text-emerald-400 cursor-pointer"
+                                >
+                                  <CornerDownRight className="w-2.5 h-2.5" />
+                                  <span>Répondre</span>
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => handleLikeComment(rep.id)}
+                                  className="flex items-center gap-1 text-[10.5px] font-semibold text-slate-400 hover:text-emerald-400 cursor-pointer"
+                                >
+                                  <ThumbsUp className="w-2.5 h-2.5" />
+                                  <span>{rep.likes || 0}</span>
+                                </button>
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  ))
+                )}
+              </div>
+            </div>
+          )}
         </div>
 
         {/* Inline Download Progress Indicator */}
@@ -1136,120 +1418,8 @@ export const AdultVideoDetailScreen: React.FC<AdultVideoDetailScreenProps> = ({
           )}
         </div>
 
-        {/* Bannière stratégique 18+ avant les commentaires (0px si non configurée ou VIP) */}
+        {/* Bannière stratégique 18+ en bas des vidéos similaires (0px si non configurée ou VIP) */}
         <ExoClickAdultBanner adConfig={adConfig} isVip={isVip} />
-
-        {/* 4. DEDICATED COMMENTS SECTION (PERSISTED IN BACKEND) */}
-        <div ref={commentSectionRef} className="pt-4 border-t border-white/10 space-y-3">
-          <div className="flex items-center justify-between">
-            <h2 className="text-xs font-black uppercase tracking-wider text-white">
-              Commentaires ({comments.length})
-            </h2>
-          </div>
-
-          <form onSubmit={handleSubmitComment} className="p-3 rounded-2xl bg-[#121824] border border-white/10 space-y-2.5">
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-bold text-slate-200">Votre avis</span>
-              <div className="flex items-center gap-1">
-                {[1, 2, 3, 4, 5].map((star) => (
-                  <button
-                    type="button"
-                    key={star}
-                    onClick={() => setNewCommentRating(star)}
-                    className="p-0.5 cursor-pointer"
-                  >
-                    <Star
-                      className={`w-4 h-4 ${
-                        star <= newCommentRating ? 'text-amber-400 fill-current' : 'text-slate-600'
-                      }`}
-                    />
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            {replyingTo && (
-              <div className="flex items-center justify-between px-2.5 py-1 rounded-lg bg-emerald-500/15 border border-emerald-500/30 text-[11px] text-emerald-300">
-                <span>
-                  Réponse à <strong>@{replyingTo.author}</strong>
-                </span>
-                <button type="button" onClick={() => setReplyingTo(null)} className="text-slate-300 hover:text-white">
-                  <X className="w-3.5 h-3.5" />
-                </button>
-              </div>
-            )}
-
-            <div className="flex gap-2">
-              <input
-                ref={commentInputRef}
-                type="text"
-                value={newCommentText}
-                onChange={(e) => setNewCommentText(e.target.value)}
-                placeholder={replyingTo ? `Répondre à @${replyingTo.author}...` : 'Ajouter un commentaire...'}
-                className="flex-1 bg-black/50 border border-white/15 rounded-xl px-3 py-2 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-emerald-400"
-              />
-              <button
-                type="submit"
-                disabled={isSubmittingComment}
-                className="px-3.5 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-black font-black text-xs flex items-center justify-center shrink-0 active:scale-95 transition-all cursor-pointer disabled:opacity-50"
-              >
-                <Send className="w-3.5 h-3.5" />
-              </button>
-            </div>
-          </form>
-
-          <div className="space-y-2.5">
-            {comments.length === 0 ? (
-              <p className="text-center py-5 text-xs text-slate-400">
-                Aucun commentaire pour le moment. Soyez le premier à donner votre avis !
-              </p>
-            ) : (
-              comments.map((c) => (
-                <div key={c.id} className="p-3 rounded-2xl bg-[#0f141f] border border-white/5 space-y-2">
-                  <div className="flex items-center justify-between">
-                    <div className="flex items-center gap-2">
-                      <div className="w-6 h-6 rounded-full bg-emerald-500/20 text-emerald-300 flex items-center justify-center text-[10px] font-black">
-                        {c.author.charAt(0).toUpperCase()}
-                      </div>
-                      <div>
-                        <h5 className="text-xs font-bold text-white">{c.author}</h5>
-                        <span className="text-[9.5px] text-slate-500">
-                          {new Date(c.createdAt).toLocaleDateString('fr-FR')}
-                        </span>
-                      </div>
-                    </div>
-                    <div className="flex items-center text-amber-400">
-                      {Array.from({ length: c.rating || 5 }).map((_, i) => (
-                        <Star key={i} className="w-2.5 h-2.5 fill-current" />
-                      ))}
-                    </div>
-                  </div>
-                  <p className="text-xs text-slate-300 leading-relaxed">{c.text}</p>
-                  <div className="flex items-center justify-between pt-0.5">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setReplyingTo({ id: c.id, author: c.author });
-                        commentInputRef.current?.focus();
-                      }}
-                      className="text-[11px] font-bold text-slate-400 hover:text-emerald-400 cursor-pointer"
-                    >
-                      Répondre
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => handleLikeComment(c.id)}
-                      className="flex items-center gap-1 text-[11px] font-semibold text-slate-400 hover:text-emerald-400 cursor-pointer"
-                    >
-                      <ThumbsUp className="w-3 h-3" />
-                      <span>{c.likes || 0}</span>
-                    </button>
-                  </div>
-                </div>
-              ))
-            )}
-          </div>
-        </div>
       </div>
 
       {/* Toast */}
