@@ -45,7 +45,7 @@ export const VastPreRollOverlay: React.FC<VastPreRollOverlayProps> = ({
       if (!cancelled && !ad) {
         finishOnce();
       }
-    }, 5000);
+    }, 7500);
 
     resolveVastAd(vastTagUrl)
       .then((parsed) => {

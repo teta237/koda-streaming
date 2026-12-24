@@ -1,5 +1,6 @@
 import { Capacitor, CapacitorHttp } from '@capacitor/core';
 import { AdConfig } from '../types';
+import { getBaseApiUrl } from './api';
 
 export interface ParsedVastAd {
   mediaUrl: string;
@@ -78,9 +79,41 @@ async function fetchVastXmlText(url: string, timeoutMs = 4500): Promise<string |
   }
 }
 
+async function fetchVastXmlViaProxy(url: string, timeoutMs = 5000): Promise<string | null> {
+  try {
+    const base = getBaseApiUrl();
+    const proxyUrl = `${base}/api/ads/vast-proxy?url=${encodeURIComponent(url)}`;
+    if (Capacitor.isNativePlatform()) {
+      const resp = await CapacitorHttp.get({
+        url: proxyUrl,
+        headers: { Accept: 'application/xml, text/xml, */*;q=0.8' },
+        connectTimeout: timeoutMs,
+        readTimeout: timeoutMs,
+        responseType: 'text',
+      });
+      if (resp.status >= 200 && resp.status < 300) {
+        return typeof resp.data === 'string' ? resp.data : String(resp.data || '');
+      }
+      return null;
+    }
+    const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    const timer = controller ? setTimeout(() => controller.abort(), timeoutMs) : null;
+    try {
+      const resp = await fetch(proxyUrl, { signal: controller?.signal });
+      if (!resp.ok) return null;
+      return await resp.text();
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
+  } catch {
+    return null;
+  }
+}
+
 /**
  * Resolves a VAST 2.0 / 3.0 / 4.0 XML tag (HilltopAds, ExoClick, etc.) directly from the device
  * so the user's real IP & User-Agent are credited for impressions and revenue.
+ * Falls back to /api/ads/vast-proxy if CORS blocks (web) or the client IP/VPN gets empty no-fill.
  * Follows up to 3 Wrapper hops and aggregates all impression/tracking/click beacons.
  */
 export async function resolveVastAd(
@@ -95,7 +128,16 @@ export async function resolveVastAd(
     .replace(/\[CACHEBUSTING\]|\{cachebuster\}|\[TIMESTAMP\]|\{timestamp\}/gi, String(Date.now()))
     .replace(/\[RANDOM\]|\{random\}/gi, String(Math.floor(Math.random() * 1e9)));
 
-  const xmlText = await fetchVastXmlText(bustedUrl);
+  let xmlText = await fetchVastXmlText(bustedUrl);
+  const hasRealAd = (xml?: string | null) =>
+    Boolean(xml && xml.includes('<VAST') && (xml.includes('<Ad') || xml.includes('<MediaFile') || xml.includes('<Wrapper')));
+
+  if (!hasRealAd(xmlText)) {
+    const proxied = await fetchVastXmlViaProxy(bustedUrl);
+    if (hasRealAd(proxied)) {
+      xmlText = proxied;
+    }
+  }
   if (!xmlText || !xmlText.includes('<VAST')) return null;
 
   // Strip default XML namespaces (e.g. HilltopAds' xmlns="http://www.w3.org/2001/XMLSchema")

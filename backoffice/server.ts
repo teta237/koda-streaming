@@ -10922,6 +10922,59 @@ app.get(['/api/ads/vast.xml', '/api/ads/vast', '/ads/vast.xml', '/ads/vast'], (r
   res.send(xml);
 });
 
+// 4b-bis. VAST Proxy Fallback (HilltopAds / ExoClick) when browser CORS blocks or client IP/VPN gets empty no-fill
+app.get('/api/ads/vast-proxy', async (req, res) => {
+  res.set('Access-Control-Allow-Origin', '*');
+  res.set('Cache-Control', 'no-store, no-cache, must-revalidate');
+  const rawUrl = String(req.query.url || '').trim();
+  if (!rawUrl || !/^https?:\/\//i.test(rawUrl)) {
+    return res.status(400).send('<VAST version="3.0"></VAST>');
+  }
+  try {
+    const fetchXml = (targetUrl: string, hops = 0): Promise<{ status: number; body: string }> =>
+      new Promise((resolve, reject) => {
+        if (hops > 4) return reject(new Error('too_many_redirects'));
+        const u = new URL(targetUrl);
+        const mod = u.protocol === 'http:' ? http : https;
+        const r = mod.get(
+          targetUrl,
+          {
+            family: 4,
+            timeout: 5500,
+            headers: {
+              'User-Agent': 'Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36',
+              Referer: 'https://koda-download.pages.dev/',
+              Origin: 'https://koda-download.pages.dev',
+              Accept: 'application/xml, text/xml, */*;q=0.8',
+            },
+          },
+          (resp) => {
+            const loc = resp.headers.location;
+            if (loc && resp.statusCode && resp.statusCode >= 300 && resp.statusCode < 400) {
+              resp.resume();
+              return resolve(fetchXml(new URL(loc, targetUrl).href, hops + 1));
+            }
+            const chunks: Buffer[] = [];
+            resp.on('data', (c) => chunks.push(Buffer.isBuffer(c) ? c : Buffer.from(c)));
+            resp.on('end', () => resolve({ status: resp.statusCode || 200, body: Buffer.concat(chunks).toString('utf8') }));
+          }
+        );
+        r.on('error', reject);
+        r.on('timeout', () => {
+          r.destroy(new Error('timeout'));
+        });
+      });
+
+    const out = await fetchXml(rawUrl);
+    res.set('Content-Type', 'application/xml; charset=utf-8');
+    return res.status(out.status >= 200 && out.status < 300 ? 200 : out.status).send(out.body);
+  } catch (err: any) {
+    console.warn('[VAST Proxy] error:', err?.message || err);
+    res.set('Content-Type', 'application/xml; charset=utf-8');
+    return res.status(502).send('<VAST version="3.0"></VAST>');
+  }
+});
+
 // 4c. ExoPlayer Dedicated Ad API (for playlist injection & non-IMA custom players)
 app.get(['/api/ads/exoplayer', '/api/exoplayer/ads', '/api/ads/exoplayer-config'], (req, res) => {
   res.set('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
