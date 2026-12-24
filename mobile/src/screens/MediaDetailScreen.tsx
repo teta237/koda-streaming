@@ -8,6 +8,9 @@ import {
   canTriggerAdCooldown,
   markAdTriggered,
   triggerMonetagSmartLinkIfEligible,
+  resolveVastAd,
+  fireVastBeacons,
+  ParsedVastAd,
 } from '../services/vastPlayer';
 import { MediaItem, Episode, AdConfig } from '../types';
 import {
@@ -189,6 +192,12 @@ export const MediaDetailScreen: React.FC<MediaDetailScreenProps> = ({
     setIsPlaying(false);
     setIsUserPaused(false);
     isUserPausedRef.current = false;
+    setShowEndScreen(false);
+    setTickerDismissed(false);
+    setPauseVastAd(null);
+    pauseVastImpRef.current = '';
+    hilltopMidRollDoneRef.current = false;
+    hilltopPostRollDoneRef.current = false;
     setIsBuffering(Boolean(autoPlay));
     setShowControls(true);
     setStreamError(null);
@@ -280,7 +289,15 @@ export const MediaDetailScreen: React.FC<MediaDetailScreenProps> = ({
   // YouTube-Style Ad States (Pre-Roll, Mid-Roll, Pause Banner)
   const [isAdActive, setIsAdActive] = useState<boolean>(false);
   const [activeVastUrl, setActiveVastUrl] = useState<string | null>(null);
-  const [currentAdType, setCurrentAdType] = useState<'preroll' | 'midroll'>('preroll');
+  const [currentAdType, setCurrentAdType] = useState<'preroll' | 'midroll' | 'postroll'>('preroll');
+  const [showEndScreen, setShowEndScreen] = useState<boolean>(false);
+  const [tickerDismissed, setTickerDismissed] = useState<boolean>(false);
+  const [pauseVastAd, setPauseVastAd] = useState<ParsedVastAd | null>(null);
+  const [pauseAdMode, setPauseAdMode] = useState<'video' | 'image'>('video');
+  const pauseCountRef = useRef<number>(0);
+  const pauseVastImpRef = useRef<string>('');
+  const hilltopMidRollDoneRef = useRef<boolean>(false);
+  const hilltopPostRollDoneRef = useRef<boolean>(false);
   const [adCountdown, setAdCountdown] = useState<number>(5);
   const [canSkipAd, setCanSkipAd] = useState<boolean>(false);
   const [showPauseBanner, setShowPauseBanner] = useState<boolean>(false);
@@ -1183,6 +1200,8 @@ export const MediaDetailScreen: React.FC<MediaDetailScreenProps> = ({
     if (!videoRef.current) return;
     if (isPlaying) {
       videoRef.current.pause();
+      pauseCountRef.current += 1;
+      setPauseAdMode(pauseCountRef.current % 2 === 1 ? 'video' : 'image');
       setIsPlaying(false);
       setIsUserPaused(true);
       isUserPausedRef.current = true;
@@ -1192,7 +1211,21 @@ export const MediaDetailScreen: React.FC<MediaDetailScreenProps> = ({
       if (!isVip && adConfig?.enabled && maxAds !== 0 && adConfig.pauseBanner?.enabled) {
         setShowPauseBanner(true);
       }
+      const htUrl = adConfig?.proStrategy?.hilltopAds?.enabled ? adConfig?.proStrategy?.hilltopAds?.vastTagUrl?.trim() : '';
+      if (!isVip && adConfig?.enabled && htUrl) {
+        resolveVastAd(htUrl, 0, 'https://koda-download.pages.dev/')
+          .then((parsed) => {
+            if (!parsed?.mediaUrl) return;
+            setPauseVastAd(parsed);
+            if (pauseVastImpRef.current !== parsed.mediaUrl) {
+              pauseVastImpRef.current = parsed.mediaUrl;
+              fireVastBeacons(parsed.impressions);
+            }
+          })
+          .catch(() => {});
+      }
     } else {
+      setShowEndScreen(false);
       setShowPauseBanner(false);
       setIsUserPaused(false);
       isUserPausedRef.current = false;
@@ -1268,8 +1301,26 @@ export const MediaDetailScreen: React.FC<MediaDetailScreenProps> = ({
     setDuration(dur);
 
     const maxAds = adConfig?.maxAdsPerVideo ?? -1;
-    if (isVip || !adConfig?.enabled || maxAds === 0 || adConfig.midRoll?.enabled === false) return;
+    if (isVip || !adConfig?.enabled || maxAds === 0) return;
     if (maxAds > 0 && adsShownCountRef.current >= maxAds) return;
+
+    // HilltopAds Mainstream Mid-Roll VAST à 50% de la vidéo
+    const hilltopCfg = adConfig?.proStrategy?.hilltopAds;
+    const hilltopVast = hilltopCfg?.enabled && hilltopCfg?.midRollEnabled && hilltopCfg?.vastTagUrl?.trim()
+      ? hilltopCfg.vastTagUrl.trim()
+      : '';
+    if (hilltopVast && !hilltopMidRollDoneRef.current && !isAdActive && Number.isFinite(dur) && dur >= 120 && cur >= dur * 0.5) {
+      hilltopMidRollDoneRef.current = true;
+      adsShownCountRef.current += 1;
+      try { videoRef.current.pause(); } catch {}
+      setIsPlaying(false);
+      setCurrentAdType('midroll');
+      setActiveVastUrl(hilltopVast);
+      setIsAdActive(true);
+      return;
+    }
+
+    if (adConfig.midRoll?.enabled === false) return;
 
     // Mid-roll checkpoints at 25%, 50%, 75%
     if (dur > 60) {
@@ -1511,7 +1562,20 @@ export const MediaDetailScreen: React.FC<MediaDetailScreenProps> = ({
           onPause={() => setIsPlaying(false)}
           onEnded={() => {
             setIsPlaying(false);
-            setHasStarted(false);
+            const hilltopCfg = adConfig?.proStrategy?.hilltopAds;
+            const hilltopVast =
+              !isVip && adConfig?.enabled && hilltopCfg?.enabled && hilltopCfg?.postRollEnabled && hilltopCfg?.vastTagUrl?.trim()
+                ? hilltopCfg.vastTagUrl.trim()
+                : '';
+            if (hilltopVast && !hilltopPostRollDoneRef.current && !isAdActive) {
+              hilltopPostRollDoneRef.current = true;
+              setCurrentAdType('postroll');
+              setActiveVastUrl(hilltopVast);
+              setIsAdActive(true);
+            } else {
+              setHasStarted(false);
+              setShowEndScreen(true);
+            }
           }}
           onError={() => {
             if (isRecoveringStreamRef.current) return;
@@ -1706,19 +1770,218 @@ export const MediaDetailScreen: React.FC<MediaDetailScreenProps> = ({
           </button>
         </div>
 
-        {/* VAST PRE-ROLL VIDEO (HILLTOPADS MAINSTREAM) */}
+        {/* VAST PRE-ROLL / MID-ROLL / POST-ROLL VIDEO (HILLTOPADS MAINSTREAM) */}
         {isAdActive && activeVastUrl && !isVip && adConfig?.enabled && (
           <VastPreRollOverlay
             vastTagUrl={activeVastUrl}
             skipDelaySeconds={adConfig?.proStrategy?.hilltopAds?.skipDelaySeconds ?? adConfig?.preRoll?.skipDelaySeconds ?? 5}
-            badgeLabel="Publicité"
+            badgeLabel={
+              currentAdType === 'midroll'
+                ? 'Coupure Pub'
+                : currentAdType === 'postroll'
+                  ? 'Sponsor'
+                  : 'Publicité'
+            }
             onFinish={() => {
               setActiveVastUrl(null);
               setIsAdActive(false);
-              if (videoRef.current) videoRef.current.play().catch(() => {});
+              if (currentAdType === 'postroll') {
+                setHasStarted(false);
+                setShowEndScreen(true);
+              } else if (videoRef.current) {
+                videoRef.current.play().catch(() => {});
+              }
             }}
           />
         )}
+
+        {/* PAUSE AD ALTERNÉE (VIDÉO HILLTOPADS <-> IMAGE/VISUEL) SUR FILMS, SÉRIES & ANIMÉS */}
+        {isUserPaused &&
+          hasStarted &&
+          !isPlaying &&
+          !isAdActive &&
+          !showEndScreen &&
+          !isVip &&
+          adConfig?.enabled &&
+          (Boolean(pauseVastAd?.mediaUrl) || Boolean(adConfig?.pauseBanner?.enabled)) && (
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className="absolute inset-0 z-35 bg-black/82 backdrop-blur-sm flex flex-col items-center justify-center p-2.5 gap-2"
+            >
+              <div className="w-full max-w-[310px] flex items-center justify-between px-1">
+                <span className="text-[10px] font-black uppercase tracking-wider text-amber-300">
+                  Pause • Sponsorisé
+                </span>
+                <button
+                  type="button"
+                  onClick={togglePlayPause}
+                  className="p-1 rounded-full bg-white/10 hover:bg-white/20 text-white cursor-pointer"
+                  aria-label="Fermer et reprendre"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              </div>
+              {pauseAdMode === 'image' && adConfig?.pauseBanner?.enabled && adConfig?.pauseBanner?.imageUrl ? (
+                <a
+                  href={adConfig.pauseBanner.targetUrl || '#'}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  onClick={(e) => {
+                    if (!adConfig.pauseBanner?.targetUrl) {
+                      e.preventDefault();
+                      onOpenVip?.();
+                    }
+                  }}
+                  className="relative w-full max-w-[300px] h-[110px] rounded-xl overflow-hidden border border-amber-400/35 bg-black shadow-xl block"
+                >
+                  <img
+                    src={adConfig.pauseBanner.imageUrl}
+                    alt={adConfig.pauseBanner.title || 'Sponsor'}
+                    className="w-full h-full object-cover"
+                  />
+                  <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/90 via-black/45 to-transparent px-2.5 py-1.5 flex items-center justify-between gap-2">
+                    <span className="text-[10px] font-black text-white truncate">
+                      {(adConfig.pauseBanner.title || 'Offre Koda').replace(/MovieBox/gi, 'Koda')}
+                    </span>
+                    <span className="px-2 py-0.5 rounded-full bg-amber-400 text-black text-[9.5px] font-black shrink-0">
+                      {adConfig.pauseBanner.ctaText || 'Découvrir'}
+                    </span>
+                  </div>
+                </a>
+              ) : pauseVastAd?.mediaUrl ? (
+                <div
+                  onClick={() => {
+                    fireVastBeacons(pauseVastAd.clickTrackings);
+                    if (pauseVastAd.clickThroughUrl) {
+                      try { window.open(pauseVastAd.clickThroughUrl, '_blank', 'noopener,noreferrer'); } catch {}
+                    }
+                  }}
+                  className="relative w-full max-w-[300px] h-[110px] rounded-xl overflow-hidden border border-amber-400/35 bg-black shadow-xl cursor-pointer"
+                >
+                  <video
+                    src={pauseVastAd.mediaUrl}
+                    autoPlay
+                    muted
+                    loop
+                    playsInline
+                    preload="auto"
+                    className="w-full h-full object-cover"
+                  />
+                  <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/90 via-black/40 to-transparent px-2.5 py-1.5 flex items-center justify-between gap-2">
+                    <span className="px-1.5 py-0.5 rounded bg-amber-400 text-black text-[9px] font-black uppercase">
+                      Sponsorisé
+                    </span>
+                    <span className="px-2.5 py-0.5 rounded-full bg-white text-black text-[10px] font-black shadow">
+                      Découvrir ↗
+                    </span>
+                  </div>
+                </div>
+              ) : null}
+              <button
+                type="button"
+                onClick={togglePlayPause}
+                className="px-4 py-1.5 rounded-full bg-emerald-500 hover:bg-emerald-400 text-black font-black text-xs flex items-center gap-1.5 shadow-lg active:scale-95 transition-all cursor-pointer"
+              >
+                <Play className="w-3.5 h-3.5 fill-current" />
+                <span>Reprendre la lecture</span>
+              </button>
+            </div>
+          )}
+
+        {/* ÉCRAN DE FIN DE VIDÉO : GRILLE 2×2 DE FILMS / SÉRIES SIMILAIRES DANS LE LECTEUR */}
+        {showEndScreen && !isAdActive && relatedItems.length > 0 && (
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="absolute inset-0 z-35 bg-black/92 backdrop-blur-sm p-2.5 flex flex-col justify-between gap-2 overflow-hidden"
+          >
+            <div className="flex items-center justify-between px-0.5">
+              <span className="text-[11px] font-black uppercase tracking-wider text-white">
+                À regarder ensuite
+              </span>
+              <button
+                type="button"
+                onClick={() => {
+                  setShowEndScreen(false);
+                  setHasStarted(true);
+                  if (videoRef.current) {
+                    videoRef.current.currentTime = 0;
+                    videoRef.current.play().then(() => setIsPlaying(true)).catch(() => {});
+                  }
+                }}
+                className="px-2.5 py-1 rounded-full bg-white/15 hover:bg-white/25 text-white text-[10px] font-bold flex items-center gap-1 cursor-pointer"
+              >
+                <RotateCcw className="w-3 h-3" />
+                <span>Revoir</span>
+              </button>
+            </div>
+            <div className="grid grid-cols-2 gap-2 flex-1 min-h-0">
+              {relatedItems.slice(0, 4).map((rec) => (
+                <button
+                  key={rec.id}
+                  type="button"
+                  onClick={() => {
+                    setShowEndScreen(false);
+                    onSelectRelated(rec);
+                  }}
+                  className="relative rounded-lg overflow-hidden bg-[#141720] border border-white/10 hover:border-emerald-400/60 text-left group cursor-pointer"
+                >
+                  <img
+                    src={rec.backdrop || rec.poster}
+                    alt={rec.title}
+                    className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                  />
+                  <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/95 via-black/60 to-transparent p-1.5">
+                    <p className="text-[10px] font-bold text-white line-clamp-1">{rec.title}</p>
+                  </div>
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {/* BANDEAU SPONSORISÉ DISCRET (PLEIN ÉCRAN & PAUSE — CONFIGURABLE DEPUIS LE BACK-OFFICE) */}
+        {(isFullscreen || isUserPaused) &&
+          !isAdActive &&
+          !showEndScreen &&
+          !tickerDismissed &&
+          !isVip &&
+          adConfig?.enabled &&
+          adConfig?.bottomOverlay?.enabled &&
+          adConfig?.bottomOverlay?.text && (
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className="absolute bottom-11 left-3 z-45 max-w-[88%] flex items-center gap-2 px-3 py-1.5 rounded-xl bg-black/90 border border-white/15 shadow-2xl backdrop-blur-md"
+            >
+              <Sparkles className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+              <span className="text-[11px] font-semibold text-white/95 truncate">
+                Sponsorisé • {adConfig.bottomOverlay.text.replace(/MovieBox/gi, 'Koda')}
+              </span>
+              {adConfig.bottomOverlay.linkText && (
+                <a
+                  href={adConfig.bottomOverlay.targetUrl || '#'}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  onClick={(e) => {
+                    if (!adConfig.bottomOverlay?.targetUrl) {
+                      e.preventDefault();
+                      onOpenVip?.();
+                    }
+                  }}
+                  className="text-[11px] font-black text-amber-400 hover:text-amber-300 shrink-0 whitespace-nowrap"
+                >
+                  {adConfig.bottomOverlay.linkText}
+                </a>
+              )}
+              <button
+                type="button"
+                onClick={() => setTickerDismissed(true)}
+                className="p-0.5 text-slate-400 hover:text-white cursor-pointer shrink-0"
+                aria-label="Fermer"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          )}
 
         {/* MINIMAL AD COUNTDOWN (BACK-OFFICE PRE-ROLL CONFIG) */}
         {isAdActive && !activeVastUrl && !isVip && adConfig?.enabled && (

@@ -158,6 +158,8 @@ export interface AdConfig {
     hilltopAds?: {
       enabled: boolean;
       vastEnabled?: boolean;
+      midRollEnabled?: boolean;
+      postRollEnabled?: boolean;
       bannerEnabled?: boolean;
       vastTagUrl: string;
       skipDelaySeconds?: number;
@@ -173,6 +175,7 @@ export interface AdConfig {
     };
     exoClickAdult?: {
       enabled: boolean;
+      preRollEnabled?: boolean;
       vastTagUrl: string;
       skipDelaySeconds?: number;
       frequencyMinutes?: number;

@@ -54,6 +54,7 @@ import { EndOfPlayModal } from './components/EndOfPlayModal';
 import { AccountDrawer, AuthUser } from './components/AccountDrawer';
 import { trackEvent } from './services/analytics';
 import { injectAdNetworkScripts } from './services/adNetworks';
+import { prefetchVastAd } from './services/vastPlayer';
 import { SideNavigationDrawer } from './components/SideNavigationDrawer';
 import { AdultZoneGateModal } from './components/AdultZoneGateModal';
 import { NotificationsDrawer, AppNotificationItem } from './components/NotificationsDrawer';
@@ -146,21 +147,68 @@ export const App: React.FC = () => {
   const [selectedPlatformId, setSelectedPlatformId] = useState<string | null>(null);
   const [selectedShortDetail, setSelectedShortDetail] = useState<MediaItem | null>(null);
   const [selectedShortDrama, setSelectedShortDrama] = useState<MediaItem | null>(null);
+  const savedTabScrollRef = useRef<Record<string, number>>({});
+  const wasDetailOpenRef = useRef<boolean>(false);
 
-  // Always reset scroll position of <main> to the top when opening any movie, series, drama, or tab
+  const isAnyDetailOpen = Boolean(
+    selectedMediaDetail ||
+      overviewMedia ||
+      selectedPlatformId ||
+      selectedShortDetail ||
+      selectedShortDrama ||
+      selectedAdultVideo
+  );
+
+  // Track exact scroll position while browsing any list (Home, Films, Séries, Shorts, AdultZone, etc.)
   useEffect(() => {
-    const resetScroll = () => {
-      if (mainRef.current) {
-        mainRef.current.scrollTop = 0;
-      }
-      window.scrollTo(0, 0);
-      document.documentElement.scrollTop = 0;
-      document.body.scrollTop = 0;
+    if (isAnyDetailOpen) return;
+    const captureScroll = () => {
+      const y = (mainRef.current?.scrollTop || 0) || window.scrollY || document.documentElement.scrollTop || 0;
+      savedTabScrollRef.current[activeTab] = y;
     };
-    resetScroll();
-    const raf = requestAnimationFrame(resetScroll);
-    return () => cancelAnimationFrame(raf);
-  }, [activeTab, selectedMediaDetail?.id, overviewMedia?.id, selectedPlatformId, selectedShortDetail?.id, selectedShortDrama?.id]);
+    const mainEl = mainRef.current;
+    mainEl?.addEventListener('scroll', captureScroll, { passive: true });
+    window.addEventListener('scroll', captureScroll, { passive: true });
+    return () => {
+      mainEl?.removeEventListener('scroll', captureScroll);
+      window.removeEventListener('scroll', captureScroll);
+    };
+  }, [activeTab, isAnyDetailOpen]);
+
+  // Scroll to top ONLY when opening a detail page; RESTORE exact saved scroll position when returning to a list!
+  useEffect(() => {
+    const wasOpen = wasDetailOpenRef.current;
+    wasDetailOpenRef.current = isAnyDetailOpen;
+
+    if (isAnyDetailOpen) {
+      const toTop = () => {
+        if (mainRef.current) mainRef.current.scrollTop = 0;
+        window.scrollTo(0, 0);
+        document.documentElement.scrollTop = 0;
+        document.body.scrollTop = 0;
+      };
+      toTop();
+      const raf = requestAnimationFrame(toTop);
+      return () => cancelAnimationFrame(raf);
+    }
+
+    if (wasOpen) {
+      const targetY = savedTabScrollRef.current[activeTab] || 0;
+      const restore = () => {
+        if (mainRef.current) mainRef.current.scrollTop = targetY;
+        window.scrollTo(0, targetY);
+        document.documentElement.scrollTop = targetY;
+      };
+      const raf = requestAnimationFrame(restore);
+      const t1 = setTimeout(restore, 80);
+      const t2 = setTimeout(restore, 220);
+      return () => {
+        cancelAnimationFrame(raf);
+        clearTimeout(t1);
+        clearTimeout(t2);
+      };
+    }
+  }, [activeTab, isAnyDetailOpen, selectedMediaDetail?.id, overviewMedia?.id, selectedPlatformId, selectedShortDetail?.id, selectedShortDrama?.id, selectedAdultVideo?.id]);
   const [selectedShortEpisodeNum, setSelectedShortEpisodeNum] = useState<number>(1);
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [selectedCategoryFilter, setSelectedCategoryFilter] = useState<string>('all');
@@ -991,13 +1039,15 @@ export const App: React.FC = () => {
     };
   }, [adultGateStep, isSideMenuOpen, isAccountDrawerOpen, playingMedia, selectedAdultVideo, selectedShortDrama, selectedShortDetail, selectedMediaDetail, overviewMedia, selectedPlatformId, activeTab, previousTab]);
 
-  // Always scroll to top when opening any movie, series, short, or switching tabs
+  // Préchargement VAST en arrière-plan (0ms au lancement / pause / scroll sur Films, Séries, Animés et AdultZone)
   useEffect(() => {
-    if (mainRef.current) mainRef.current.scrollTop = 0;
-    window.scrollTo(0, 0);
-    document.documentElement.scrollTop = 0;
-    document.body.scrollTop = 0;
-  }, [selectedMediaDetail?.id, selectedAdultVideo?.id, overviewMedia?.id, selectedShortDetail?.id, selectedShortDrama?.id, selectedPlatformId, activeTab]);
+    const ads = serverAdConfig;
+    if (isVip || !ads?.enabled) return;
+    const htUrl = ads?.proStrategy?.hilltopAds?.enabled ? ads?.proStrategy?.hilltopAds?.vastTagUrl?.trim() : '';
+    const adultUrl = ads?.proStrategy?.exoClickAdult?.enabled ? ads?.proStrategy?.exoClickAdult?.vastTagUrl?.trim() : '';
+    if (htUrl) prefetchVastAd(htUrl, 'https://koda-download.pages.dev/');
+    if (adultUrl) prefetchVastAd(adultUrl, 'https://koda-adult.pages.dev/');
+  }, [isVip, serverAdConfig]);
 
   // Favorite toggle
   const isFavorite = (item: MediaItem) => favorites.some((f) => f.id === item.id);

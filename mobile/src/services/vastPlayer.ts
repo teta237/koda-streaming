@@ -120,13 +120,73 @@ async function fetchVastXmlViaProxy(
   }
 }
 
+// Instant-load background VAST Prefetch Pool (resolves Pre-Roll / Pause / Banners in 0ms)
+const vastPrefetchCache = new Map<string, { ad: ParsedVastAd; expiresAt: number }>();
+const vastInflightPrefetch = new Map<string, Promise<ParsedVastAd | null>>();
+const VAST_PREFETCH_TTL_MS = 90 * 1000;
+
+export function prefetchVastAd(
+  vastTagUrl: string,
+  refererUrl = 'https://koda-download.pages.dev/'
+): void {
+  const clean = String(vastTagUrl || '').trim();
+  if (!clean || !/^https?:\/\//i.test(clean)) return;
+  const key = `${clean}|${refererUrl}`;
+  const existing = vastPrefetchCache.get(key);
+  if (existing && existing.expiresAt > Date.now()) return;
+  if (vastInflightPrefetch.has(key)) return;
+  const p = resolveVastAdUncached(clean, 0, refererUrl)
+    .then((ad) => {
+      if (ad?.mediaUrl) {
+        vastPrefetchCache.set(key, { ad, expiresAt: Date.now() + VAST_PREFETCH_TTL_MS });
+      }
+      return ad;
+    })
+    .catch(() => null)
+    .finally(() => {
+      vastInflightPrefetch.delete(key);
+    });
+  vastInflightPrefetch.set(key, p);
+}
+
 /**
  * Resolves a VAST 2.0 / 3.0 / 4.0 XML tag (HilltopAds, ExoClick, etc.) directly from the device
- * so the user's real IP & User-Agent are credited for impressions and revenue.
- * Falls back to /api/ads/vast-proxy if CORS blocks (web) or the client IP/VPN gets empty no-fill.
- * Follows up to 3 Wrapper hops and aggregates all impression/tracking/click beacons.
+ * using the instant prefetch pool when available (0ms) and automatically refilling for the next ad.
  */
 export async function resolveVastAd(
+  vastTagUrl: string,
+  depth = 0,
+  refererUrl = 'https://koda-download.pages.dev/'
+): Promise<ParsedVastAd | null> {
+  const cleanUrl = String(vastTagUrl || '').trim();
+  if (!cleanUrl || !/^https?:\/\//i.test(cleanUrl) || depth > 3) return null;
+  if (depth === 0) {
+    const key = `${cleanUrl}|${refererUrl}`;
+    const cached = vastPrefetchCache.get(key);
+    if (cached && cached.expiresAt > Date.now()) {
+      vastPrefetchCache.delete(key);
+      // Refill pool immediately in the background so the next ad is also instant
+      setTimeout(() => prefetchVastAd(cleanUrl, refererUrl), 50);
+      return cached.ad;
+    }
+    const inflight = vastInflightPrefetch.get(key);
+    if (inflight) {
+      const ad = await inflight;
+      if (ad?.mediaUrl) {
+        vastPrefetchCache.delete(key);
+        setTimeout(() => prefetchVastAd(cleanUrl, refererUrl), 50);
+        return ad;
+      }
+    }
+  }
+  const resolved = await resolveVastAdUncached(cleanUrl, depth, refererUrl);
+  if (depth === 0 && resolved?.mediaUrl) {
+    setTimeout(() => prefetchVastAd(cleanUrl, refererUrl), 250);
+  }
+  return resolved;
+}
+
+async function resolveVastAdUncached(
   vastTagUrl: string,
   depth = 0,
   refererUrl = 'https://koda-download.pages.dev/'

@@ -152,6 +152,10 @@ export const AdultVideoDetailScreen: React.FC<AdultVideoDetailScreenProps> = ({
   const [isUserPaused, setIsUserPaused] = useState<boolean>(false);
   const [pauseAdFilled, setPauseAdFilled] = useState<boolean>(false);
   const [pauseVastAd, setPauseVastAd] = useState<ParsedVastAd | null>(null);
+  const [pauseAdMode, setPauseAdMode] = useState<'video' | 'image'>('video');
+  const pauseCountRef = useRef<number>(0);
+  const [showEndScreen, setShowEndScreen] = useState<boolean>(false);
+  const [tickerDismissed, setTickerDismissed] = useState<boolean>(false);
   const pauseVastImpressionRef = useRef<string>('');
   const [isBuffering, setIsBuffering] = useState<boolean>(true);
   const [isMuted, setIsMuted] = useState<boolean>(false);
@@ -177,10 +181,12 @@ export const AdultVideoDetailScreen: React.FC<AdultVideoDetailScreenProps> = ({
   useEffect(() => {
     setIsUserPaused(false);
     setPauseVastAd(null);
+    setShowEndScreen(false);
+    setTickerDismissed(false);
     pauseVastImpressionRef.current = '';
     midRollTriggeredRef.current = false;
     postRollTriggeredRef.current = false;
-    if (!exoVastUrl) {
+    if (!exoVastUrl || exoAdultConfig?.preRollEnabled === false) {
       setIsExoVastActive(false);
       return;
     }
@@ -316,24 +322,24 @@ export const AdultVideoDetailScreen: React.FC<AdultVideoDetailScreenProps> = ({
       const pushUnique = (item: AdultVideoItem) => {
         if (!out.some((o) => o.id === item.id)) out.push(item);
       };
-      sameCat.slice(0, 5).forEach(pushUnique);
-      otherCat.slice(0, 4).forEach(pushUnique);
+      sameCat.slice(0, 12).forEach(pushUnique);
+      otherCat.slice(0, 12).forEach(pushUnique);
       [...sameCat, ...otherCat].forEach((x) => {
-        if (out.length < 12) pushUnique(x);
+        if (out.length < 24) pushUnique(x);
       });
-      return out.slice(0, 12);
+      return out.slice(0, 24);
     };
 
-    fetchAdultSimilarVideos(video.id, 12)
+    fetchAdultSimilarVideos(video.id, 24)
       .then(async (apiList) => {
         if (cancelled) return;
-        if (apiList.length >= 9) {
+        if (apiList.length >= 16) {
           setSimilarVideos(apiList);
           setLoadingSimilar(false);
           return;
         }
-        // Fallback merge with category/all catalog if API returned fewer than 9
-        const broad = await fetchAdultVideos({ category: 'all', page: 1, limit: 30 }).catch(() => ({ videos: [] as AdultVideoItem[] }));
+        // Fallback merge with category/all catalog if API returned fewer than 16
+        const broad = await fetchAdultVideos({ category: 'all', page: 1, limit: 36 }).catch(() => ({ videos: [] as AdultVideoItem[] }));
         if (cancelled) return;
         const mergedPool = [...apiList, ...fallbackVideos, ...(broad.videos || [])];
         setSimilarVideos(buildFallbackDiversified(mergedPool));
@@ -558,6 +564,7 @@ export const AdultVideoDetailScreen: React.FC<AdultVideoDetailScreenProps> = ({
     if (!vid) return;
     if (vid.paused) {
       setIsUserPaused(false);
+      setShowEndScreen(false);
       vid.play().then(() => {
         setIsPlaying(true);
         setShowControls(true);
@@ -565,6 +572,8 @@ export const AdultVideoDetailScreen: React.FC<AdultVideoDetailScreenProps> = ({
       }).catch(() => {});
     } else {
       vid.pause();
+      pauseCountRef.current += 1;
+      setPauseAdMode(pauseCountRef.current % 2 === 1 ? 'video' : 'image');
       setIsUserPaused(true);
       setIsPlaying(false);
       setShowControls(true);
@@ -830,11 +839,13 @@ export const AdultVideoDetailScreen: React.FC<AdultVideoDetailScreenProps> = ({
           }}
           onEnded={() => {
             setIsPlaying(false);
-            // Post-Roll 18+ VAST à la fin de la vidéo (si activé)
+            // Post-Roll 18+ VAST à la fin de la vidéo (si activé), puis grille de vidéos similaires dans le lecteur
             if (exoVastUrl && exoAdultConfig?.postRollEnabled && !postRollTriggeredRef.current && !isExoVastActive) {
               postRollTriggeredRef.current = true;
               setAdultVastPhase('postroll');
               setIsExoVastActive(true);
+            } else {
+              setShowEndScreen(true);
             }
           }}
           onDurationChange={() => {
@@ -913,8 +924,35 @@ export const AdultVideoDetailScreen: React.FC<AdultVideoDetailScreenProps> = ({
                 enableVastFallback={false}
                 onFillChange={setPauseAdFilled}
               />
-              {/* Pub vidéo/visuelle HilltopAds 18+ garantie à chaque pause (issue directement de ton tag HilltopAds 18+) */}
-              {!pauseAdFilled && pauseVastAd?.mediaUrl && (
+              {/* Alternance Pause : Vidéo HilltopAds 18+ <-> Image/Visuel dynamique */}
+              {!pauseAdFilled && pauseAdMode === 'image' && adConfig?.pauseBanner?.enabled && adConfig?.pauseBanner?.imageUrl ? (
+                <a
+                  href={adConfig.pauseBanner.targetUrl || '#'}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  onClick={(e) => {
+                    if (!adConfig.pauseBanner?.targetUrl) {
+                      e.preventDefault();
+                      onOpenVip?.();
+                    }
+                  }}
+                  className="relative w-full max-w-[300px] h-[112px] rounded-xl overflow-hidden border border-amber-400/35 bg-black shadow-xl block"
+                >
+                  <img
+                    src={adConfig.pauseBanner.imageUrl}
+                    alt={adConfig.pauseBanner.title || 'Sponsor'}
+                    className="w-full h-full object-cover"
+                  />
+                  <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/90 via-black/45 to-transparent px-2.5 py-1.5 flex items-center justify-between gap-2">
+                    <span className="text-[10px] font-black text-white truncate">
+                      {(adConfig.pauseBanner.title || 'Offre Koda').replace(/MovieBox/gi, 'Koda')}
+                    </span>
+                    <span className="px-2 py-0.5 rounded-full bg-amber-400 text-black text-[9.5px] font-black shrink-0">
+                      {adConfig.pauseBanner.ctaText || 'Découvrir'}
+                    </span>
+                  </div>
+                </a>
+              ) : !pauseAdFilled && pauseVastAd?.mediaUrl ? (
                 <div
                   onClick={() => {
                     fireVastBeacons(pauseVastAd.clickTrackings);
@@ -942,7 +980,7 @@ export const AdultVideoDetailScreen: React.FC<AdultVideoDetailScreenProps> = ({
                     </span>
                   </div>
                 </div>
-              )}
+              ) : null}
               <button
                 type="button"
                 onClick={togglePlayPause}
@@ -988,12 +1026,105 @@ export const AdultVideoDetailScreen: React.FC<AdultVideoDetailScreenProps> = ({
             }
             onFinish={() => {
               setIsExoVastActive(false);
-              if (adultVastPhase !== 'postroll' && videoRef.current) {
+              if (adultVastPhase === 'postroll') {
+                setShowEndScreen(true);
+              } else if (videoRef.current) {
                 videoRef.current.play().then(() => setIsPlaying(true)).catch(() => {});
               }
             }}
           />
         )}
+
+        {/* ÉCRAN DE FIN DE VIDÉO : GRILLE 2×2 DE VIDÉOS SIMILAIRES DANS LE LECTEUR */}
+        {showEndScreen && !isExoVastActive && similarVideos.length > 0 && (
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="absolute inset-0 z-35 bg-black/92 backdrop-blur-sm p-2.5 flex flex-col justify-between gap-2 overflow-hidden"
+          >
+            <div className="flex items-center justify-between px-0.5">
+              <span className="text-[11px] font-black uppercase tracking-wider text-white">
+                À regarder ensuite
+              </span>
+              <button
+                type="button"
+                onClick={() => {
+                  setShowEndScreen(false);
+                  if (videoRef.current) {
+                    videoRef.current.currentTime = isPornhubSource ? 5 : 0;
+                    videoRef.current.play().then(() => setIsPlaying(true)).catch(() => {});
+                  }
+                }}
+                className="px-2.5 py-1 rounded-full bg-white/15 hover:bg-white/25 text-white text-[10px] font-bold flex items-center gap-1 cursor-pointer"
+              >
+                <RotateCcw className="w-3 h-3" />
+                <span>Revoir</span>
+              </button>
+            </div>
+            <div className="grid grid-cols-2 gap-2 flex-1 min-h-0">
+              {similarVideos.slice(0, 4).map((sim) => (
+                <button
+                  key={sim.id}
+                  type="button"
+                  onClick={() => handleOpenSimilar(sim)}
+                  className="relative rounded-lg overflow-hidden bg-[#141720] border border-white/10 hover:border-emerald-400/60 text-left group cursor-pointer"
+                >
+                  <ProgressiveImage
+                    src={resolveAdultThumbUrl(sim.thumbnail)}
+                    alt={sim.title}
+                    className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                  />
+                  <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/95 via-black/60 to-transparent p-1.5">
+                    <p className="text-[10px] font-bold text-white line-clamp-1">{sim.title}</p>
+                  </div>
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {/* BANDEAU SPONSORISÉ DISCRET (PLEIN ÉCRAN & PAUSE — CONFIGURABLE DEPUIS LE BACK-OFFICE) */}
+        {(isFullscreen || isUserPaused) &&
+          !isExoVastActive &&
+          !showEndScreen &&
+          !tickerDismissed &&
+          !isVip &&
+          adConfig?.enabled &&
+          adConfig?.bottomOverlay?.enabled &&
+          adConfig?.bottomOverlay?.text && (
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className="absolute bottom-11 left-3 z-45 max-w-[88%] flex items-center gap-2 px-3 py-1.5 rounded-xl bg-black/90 border border-white/15 shadow-2xl backdrop-blur-md"
+            >
+              <Sparkles className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+              <span className="text-[11px] font-semibold text-white/95 truncate">
+                Sponsorisé • {adConfig.bottomOverlay.text.replace(/MovieBox/gi, 'Koda')}
+              </span>
+              {adConfig.bottomOverlay.linkText && (
+                <a
+                  href={adConfig.bottomOverlay.targetUrl || '#'}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  onClick={(e) => {
+                    if (!adConfig.bottomOverlay?.targetUrl) {
+                      e.preventDefault();
+                      onOpenVip?.();
+                    }
+                  }}
+                  className="text-[11px] font-black text-amber-400 hover:text-amber-300 shrink-0 whitespace-nowrap"
+                >
+                  {adConfig.bottomOverlay.linkText}
+                </a>
+              )}
+              <button
+                type="button"
+                onClick={() => setTickerDismissed(true)}
+                className="p-0.5 text-slate-400 hover:text-white cursor-pointer shrink-0"
+                aria-label="Fermer"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          )}
 
         {/* Controls Overlay: visible 3s on Play, fades out, reappears ONLY on tap */}
         <div

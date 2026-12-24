@@ -19412,7 +19412,7 @@ app.get('/api/adult/similar/:id', (req, res) => {
     return res.json({ success: true, enabled: false, videos: [] });
   }
   const targetId = String(req.params.id || '').trim();
-  const requestedLimit = Math.min(24, Math.max(9, Number(req.query.limit) || 12));
+  const requestedLimit = Math.min(36, Math.max(12, Number(req.query.limit) || 24));
   const catalog = readAdultCatalog().filter((v) => v.isPublished !== false);
   const current = catalog.find((v) => v.id === targetId);
   const targetCats = new Set<string>(

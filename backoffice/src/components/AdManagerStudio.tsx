@@ -1393,7 +1393,51 @@ export const AdManagerStudio: React.FC<AdManagerStudioProps> = ({
                     }
                     className="accent-emerald-400"
                   />
-                  Pré-roll vidéo (5s)
+                  Pré-roll (Début)
+                </label>
+                <label className="flex items-center gap-1.5 text-[11px] text-zinc-200 font-medium cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={Boolean(config.proStrategy?.hilltopAds?.midRollEnabled)}
+                    onChange={(e) =>
+                      setConfig({
+                        ...config,
+                        proStrategy: {
+                          ...config.proStrategy,
+                          hilltopAds: {
+                            enabled: Boolean(config.proStrategy?.hilltopAds?.enabled),
+                            vastTagUrl: config.proStrategy?.hilltopAds?.vastTagUrl || '',
+                            ...config.proStrategy?.hilltopAds,
+                            midRollEnabled: e.target.checked,
+                          },
+                        },
+                      })
+                    }
+                    className="accent-emerald-400"
+                  />
+                  Mid-Roll (50%)
+                </label>
+                <label className="flex items-center gap-1.5 text-[11px] text-zinc-200 font-medium cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={Boolean(config.proStrategy?.hilltopAds?.postRollEnabled)}
+                    onChange={(e) =>
+                      setConfig({
+                        ...config,
+                        proStrategy: {
+                          ...config.proStrategy,
+                          hilltopAds: {
+                            enabled: Boolean(config.proStrategy?.hilltopAds?.enabled),
+                            vastTagUrl: config.proStrategy?.hilltopAds?.vastTagUrl || '',
+                            ...config.proStrategy?.hilltopAds,
+                            postRollEnabled: e.target.checked,
+                          },
+                        },
+                      })
+                    }
+                    className="accent-emerald-400"
+                  />
+                  Post-Roll (Fin)
                 </label>
                 <label className="flex items-center gap-1.5 text-[11px] text-zinc-200 font-medium cursor-pointer">
                   <input
@@ -1739,6 +1783,28 @@ export const AdManagerStudio: React.FC<AdManagerStudioProps> = ({
                 <label className="flex items-center gap-1.5 text-[11px] text-zinc-200 font-semibold cursor-pointer">
                   <input
                     type="checkbox"
+                    checked={config.proStrategy?.exoClickAdult?.preRollEnabled !== false}
+                    onChange={(e) =>
+                      setConfig({
+                        ...config,
+                        proStrategy: {
+                          ...config.proStrategy,
+                          exoClickAdult: {
+                            enabled: Boolean(config.proStrategy?.exoClickAdult?.enabled),
+                            vastTagUrl: config.proStrategy?.exoClickAdult?.vastTagUrl || '',
+                            ...config.proStrategy?.exoClickAdult,
+                            preRollEnabled: e.target.checked,
+                          },
+                        },
+                      })
+                    }
+                    className="accent-rose-500"
+                  />
+                  Pré-Roll (Début)
+                </label>
+                <label className="flex items-center gap-1.5 text-[11px] text-zinc-200 font-semibold cursor-pointer">
+                  <input
+                    type="checkbox"
                     checked={Boolean(config.proStrategy?.exoClickAdult?.midRollEnabled)}
                     onChange={(e) =>
                       setConfig({
@@ -1806,6 +1872,102 @@ export const AdManagerStudio: React.FC<AdManagerStudioProps> = ({
                 <p className="text-[10px] text-zinc-500 mt-1">
                   Zones 18+ : Haut AdultZone, Sous le lecteur, Entre les similaires, Avant commentaires (0px si vide ou VIP).
                 </p>
+              </div>
+            </div>
+          </div>
+
+          {/* 4. BANDEAU SPONSORISÉ PLEIN ÉCRAN & PAUSE (TICKER CONFIGURABLE) */}
+          <div className="mt-4 p-4 rounded-xl bg-[#0b0d13] border border-white/[0.08] space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <div>
+                <span className="text-[10px] font-semibold uppercase tracking-wider text-amber-400">Lecteur Plein Écran & Pause</span>
+                <h4 className="font-semibold text-sm text-white">Bandeau Sponsorisé Discret (Ticker)</h4>
+                <p className="text-[11px] text-zinc-400">S'affiche en bas à gauche en plein écran et sur Pause (Films, Séries, Animés et AdultZone).</p>
+              </div>
+              <label className="flex items-center gap-1.5 text-xs text-zinc-300 font-medium cursor-pointer shrink-0">
+                <input
+                  type="checkbox"
+                  checked={Boolean(config.bottomOverlay?.enabled)}
+                  onChange={(e) =>
+                    setConfig({
+                      ...config,
+                      bottomOverlay: {
+                        text: config.bottomOverlay?.text || 'Passez à Koda VIP sans aucune publicité',
+                        linkText: config.bottomOverlay?.linkText || 'Découvrir',
+                        targetUrl: config.bottomOverlay?.targetUrl || 'https://koda-download.pages.dev/',
+                        ...config.bottomOverlay,
+                        enabled: e.target.checked,
+                      },
+                    })
+                  }
+                  className="accent-amber-400 w-4 h-4"
+                />
+                Actif
+              </label>
+            </div>
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5">
+              <div>
+                <label className="block text-[11px] text-zinc-400 mb-1 font-semibold">Message affiché</label>
+                <input
+                  type="text"
+                  value={config.bottomOverlay?.text || ''}
+                  onChange={(e) =>
+                    setConfig({
+                      ...config,
+                      bottomOverlay: {
+                        enabled: Boolean(config.bottomOverlay?.enabled),
+                        linkText: config.bottomOverlay?.linkText || 'Découvrir',
+                        targetUrl: config.bottomOverlay?.targetUrl || '',
+                        ...config.bottomOverlay,
+                        text: e.target.value,
+                      },
+                    })
+                  }
+                  placeholder="Ex: Téléchargez Koda VIP sans publicité"
+                  className="w-full bg-zinc-950 border border-zinc-700 rounded-xl px-3 py-2 text-xs text-white"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] text-zinc-400 mb-1 font-semibold">Texte du bouton CTA</label>
+                <input
+                  type="text"
+                  value={config.bottomOverlay?.linkText || ''}
+                  onChange={(e) =>
+                    setConfig({
+                      ...config,
+                      bottomOverlay: {
+                        enabled: Boolean(config.bottomOverlay?.enabled),
+                        text: config.bottomOverlay?.text || '',
+                        targetUrl: config.bottomOverlay?.targetUrl || '',
+                        ...config.bottomOverlay,
+                        linkText: e.target.value,
+                      },
+                    })
+                  }
+                  placeholder="Ex: Installer maintenant"
+                  className="w-full bg-zinc-950 border border-zinc-700 rounded-xl px-3 py-2 text-xs text-amber-300 font-semibold"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] text-zinc-400 mb-1 font-semibold">Lien de redirection (URL)</label>
+                <input
+                  type="url"
+                  value={config.bottomOverlay?.targetUrl || ''}
+                  onChange={(e) =>
+                    setConfig({
+                      ...config,
+                      bottomOverlay: {
+                        enabled: Boolean(config.bottomOverlay?.enabled),
+                        text: config.bottomOverlay?.text || '',
+                        linkText: config.bottomOverlay?.linkText || 'Découvrir',
+                        ...config.bottomOverlay,
+                        targetUrl: e.target.value,
+                      },
+                    })
+                  }
+                  placeholder="https://..."
+                  className="w-full bg-zinc-950 border border-zinc-700 rounded-xl px-3 py-2 text-xs text-sky-300 font-mono"
+                />
               </div>
             </div>
           </div>
