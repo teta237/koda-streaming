@@ -149,6 +149,7 @@ export const AdultVideoDetailScreen: React.FC<AdultVideoDetailScreenProps> = ({
 
   const [hasStarted, setHasStarted] = useState<boolean>(true);
   const [isPlaying, setIsPlaying] = useState<boolean>(false);
+  const [isUserPaused, setIsUserPaused] = useState<boolean>(false);
   const [isBuffering, setIsBuffering] = useState<boolean>(true);
   const [isMuted, setIsMuted] = useState<boolean>(false);
   const [isFullscreen, setIsFullscreen] = useState<boolean>(false);
@@ -171,6 +172,7 @@ export const AdultVideoDetailScreen: React.FC<AdultVideoDetailScreenProps> = ({
   const postRollTriggeredRef = useRef<boolean>(false);
 
   useEffect(() => {
+    setIsUserPaused(false);
     midRollTriggeredRef.current = false;
     postRollTriggeredRef.current = false;
     if (!exoVastUrl) {
@@ -531,6 +533,7 @@ export const AdultVideoDetailScreen: React.FC<AdultVideoDetailScreenProps> = ({
     const vid = videoRef.current;
     if (!vid) return;
     if (vid.paused) {
+      setIsUserPaused(false);
       vid.play().then(() => {
         setIsPlaying(true);
         setShowControls(true);
@@ -538,6 +541,7 @@ export const AdultVideoDetailScreen: React.FC<AdultVideoDetailScreenProps> = ({
       }).catch(() => {});
     } else {
       vid.pause();
+      setIsUserPaused(true);
       setIsPlaying(false);
       setShowControls(true);
       if (controlsTimerRef.current) clearTimeout(controlsTimerRef.current);
@@ -823,6 +827,7 @@ export const AdultVideoDetailScreen: React.FC<AdultVideoDetailScreenProps> = ({
           onWaiting={() => setIsBuffering(true)}
           onPlaying={() => {
             setIsBuffering(false);
+            setIsUserPaused(false);
             setIsPlaying(true);
             if (adultTrackedRef.current !== video.id) {
               adultTrackedRef.current = video.id;
@@ -841,14 +846,53 @@ export const AdultVideoDetailScreen: React.FC<AdultVideoDetailScreenProps> = ({
           className="w-full h-full object-contain bg-black"
         />
 
-        {(isResolving || isBuffering) && !streamError && (
-          <div className="absolute inset-0 flex flex-col items-center justify-center bg-black/45 pointer-events-none gap-2">
-            <Loader2 className="w-8 h-8 animate-spin text-emerald-400" />
+        {(isResolving || isBuffering) && !streamError && !isExoVastActive && (
+          <div className="absolute inset-0 flex flex-col items-center justify-center bg-black/45 pointer-events-none gap-2 z-10">
+            <Loader2 className="w-9 h-9 animate-spin text-emerald-400" />
             <span className="text-[11px] font-bold text-white/85">
-              {isResolving ? 'Chargement vidéo...' : 'Mise en mémoire...'}
+              {isResolving ? 'Chargement vidéo...' : 'Préchargement...'}
             </span>
           </div>
         )}
+
+        {/* Publicité de Pause HilltopAds 18+ (uniquement pour les utilisateurs gratuits / invités ayant mis pause) */}
+        {isUserPaused &&
+          !isPlaying &&
+          !isResolving &&
+          !isBuffering &&
+          !isExoVastActive &&
+          !isVip &&
+          adConfig?.enabled &&
+          exoAdultConfig?.enabled &&
+          Boolean(exoAdultConfig?.bannerHtml || exoAdultConfig?.bannerZoneId) && (
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className="absolute inset-0 z-40 bg-black/85 backdrop-blur-sm flex flex-col items-center justify-center p-3 gap-2"
+            >
+              <div className="w-full max-w-[330px] flex items-center justify-between px-1">
+                <span className="text-[10px] font-black uppercase tracking-wider text-rose-300">
+                  Pause • Publicité 18+
+                </span>
+                <button
+                  type="button"
+                  onClick={togglePlayPause}
+                  className="p-1 rounded-full bg-white/10 hover:bg-white/20 text-white cursor-pointer"
+                  aria-label="Fermer et reprendre"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              </div>
+              <ExoClickAdultBanner adConfig={adConfig} isVip={isVip} className="!my-0" />
+              <button
+                type="button"
+                onClick={togglePlayPause}
+                className="px-4 py-1.5 rounded-full bg-emerald-500 hover:bg-emerald-400 text-black font-black text-xs flex items-center gap-1.5 shadow-lg active:scale-95 transition-all cursor-pointer"
+              >
+                <Play className="w-3.5 h-3.5 fill-current" />
+                <span>Reprendre la lecture</span>
+              </button>
+            </div>
+          )}
 
         {streamError && (
           <div className="absolute inset-0 flex flex-col items-center justify-center bg-black/85 p-4 text-center gap-2.5 z-20">
@@ -919,33 +963,37 @@ export const AdultVideoDetailScreen: React.FC<AdultVideoDetailScreenProps> = ({
             </span>
           </div>
 
-          {/* Center Transport Controls */}
-          <div className="flex items-center justify-center gap-7">
-            <button
-              type="button"
-              onClick={(e) => skipBy(-10, e)}
-              className="p-2.5 rounded-full bg-black/50 text-white active:scale-90 cursor-pointer"
-              aria-label="Reculer 10s"
-            >
-              <RotateCcw className="w-5 h-5" />
-            </button>
-            <button
-              type="button"
-              onClick={togglePlayPause}
-              className="w-12 h-12 rounded-full bg-emerald-500 text-black flex items-center justify-center shadow-lg active:scale-95 cursor-pointer"
-              aria-label={isPlaying ? 'Pause' : 'Lecture'}
-            >
-              {isPlaying ? <Pause className="w-6 h-6 fill-current" /> : <Play className="w-6 h-6 fill-current ml-0.5" />}
-            </button>
-            <button
-              type="button"
-              onClick={(e) => skipBy(10, e)}
-              className="p-2.5 rounded-full bg-black/50 text-white active:scale-90 cursor-pointer"
-              aria-label="Avancer 10s"
-            >
-              <RotateCw className="w-5 h-5" />
-            </button>
-          </div>
+          {/* Center Transport Controls (masqué pendant le chargement initial pour ne jamais afficher un triangle Play) */}
+          {!(isResolving || isBuffering || (!isPlaying && !isUserPaused)) ? (
+            <div className="flex items-center justify-center gap-7">
+              <button
+                type="button"
+                onClick={(e) => skipBy(-10, e)}
+                className="p-2.5 rounded-full bg-black/50 text-white active:scale-90 cursor-pointer"
+                aria-label="Reculer 10s"
+              >
+                <RotateCcw className="w-5 h-5" />
+              </button>
+              <button
+                type="button"
+                onClick={togglePlayPause}
+                className="w-12 h-12 rounded-full bg-emerald-500 text-black flex items-center justify-center shadow-lg active:scale-95 cursor-pointer"
+                aria-label={isPlaying ? 'Pause' : 'Lecture'}
+              >
+                {isPlaying ? <Pause className="w-6 h-6 fill-current" /> : <Play className="w-6 h-6 fill-current ml-0.5" />}
+              </button>
+              <button
+                type="button"
+                onClick={(e) => skipBy(10, e)}
+                className="p-2.5 rounded-full bg-black/50 text-white active:scale-90 cursor-pointer"
+                aria-label="Avancer 10s"
+              >
+                <RotateCw className="w-5 h-5" />
+              </button>
+            </div>
+          ) : (
+            <div />
+          )}
 
           {/* Bottom Scrubber & Fullscreen */}
           <div className="px-3 pb-2.5 space-y-1.5" onClick={(e) => e.stopPropagation()}>
