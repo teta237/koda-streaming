@@ -10927,6 +10927,9 @@ app.get('/api/ads/vast-proxy', async (req, res) => {
   res.set('Access-Control-Allow-Origin', '*');
   res.set('Cache-Control', 'no-store, no-cache, must-revalidate');
   const rawUrl = String(req.query.url || '').trim();
+  const rawReferer = String(req.query.referer || '').trim();
+  const safeReferer = /^https?:\/\//i.test(rawReferer) ? rawReferer : 'https://koda-download.pages.dev/';
+  const safeOrigin = safeReferer.replace(/\/+$/, '');
   if (!rawUrl || !/^https?:\/\//i.test(rawUrl)) {
     return res.status(400).send('<VAST version="3.0"></VAST>');
   }
@@ -10943,8 +10946,8 @@ app.get('/api/ads/vast-proxy', async (req, res) => {
             timeout: 5500,
             headers: {
               'User-Agent': 'Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36',
-              Referer: 'https://koda-download.pages.dev/',
-              Origin: 'https://koda-download.pages.dev',
+              Referer: safeReferer,
+              Origin: safeOrigin,
               Accept: 'application/xml, text/xml, */*;q=0.8',
             },
           },

@@ -42,15 +42,21 @@ function getTexts(parent: Element | Document, selector: string): string[] {
   return out;
 }
 
-async function fetchVastXmlText(url: string, timeoutMs = 4500): Promise<string | null> {
+async function fetchVastXmlText(
+  url: string,
+  timeoutMs = 4500,
+  refererUrl = 'https://koda-download.pages.dev/'
+): Promise<string | null> {
+  const safeRef = /^https?:\/\//i.test(refererUrl) ? refererUrl : 'https://koda-download.pages.dev/';
+  const safeOrig = safeRef.replace(/\/+$/, '');
   try {
     if (Capacitor.isNativePlatform()) {
       const resp = await CapacitorHttp.get({
         url,
         headers: {
           'User-Agent': VAST_UA,
-          Referer: 'https://koda-download.pages.dev/',
-          Origin: 'https://koda-download.pages.dev',
+          Referer: safeRef,
+          Origin: safeOrig,
           Accept: 'application/xml, text/xml, */*;q=0.8',
         },
         connectTimeout: timeoutMs,
@@ -79,10 +85,14 @@ async function fetchVastXmlText(url: string, timeoutMs = 4500): Promise<string |
   }
 }
 
-async function fetchVastXmlViaProxy(url: string, timeoutMs = 5000): Promise<string | null> {
+async function fetchVastXmlViaProxy(
+  url: string,
+  timeoutMs = 5000,
+  refererUrl = 'https://koda-download.pages.dev/'
+): Promise<string | null> {
   try {
     const base = getBaseApiUrl();
-    const proxyUrl = `${base}/api/ads/vast-proxy?url=${encodeURIComponent(url)}`;
+    const proxyUrl = `${base}/api/ads/vast-proxy?url=${encodeURIComponent(url)}&referer=${encodeURIComponent(refererUrl)}`;
     if (Capacitor.isNativePlatform()) {
       const resp = await CapacitorHttp.get({
         url: proxyUrl,
@@ -118,7 +128,8 @@ async function fetchVastXmlViaProxy(url: string, timeoutMs = 5000): Promise<stri
  */
 export async function resolveVastAd(
   vastTagUrl: string,
-  depth = 0
+  depth = 0,
+  refererUrl = 'https://koda-download.pages.dev/'
 ): Promise<ParsedVastAd | null> {
   const cleanUrl = String(vastTagUrl || '').trim();
   if (!cleanUrl || !/^https?:\/\//i.test(cleanUrl) || depth > 3) return null;
@@ -128,12 +139,12 @@ export async function resolveVastAd(
     .replace(/\[CACHEBUSTING\]|\{cachebuster\}|\[TIMESTAMP\]|\{timestamp\}/gi, String(Date.now()))
     .replace(/\[RANDOM\]|\{random\}/gi, String(Math.floor(Math.random() * 1e9)));
 
-  let xmlText = await fetchVastXmlText(bustedUrl);
+  let xmlText = await fetchVastXmlText(bustedUrl, 4500, refererUrl);
   const hasRealAd = (xml?: string | null) =>
     Boolean(xml && xml.includes('<VAST') && (xml.includes('<Ad') || xml.includes('<MediaFile') || xml.includes('<Wrapper')));
 
   if (!hasRealAd(xmlText)) {
-    const proxied = await fetchVastXmlViaProxy(bustedUrl);
+    const proxied = await fetchVastXmlViaProxy(bustedUrl, 5000, refererUrl);
     if (hasRealAd(proxied)) {
       xmlText = proxied;
     }

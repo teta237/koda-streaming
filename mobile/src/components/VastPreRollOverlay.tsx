@@ -4,6 +4,7 @@ import { ParsedVastAd, resolveVastAd, fireVastBeacons } from '../services/vastPl
 
 interface VastPreRollOverlayProps {
   vastTagUrl: string;
+  refererUrl?: string;
   skipDelaySeconds?: number;
   badgeLabel?: string;
   onFinish: () => void;
@@ -11,6 +12,7 @@ interface VastPreRollOverlayProps {
 
 export const VastPreRollOverlay: React.FC<VastPreRollOverlayProps> = ({
   vastTagUrl,
+  refererUrl,
   skipDelaySeconds = 5,
   badgeLabel = 'Publicité',
   onFinish,
@@ -47,7 +49,7 @@ export const VastPreRollOverlay: React.FC<VastPreRollOverlayProps> = ({
       }
     }, 7500);
 
-    resolveVastAd(vastTagUrl)
+    resolveVastAd(vastTagUrl, 0, refererUrl)
       .then((parsed) => {
         if (cancelled) return;
         clearTimeout(hardTimeout);

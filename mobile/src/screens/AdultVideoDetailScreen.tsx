@@ -873,6 +873,7 @@ export const AdultVideoDetailScreen: React.FC<AdultVideoDetailScreenProps> = ({
         {isExoVastActive && exoVastUrl && !isVip && adConfig?.enabled && (
           <VastPreRollOverlay
             vastTagUrl={exoVastUrl}
+            refererUrl="https://koda-adult.pages.dev/"
             skipDelaySeconds={exoAdultConfig?.skipDelaySeconds ?? 5}
             badgeLabel={
               adultVastPhase === 'midroll'
