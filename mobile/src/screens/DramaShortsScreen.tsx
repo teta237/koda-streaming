@@ -164,6 +164,7 @@ export const DramaShortsScreen: React.FC<DramaShortsScreenProps> = ({
   const [showEpisodeSheet, setShowEpisodeSheet] = useState<boolean>(false);
   const [showCommentSheet, setShowCommentSheet] = useState<boolean>(false);
   const [youtubeEmbedUrl, setYoutubeEmbedUrl] = useState<string | null>(null);
+  const ytIframeRef = useRef<HTMLIFrameElement | null>(null);
   const [comments, setComments] = useState<RealComment[]>([]);
   const [newComment, setNewComment] = useState<string>('');
   const [replyingTo, setReplyingTo] = useState<{ id: string; author: string } | null>(null);
@@ -373,7 +374,7 @@ export const DramaShortsScreen: React.FC<DramaShortsScreenProps> = ({
       setIsBuffering(false);
       const video = videoRef.current;
 
-      if (url.includes('youtube-nocookie.com/embed') || url.includes('youtube.com/embed')) {
+      if (url.includes('youtube-nocookie.com/embed') || url.includes('youtube.com/embed') || url.includes('youtube.com/watch') || url.includes('youtu.be/')) {
         if (hlsRef.current) {
           hlsRef.current.destroy();
           hlsRef.current = null;
@@ -382,8 +383,13 @@ export const DramaShortsScreen: React.FC<DramaShortsScreenProps> = ({
           video.pause();
           video.removeAttribute('src');
         } catch {}
-        setYoutubeEmbedUrl(url);
+        const ytIdMatch = url.match(/(?:embed\/|v=|youtu\.be\/|shorts\/)([a-zA-Z0-9_-]{11})/);
+        const cleanYtUrl = ytIdMatch?.[1]
+          ? `https://www.youtube-nocookie.com/embed/${ytIdMatch[1]}?autoplay=1&playsinline=1&rel=0&modestbranding=1&controls=0&iv_load_policy=3&disablekb=1&fs=0&enablejsapi=1`
+          : url;
+        setYoutubeEmbedUrl(cleanYtUrl);
         setIsPlaying(true);
+        setIsBuffering(false);
         return;
       }
       setYoutubeEmbedUrl(null);
@@ -644,7 +650,19 @@ export const DramaShortsScreen: React.FC<DramaShortsScreenProps> = ({
   };
 
   const togglePlayPause = () => {
-    if (!videoRef.current || !isEpisodeUnlocked) return;
+    if (!isEpisodeUnlocked) return;
+    if (youtubeEmbedUrl && ytIframeRef.current?.contentWindow) {
+      const nextPlaying = !isPlaying;
+      try {
+        ytIframeRef.current.contentWindow.postMessage(
+          JSON.stringify({ event: 'command', func: nextPlaying ? 'playVideo' : 'pauseVideo', args: [] }),
+          '*'
+        );
+      } catch {}
+      setIsPlaying(nextPlaying);
+      return;
+    }
+    if (!videoRef.current) return;
     if (videoRef.current.paused) {
       videoRef.current.play().catch(() => {});
       setIsPlaying(true);
@@ -814,13 +832,15 @@ export const DramaShortsScreen: React.FC<DramaShortsScreenProps> = ({
         onMouseMove={resetControlsTimeout}
       >
         {youtubeEmbedUrl && (
-          <iframe
-            src={youtubeEmbedUrl}
-            className="absolute inset-0 w-full h-full border-0 z-10"
-            allow="autoplay; encrypted-media; picture-in-picture"
-            allowFullScreen
-            title={currentDrama?.title || 'YouTube Drama'}
-          />
+          <div className="absolute inset-0 z-10 overflow-hidden bg-black">
+            <iframe
+              ref={ytIframeRef}
+              src={youtubeEmbedUrl}
+              className="w-full h-full border-0 pointer-events-none scale-[1.03]"
+              allow="autoplay; encrypted-media; picture-in-picture"
+              title={currentDrama?.title || 'Koda Drama'}
+            />
+          </div>
         )}
         <video
           ref={videoRef}

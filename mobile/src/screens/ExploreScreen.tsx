@@ -410,12 +410,23 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
         {/* Grid of Results */}
         {filteredItems.length > 0 ? (
           <div className="grid grid-cols-3 gap-2.5">
-            {filteredItems.map((item) => (
-              <MediaPosterCard
-                key={item.id}
-                item={item}
-                onClick={onSelectMedia}
-              />
+            {filteredItems.map((item, idx) => (
+              <React.Fragment key={item.id}>
+                <MediaPosterCard
+                  item={item}
+                  onClick={onSelectMedia}
+                />
+                {(idx === 2 || idx === 11 || idx === 26 || idx === 44) && (
+                  <div className="col-span-3">
+                    <AdBannerSlot
+                      slotId={defaultType === 'series' ? 'series_banner' : defaultType === 'anime' ? 'animes_banner' : 'movies_banner'}
+                      adConfig={adConfig}
+                      isVip={isVip}
+                      className="px-0"
+                    />
+                  </div>
+                )}
+              </React.Fragment>
             ))}
           </div>
         ) : (

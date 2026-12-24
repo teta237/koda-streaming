@@ -407,9 +407,6 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
         />
       )}
 
-      {/* Bannière horizontale stratégique #2 (invisible si vide) */}
-      <AdBannerSlot slotId="home_banner_2" adConfig={adConfig} isVip={isVip} />
-
       {/* 6. DRAMAS SHORTS (SECTION DÉDIÉE AUX DRAMAS COURTS / DRAMABOX / DRAMAWAVE) */}
       {dramaShortsList.length > 0 && (
         <div className="w-full py-2 select-none bg-black">
@@ -486,6 +483,9 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
         </div>
       )}
 
+      {/* Bannière horizontale stratégique #2 (après 2 blocs : Trending Series + Dramas) */}
+      <AdBannerSlot slotId="home_banner_2" adConfig={adConfig} isVip={isVip} />
+
       {/* 6. ANIMÉS & MANGAS (UNIQUEMENT Animés & Mangas, STRICTEMENT SÉPARÉS) */}
       {(selectedQuickFilter === 'all' || selectedQuickFilter === 'animes') && animes.length > 0 && (
         <MediaRow
@@ -516,16 +516,25 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
         />
       )}
 
-      {/* 10+. TOUTES LES CATÉGORIES DE GENRES (CLASSEMENT STRICT, ZÉRO MÉLANGE) */}
+      {/* Bannière horizontale stratégique #3 (après 3 blocs : Animés + 4K + Box-Office) */}
+      {selectedQuickFilter === 'all' && (
+        <AdBannerSlot slotId="home_banner_1" adConfig={adConfig} isVip={isVip} />
+      )}
+
+      {/* 10+. TOUTES LES CATÉGORIES DE GENRES (CLASSEMENT STRICT + PUBS PROGRESSIVES TOUS LES 3 / 4 / 5 BLOCS) */}
       {selectedQuickFilter === 'all' &&
-        genreSections.map((sec) => (
-          <MediaRow
-            key={sec.id}
-            title={sec.title}
-            items={sec.items}
-            onSelect={onSelectMedia}
-            onSeeAll={() => onSeeAllCategory(sec.seeAllKey)}
-          />
+        genreSections.map((sec, idx) => (
+          <React.Fragment key={sec.id}>
+            <MediaRow
+              title={sec.title}
+              items={sec.items}
+              onSelect={onSelectMedia}
+              onSeeAll={() => onSeeAllCategory(sec.seeAllKey)}
+            />
+            {(idx === 2 || idx === 6 || idx === 11 || idx === 16) && (
+              <AdBannerSlot slotId="home_banner_1" adConfig={adConfig} isVip={isVip} />
+            )}
+          </React.Fragment>
         ))}
 
       {/* 14. MASTERCLASSES NATATION (SECTION SPORT EXCLUSIVE) */}

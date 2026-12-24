@@ -574,6 +574,9 @@ export const ShortsHomeScreen: React.FC<ShortsHomeScreenProps> = ({
             </section>
           )}
 
+          {/* Bannière publicitaire après "Nouvelles vidéos" sur Dramas */}
+          <AdBannerSlot slotId="dramas_banner" adConfig={adConfig} isVip={isVip} />
+
           {/* ── 4. SECTION "CLASSEMENT" NUMÉROTÉE ── */}
           {topRanked.length > 0 && (
             <section className="pt-5 pb-2">

@@ -58,7 +58,6 @@ export const AdBannerSlot: React.FC<AdBannerSlotProps> = ({
 
   // Fallback automatique vers HilltopAds MultiTag Banner 300x100 (Mainstream) sur les zones stratégiques
   const hilltopMultiTagHtml =
-    slotId !== 'home_banner_2' &&
     adConfig?.proStrategy?.hilltopAds?.enabled &&
     adConfig?.proStrategy?.hilltopAds?.bannerEnabled !== false &&
     String(adConfig?.proStrategy?.hilltopAds?.multiTagBanner300x100Html || '').trim()

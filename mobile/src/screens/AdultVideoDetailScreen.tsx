@@ -166,6 +166,7 @@ export const AdultVideoDetailScreen: React.FC<AdultVideoDetailScreenProps> = ({
 
   const [toastMsg, setToastMsg] = useState<string>('');
   const [showProUpgradeModal, setShowProUpgradeModal] = useState<boolean>(false);
+  const [showDownloadAuthModal, setShowDownloadAuthModal] = useState<boolean>(false);
 
   // AdultZone 18+ VAST Pre-Roll / Mid-Roll / Post-Roll (HilltopAds Adult ou ExoClick, jamais pour les VIP)
   const exoAdultConfig = adConfig?.proStrategy?.exoClickAdult;
@@ -652,6 +653,10 @@ export const AdultVideoDetailScreen: React.FC<AdultVideoDetailScreenProps> = ({
   };
 
   const handleDownload = async () => {
+    if (!currentUser?.username) {
+      setShowDownloadAuthModal(true);
+      return;
+    }
     if (downloadProgress !== null) {
       showToast(`Téléchargement en cours (${downloadProgress}%)...`);
       return;
@@ -1667,6 +1672,56 @@ export const AdultVideoDetailScreen: React.FC<AdultVideoDetailScreenProps> = ({
       {toastMsg && (
         <div className="fixed bottom-6 left-1/2 -translate-x-1/2 z-[120] px-4 py-2 rounded-full bg-emerald-500 text-black text-xs font-black shadow-xl">
           {toastMsg}
+        </div>
+      )}
+
+      {/* Modal Compte gratuit requis pour télécharger */}
+      {showDownloadAuthModal && (
+        <div className="fixed inset-0 z-[130] bg-black/85 backdrop-blur-sm flex items-center justify-center p-5">
+          <div className="w-full max-w-[330px] rounded-2xl bg-[#141722] border border-emerald-400/30 p-5 space-y-4 text-center shadow-2xl">
+            <div className="w-12 h-12 rounded-2xl bg-emerald-500/20 border border-emerald-400/40 text-emerald-300 flex items-center justify-center mx-auto">
+              <Download className="w-6 h-6" />
+            </div>
+            <h3 className="text-base font-black text-white leading-snug">
+              Créez un compte pour télécharger les vidéos en illimité
+            </h3>
+            <p className="text-xs text-slate-300 leading-relaxed">
+              L'inscription est gratuite et rapide. Créez votre compte pour sauvegarder vos vidéos et les regarder hors connexion.
+            </p>
+            <div className="space-y-2 pt-1">
+              <button
+                type="button"
+                onClick={() => {
+                  setShowDownloadAuthModal(false);
+                  onOpenAuth?.('register');
+                }}
+                className="w-full py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-black text-xs font-black flex items-center justify-center gap-1.5 active:scale-95 transition-all cursor-pointer"
+              >
+                <UserPlus className="w-4 h-4" />
+                <span>Créer un compte gratuitement</span>
+              </button>
+              <div className="flex gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowDownloadAuthModal(false);
+                    onOpenAuth?.('login');
+                  }}
+                  className="flex-1 py-2 rounded-xl bg-white/10 hover:bg-white/15 text-white text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer"
+                >
+                  <LogIn className="w-3.5 h-3.5" />
+                  <span>Se connecter</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setShowDownloadAuthModal(false)}
+                  className="px-4 py-2 rounded-xl bg-white/5 hover:bg-white/10 text-slate-400 text-xs font-bold cursor-pointer"
+                >
+                  Fermer
+                </button>
+              </div>
+            </div>
+          </div>
         </div>
       )}
 

@@ -284,6 +284,7 @@ export const MediaDetailScreen: React.FC<MediaDetailScreenProps> = ({
   const [activeTab, setActiveTab] = useState<'pour-vous' | 'commentaires'>('pour-vous');
   const [showInfoModal, setShowInfoModal] = useState<boolean>(false);
   const [isCastModalOpen, setIsCastModalOpen] = useState<boolean>(false);
+  const [showDownloadAuthModal, setShowDownloadAuthModal] = useState<boolean>(false);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
 
   // YouTube-Style Ad States (Pre-Roll, Mid-Roll, Pause Banner)
@@ -407,7 +408,7 @@ export const MediaDetailScreen: React.FC<MediaDetailScreenProps> = ({
       const bMatches = (b.genres || []).filter((g) => mediaGenres.includes(g.toLowerCase())).length;
       return bMatches - aMatches;
     })
-    .slice(0, 10);
+    .slice(0, 27);
 
   // Failed candidate tracker for current playback session
   const failedUrlsRef = useRef<Set<string>>(new Set());
@@ -1453,6 +1454,10 @@ export const MediaDetailScreen: React.FC<MediaDetailScreenProps> = ({
 
   // Download Handler (Free: 2 downloads max, VIP: unlimited; background global queue)
   const handleDownload = async () => {
+    if (!currentUsername) {
+      setShowDownloadAuthModal(true);
+      return;
+    }
     if (downloadProgress !== null) {
       if (onOpenDownloads) {
         onOpenDownloads();
@@ -2343,69 +2348,15 @@ export const MediaDetailScreen: React.FC<MediaDetailScreenProps> = ({
 
         {/* 5. CONTENU DES ONGLETS */}
         <div className="pt-2">
-          {/* ONGLET 1: "POUR VOUS" (GRILLE À 3 COLONNES + BANNIÈRE STRATÉGIQUE ENTRE LES VIDÉOS SIMILAIRES) */}
+          {/* ONGLET 1: "POUR VOUS" (GRILLE À 3 COLONNES + BANNIÈRES STRATÉGIQUES APRÈS LIGNE 1, 4, 7) */}
           {activeTab === 'pour-vous' && (
             <div className="space-y-3">
               <div className="grid grid-cols-3 gap-2.5 sm:gap-3">
-                {similarItems.slice(0, 6).map((item) => {
+                {similarItems.map((item, idx) => {
                   const epCount = item.seasons?.[0]?.episodes?.length || (item.type === 'series' ? 4 : null);
                   return (
-                    <div
-                      key={item.id}
-                      onClick={() => {
-                        scrollToPlayerTop();
-                        onSelectRelated(item);
-                      }}
-                      className="flex flex-col cursor-pointer group select-none active:scale-95 transition-transform"
-                    >
-                      <div className="relative aspect-[2/3] w-full rounded-xl overflow-hidden bg-[#0d121c] shadow-lg border border-white/5">
-                        <img
-                          src={item.poster}
-                          alt={item.title}
-                          className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
-                          loading="lazy"
-                        />
-                        <div className="absolute top-1.5 inset-x-1.5 flex justify-center pointer-events-none">
-                          <span className="px-1.5 py-0.5 rounded bg-black/75 border border-emerald-500/80 text-emerald-400 font-extrabold text-[8px] shadow-sm tracking-tight">
-                            VF • VOSTFR
-                          </span>
-                        </div>
-                        <div className="absolute bottom-1.5 left-1.5 flex items-center gap-1 pointer-events-none">
-                          <div className="flex items-center gap-0.5 px-1 py-0.5 rounded bg-black/80 text-white font-bold text-[8.5px] shadow">
-                            <Star className="w-2 h-2 text-amber-400 fill-current" />
-                            <span>{item.rating || '8,5'}</span>
-                          </div>
-                          {epCount && (
-                            <span className="px-1 py-0.5 rounded bg-black/80 text-slate-300 font-semibold text-[8px] shadow">
-                              {epCount} Éps
-                            </span>
-                          )}
-                        </div>
-                      </div>
-                      <div className="mt-1.5 px-0.5">
-                        <h4 className="text-[11px] font-bold text-white line-clamp-1 group-hover:text-emerald-400 transition-colors">
-                          {item.title}
-                        </h4>
-                        <p className="text-[9.5px] text-slate-400 line-clamp-1 mt-0.5">
-                          {item.year || 2024} • {item.genres?.[0] || 'Film'}
-                        </p>
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-
-              {similarItems.length > 6 && (
-                <AdBannerSlot slotId="player_similar" adConfig={adConfig} isVip={isVip} />
-              )}
-
-              {similarItems.length > 6 && (
-                <div className="grid grid-cols-3 gap-2.5 sm:gap-3">
-                  {similarItems.slice(6).map((item) => {
-                    const epCount = item.seasons?.[0]?.episodes?.length || (item.type === 'series' ? 4 : null);
-                    return (
+                    <React.Fragment key={item.id}>
                       <div
-                        key={item.id}
                         onClick={() => {
                           scrollToPlayerTop();
                           onSelectRelated(item);
@@ -2445,10 +2396,15 @@ export const MediaDetailScreen: React.FC<MediaDetailScreenProps> = ({
                           </p>
                         </div>
                       </div>
-                    );
-                  })}
-                </div>
-              )}
+                      {(idx === 2 || idx === 11 || idx === 20) && (
+                        <div className="col-span-3">
+                          <AdBannerSlot slotId="player_similar" adConfig={adConfig} isVip={isVip} className="px-0" />
+                        </div>
+                      )}
+                    </React.Fragment>
+                  );
+                })}
+              </div>
             </div>
           )}
 
@@ -2649,6 +2605,56 @@ export const MediaDetailScreen: React.FC<MediaDetailScreenProps> = ({
           )}
         </div>
       </div>
+
+      {/* MODAL COMPTE GRATUIT REQUIS POUR TÉLÉCHARGER */}
+      {showDownloadAuthModal && (
+        <div className="fixed inset-0 z-[130] bg-black/85 backdrop-blur-sm flex items-center justify-center p-5">
+          <div className="w-full max-w-[330px] rounded-2xl bg-[#141722] border border-emerald-400/30 p-5 space-y-4 text-center shadow-2xl">
+            <div className="w-12 h-12 rounded-2xl bg-emerald-500/20 border border-emerald-400/40 text-emerald-300 flex items-center justify-center mx-auto">
+              <Download className="w-6 h-6" />
+            </div>
+            <h3 className="text-base font-black text-white leading-snug">
+              Créez un compte pour télécharger les vidéos en illimité
+            </h3>
+            <p className="text-xs text-slate-300 leading-relaxed">
+              L'inscription est gratuite et prend 10 secondes. Regardez ensuite vos films, séries et animés même sans connexion !
+            </p>
+            <div className="space-y-2 pt-1">
+              <button
+                type="button"
+                onClick={() => {
+                  setShowDownloadAuthModal(false);
+                  onOpenAuth?.('register');
+                }}
+                className="w-full py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-black text-xs font-black flex items-center justify-center gap-1.5 active:scale-95 transition-all cursor-pointer"
+              >
+                <UserPlus className="w-4 h-4" />
+                <span>Créer un compte gratuitement</span>
+              </button>
+              <div className="flex gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowDownloadAuthModal(false);
+                    onOpenAuth?.('login');
+                  }}
+                  className="flex-1 py-2 rounded-xl bg-white/10 hover:bg-white/15 text-white text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer"
+                >
+                  <LogIn className="w-3.5 h-3.5" />
+                  <span>Se connecter</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setShowDownloadAuthModal(false)}
+                  className="px-4 py-2 rounded-xl bg-white/5 hover:bg-white/10 text-slate-400 text-xs font-bold cursor-pointer"
+                >
+                  Fermer
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* 6. MODAL D'INFORMATIONS DÉTAILLÉES (OUVERT VIA LE BOUTON INFO >) */}
       {showInfoModal && (
