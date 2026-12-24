@@ -190,15 +190,10 @@ export const VastPreRollOverlay: React.FC<VastPreRollOverlayProps> = ({
       )}
 
       {/* Top Left Badge */}
-      <div className="absolute top-2.5 left-2.5 flex items-center gap-1.5 z-10 pointer-events-none">
-        <span className="px-2 py-0.5 rounded bg-amber-400 text-black text-[10px] font-black uppercase tracking-wider shadow">
+      <div className="absolute top-2 left-2 flex items-center gap-1.5 z-10 pointer-events-none">
+        <span className="px-1.5 py-0.5 rounded bg-black/75 text-white/90 text-[8.5px] font-bold uppercase tracking-wider">
           {badgeLabel}
         </span>
-        {ad.title && (
-          <span className="px-2 py-0.5 rounded bg-black/70 text-white text-[10px] font-semibold max-w-[160px] truncate">
-            {ad.title}
-          </span>
-        )}
       </div>
 
       {/* Top Right Mute Toggle */}

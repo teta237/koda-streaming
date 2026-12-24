@@ -1775,13 +1775,7 @@ export const MediaDetailScreen: React.FC<MediaDetailScreenProps> = ({
           <VastPreRollOverlay
             vastTagUrl={activeVastUrl}
             skipDelaySeconds={adConfig?.proStrategy?.hilltopAds?.skipDelaySeconds ?? adConfig?.preRoll?.skipDelaySeconds ?? 5}
-            badgeLabel={
-              currentAdType === 'midroll'
-                ? 'Coupure Pub'
-                : currentAdType === 'postroll'
-                  ? 'Sponsor'
-                  : 'Publicité'
-            }
+            badgeLabel="AD"
             onFinish={() => {
               setActiveVastUrl(null);
               setIsAdActive(false);
@@ -1867,10 +1861,10 @@ export const MediaDetailScreen: React.FC<MediaDetailScreenProps> = ({
                     preload="auto"
                     className="w-full h-full object-cover"
                   />
-                  <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/90 via-black/40 to-transparent px-2.5 py-1.5 flex items-center justify-between gap-2">
-                    <span className="px-1.5 py-0.5 rounded bg-amber-400 text-black text-[9px] font-black uppercase">
-                      Sponsorisé
-                    </span>
+                  <span className="pointer-events-none absolute top-1.5 left-1.5 px-1.5 py-0.5 rounded bg-black/75 text-white/90 text-[8px] font-bold uppercase tracking-wider">
+                    AD
+                  </span>
+                  <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/90 via-black/40 to-transparent px-2.5 py-1.5 flex items-center justify-end">
                     <span className="px-2.5 py-0.5 rounded-full bg-white text-black text-[10px] font-black shadow">
                       Découvrir ↗
                     </span>

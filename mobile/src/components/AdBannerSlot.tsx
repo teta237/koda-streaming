@@ -167,8 +167,8 @@ export const AdBannerSlot: React.FC<AdBannerSlotProps> = ({
             className="w-full h-full object-cover"
           />
           <div className="absolute inset-0 bg-gradient-to-r from-black/75 via-transparent to-black/65 pointer-events-none" />
-          <span className="pointer-events-none absolute top-1.5 left-2 px-1.5 py-0.5 rounded bg-amber-400 text-black text-[8.5px] font-black uppercase tracking-wider shadow">
-            Sponsorisé
+          <span className="pointer-events-none absolute top-1.5 left-1.5 px-1.5 py-0.5 rounded bg-black/75 text-white/90 text-[8px] font-bold uppercase tracking-wider">
+            AD
           </span>
           <span className="pointer-events-none absolute bottom-2 right-2 px-2.5 py-1 rounded-full bg-white text-black text-[10px] font-black shadow-md flex items-center gap-1">
             <span>Découvrir</span>

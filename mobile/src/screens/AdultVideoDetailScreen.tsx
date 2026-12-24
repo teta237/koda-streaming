@@ -971,10 +971,10 @@ export const AdultVideoDetailScreen: React.FC<AdultVideoDetailScreenProps> = ({
                     preload="auto"
                     className="w-full h-full object-cover"
                   />
-                  <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/90 via-black/40 to-transparent px-2.5 py-1.5 flex items-center justify-between gap-2">
-                    <span className="px-1.5 py-0.5 rounded bg-amber-400 text-black text-[9px] font-black uppercase">
-                      Sponsor 18+
-                    </span>
+                  <span className="pointer-events-none absolute top-1.5 left-1.5 px-1.5 py-0.5 rounded bg-black/75 text-white/90 text-[8px] font-bold uppercase tracking-wider">
+                    AD
+                  </span>
+                  <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/90 via-black/40 to-transparent px-2.5 py-1.5 flex items-center justify-end">
                     <span className="px-2.5 py-0.5 rounded-full bg-rose-500 text-white text-[10px] font-black shadow">
                       Découvrir ↗
                     </span>
@@ -1017,13 +1017,7 @@ export const AdultVideoDetailScreen: React.FC<AdultVideoDetailScreenProps> = ({
             vastTagUrl={exoVastUrl}
             refererUrl="https://koda-adult.pages.dev/"
             skipDelaySeconds={exoAdultConfig?.skipDelaySeconds ?? 5}
-            badgeLabel={
-              adultVastPhase === 'midroll'
-                ? 'Coupure 18+'
-                : adultVastPhase === 'postroll'
-                  ? 'Sponsor 18+'
-                  : 'Publicité 18+'
-            }
+            badgeLabel="AD"
             onFinish={() => {
               setIsExoVastActive(false);
               if (adultVastPhase === 'postroll') {

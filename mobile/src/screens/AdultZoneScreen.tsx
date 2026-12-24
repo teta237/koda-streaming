@@ -123,6 +123,7 @@ export const AdultZoneScreen: React.FC<AdultZoneScreenProps> = ({
   const [selectedCategory, setSelectedCategory] = useState<AdultCategoryItem | null>(null);
 
   const [viewMode, setViewMode] = useState<'categories' | 'videos' | 'favorites' | 'history'>('categories');
+  const categoriesScrollYRef = useRef<number>(0);
   const [videos, setVideos] = useState<AdultVideoItem[]>([]);
   const [loadingVideos, setLoadingVideos] = useState<boolean>(false);
   const [page, setPage] = useState<number>(1);
@@ -216,11 +217,27 @@ export const AdultZoneScreen: React.FC<AdultZoneScreenProps> = ({
     }
   };
 
+  const scrollAppTo = (y: number) => {
+    const mainEl = document.querySelector('main');
+    if (mainEl) mainEl.scrollTop = y;
+    window.scrollTo(0, y);
+    document.documentElement.scrollTop = y;
+    document.body.scrollTop = y;
+  };
+
+  const getAppScrollY = () => {
+    const mainEl = document.querySelector('main');
+    return (mainEl?.scrollTop || 0) || window.scrollY || document.documentElement.scrollTop || 0;
+  };
+
   const handleSelectCategory = (cat: AdultCategoryItem) => {
     clearPreview();
+    categoriesScrollYRef.current = getAppScrollY();
     setSelectedCategory(cat);
     setViewMode('videos');
     loadCategoryOrSearchVideos(cat, '', 1, false);
+    scrollAppTo(0);
+    requestAnimationFrame(() => scrollAppTo(0));
   };
 
   const handleBack = () => {
@@ -230,6 +247,9 @@ export const AdultZoneScreen: React.FC<AdultZoneScreenProps> = ({
       setSearchOpen(false);
       setSearchQuery('');
       setViewMode('categories');
+      const savedY = categoriesScrollYRef.current || 0;
+      requestAnimationFrame(() => scrollAppTo(savedY));
+      setTimeout(() => scrollAppTo(savedY), 80);
       return;
     }
     onExit();
