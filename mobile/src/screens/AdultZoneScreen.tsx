@@ -492,7 +492,7 @@ export const AdultZoneScreen: React.FC<AdultZoneScreenProps> = ({
                     </span>
                   </div>
                 </div>
-                {idx === 3 && (
+                {idx === 5 && (
                   <div className="col-span-2">
                     <ExoClickAdultBanner adConfig={adConfig} isVip={isVip} />
                   </div>
@@ -537,7 +537,7 @@ export const AdultZoneScreen: React.FC<AdultZoneScreenProps> = ({
                   isFavorite={isAdultFav(v.id)}
                   onToggleFavorite={toggleAdultFav}
                 />
-                {idx === 3 && (
+                {idx === 5 && (
                   <div className="col-span-2">
                     <ExoClickAdultBanner adConfig={adConfig} isVip={isVip} />
                   </div>

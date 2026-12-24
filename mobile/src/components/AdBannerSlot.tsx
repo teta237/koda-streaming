@@ -1,5 +1,6 @@
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { ExternalLink } from 'lucide-react';
+import { resolveVastAd, fireVastBeacons, ParsedVastAd } from '../services/vastPlayer';
 
 export type BannerSlotId =
   | 'home_banner_1'
@@ -42,9 +43,18 @@ export const AdBannerSlot: React.FC<AdBannerSlotProps> = ({
   className = '',
 }) => {
   const containerRef = useRef<HTMLDivElement | null>(null);
+  const [scriptFilled, setScriptFilled] = useState(false);
+  const [fallbackVast, setFallbackVast] = useState<ParsedVastAd | null>(null);
+  const fallbackImpRef = useRef<string>('');
   const slot: BannerSlotConfig | undefined = adConfig?.bannerSlots?.[slotId];
   const hasSlotImage = Boolean(slot?.enabled && slot?.imageUrl && String(slot.imageUrl).trim());
   const hasSlotHtml = Boolean(slot?.enabled && slot?.htmlCode && String(slot.htmlCode).trim());
+  const hilltopVastUrl =
+    adConfig?.proStrategy?.hilltopAds?.enabled &&
+    adConfig?.proStrategy?.hilltopAds?.bannerEnabled !== false &&
+    String(adConfig?.proStrategy?.hilltopAds?.vastTagUrl || '').trim()
+      ? String(adConfig.proStrategy.hilltopAds.vastTagUrl).trim()
+      : '';
 
   // Fallback automatique vers HilltopAds MultiTag Banner 300x100 (Mainstream) sur les zones stratégiques
   const hilltopMultiTagHtml =
@@ -73,6 +83,16 @@ export const AdBannerSlot: React.FC<AdBannerSlotProps> = ({
     if (!shouldRender || !hasHtml || !containerRef.current) return;
     const host = containerRef.current;
     host.innerHTML = '';
+    setScriptFilled(false);
+
+    const checkFilled = () => {
+      const el = host.querySelector('iframe, img, a');
+      if (el && (host.offsetHeight >= 40 || (el as HTMLElement).offsetHeight >= 40)) {
+        setScriptFilled(true);
+      }
+    };
+    const obs = new MutationObserver(checkFilled);
+    obs.observe(host, { childList: true, subtree: true });
 
     // 1. Detect HilltopAds / dynamic JS loader: s.src = "https:\/\/domain.com\/..."
     const dynSrcMatch =
@@ -92,18 +112,71 @@ export const AdBannerSlot: React.FC<AdBannerSlotProps> = ({
         const range = document.createRange();
         const fragment = range.createContextualFragment(normalizedHtml);
         host.appendChild(fragment);
+        checkFilled();
       } catch {
         host.innerHTML = normalizedHtml;
       }
     }
 
+    // Fallback automatique vers une carte bannière 300x100 HilltopAds VAST si le script MultiTag renvoie no-fill (len=0)
+    const fallbackTimer = setTimeout(() => {
+      if (!host.querySelector('img, a') && hilltopVastUrl) {
+        resolveVastAd(hilltopVastUrl, 0, 'https://koda-download.pages.dev/')
+          .then((parsed) => {
+            if (!parsed?.mediaUrl) return;
+            setFallbackVast(parsed);
+            if (fallbackImpRef.current !== parsed.mediaUrl) {
+              fallbackImpRef.current = parsed.mediaUrl;
+              fireVastBeacons(parsed.impressions);
+            }
+          })
+          .catch(() => {});
+      }
+    }, 2200);
+
     return () => {
+      clearTimeout(fallbackTimer);
+      obs.disconnect();
       host.innerHTML = '';
     };
-  }, [shouldRender, hasHtml, normalizedHtml]);
+  }, [shouldRender, hasHtml, normalizedHtml, hilltopVastUrl]);
 
   if (!shouldRender) {
     return null;
+  }
+
+  if (hasHtml && !scriptFilled && fallbackVast?.mediaUrl) {
+    return (
+      <div className={`w-full px-3 my-2 flex justify-center ${className}`}>
+        <div
+          onClick={() => {
+            fireVastBeacons(fallbackVast.clickTrackings);
+            if (fallbackVast.clickThroughUrl) {
+              try { window.open(fallbackVast.clickThroughUrl, '_blank', 'noopener,noreferrer'); } catch {}
+            }
+          }}
+          className="relative w-full max-w-[340px] h-[92px] rounded-xl overflow-hidden border border-amber-400/25 bg-black shadow-lg cursor-pointer"
+        >
+          <video
+            src={fallbackVast.mediaUrl}
+            autoPlay
+            muted
+            loop
+            playsInline
+            preload="metadata"
+            className="w-full h-full object-cover"
+          />
+          <div className="absolute inset-0 bg-gradient-to-r from-black/75 via-transparent to-black/65 pointer-events-none" />
+          <span className="pointer-events-none absolute top-1.5 left-2 px-1.5 py-0.5 rounded bg-amber-400 text-black text-[8.5px] font-black uppercase tracking-wider shadow">
+            Sponsorisé
+          </span>
+          <span className="pointer-events-none absolute bottom-2 right-2 px-2.5 py-1 rounded-full bg-white text-black text-[10px] font-black shadow-md flex items-center gap-1">
+            <span>Découvrir</span>
+            <ExternalLink className="w-2.5 h-2.5" />
+          </span>
+        </div>
+      </div>
+    );
   }
 
   const maxH = hasHtml ? 260 : Math.min(Math.max(Number(slot?.maxHeightPx) || 84, 50), 120);

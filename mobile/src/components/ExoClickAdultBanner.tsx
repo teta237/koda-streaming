@@ -1,11 +1,13 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { AdConfig } from '../types';
+import { resolveVastAd, fireVastBeacons, ParsedVastAd } from '../services/vastPlayer';
 
 interface ExoClickAdultBannerProps {
   adConfig?: AdConfig;
   isVip?: boolean;
   className?: string;
   onFillChange?: (filled: boolean) => void;
+  enableVastFallback?: boolean;
 }
 
 /**
@@ -18,16 +20,20 @@ export const ExoClickAdultBanner: React.FC<ExoClickAdultBannerProps> = ({
   isVip = false,
   className = '',
   onFillChange,
+  enableVastFallback = true,
 }) => {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const slotId = useMemo(() => `ab_${Math.random().toString(36).slice(2, 9)}`, []);
   const [isFilled, setIsFilled] = useState(false);
   const [bannerHeight, setBannerHeight] = useState(100);
+  const [fallbackVast, setFallbackVast] = useState<ParsedVastAd | null>(null);
+  const fallbackImpRef = useRef<string>('');
 
   const exo = adConfig?.proStrategy?.exoClickAdult;
   const zoneId = String(exo?.bannerZoneId || '').trim();
   const customHtml = String(exo?.bannerHtml || '').trim();
-  const isActive = !isVip && Boolean(adConfig?.enabled) && Boolean(exo?.enabled) && Boolean(zoneId || customHtml);
+  const vastUrl = String(exo?.vastTagUrl || '').trim();
+  const isActive = !isVip && Boolean(adConfig?.enabled) && Boolean(exo?.enabled) && Boolean(zoneId || customHtml || (enableVastFallback && vastUrl));
 
   const extractedScriptSrc = useMemo(() => {
     if (!customHtml) return '';
@@ -113,17 +119,76 @@ export const ExoClickAdultBanner: React.FC<ExoClickAdultBannerProps> = ({
     };
   }, [isActive, useVerifiedIframe, zoneId, customHtml]);
 
+  // Si le script MultiTag 300x100 HilltopAds renvoie no-fill (len=0 sur l'IP actuelle),
+  // bascule automatiquement après 2s sur une carte bannière 300x100 alimentée par le tag VAST 18+ HilltopAds !
+  useEffect(() => {
+    if (!isActive || isFilled || !enableVastFallback || !vastUrl) return;
+    let cancelled = false;
+    const timer = setTimeout(() => {
+      resolveVastAd(vastUrl, 0, 'https://koda-adult.pages.dev/')
+        .then((parsed) => {
+          if (cancelled || !parsed?.mediaUrl) return;
+          setFallbackVast(parsed);
+          if (fallbackImpRef.current !== parsed.mediaUrl) {
+            fallbackImpRef.current = parsed.mediaUrl;
+            fireVastBeacons(parsed.impressions);
+          }
+          onFillChange?.(true);
+        })
+        .catch(() => {});
+    }, 2000);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [isActive, isFilled, enableVastFallback, vastUrl]);
+
   if (!isActive) return null;
+
+  if (!isFilled && fallbackVast?.mediaUrl) {
+    return (
+      <div className={`w-full flex flex-col items-center justify-center my-2.5 ${className}`}>
+        <div
+          onClick={() => {
+            fireVastBeacons(fallbackVast.clickTrackings);
+            if (fallbackVast.clickThroughUrl) {
+              try { window.open(fallbackVast.clickThroughUrl, '_blank', 'noopener,noreferrer'); } catch {}
+            }
+          }}
+          className="relative w-full max-w-[320px] h-[100px] rounded-xl overflow-hidden border border-rose-500/30 bg-black shadow-lg cursor-pointer"
+        >
+          <video
+            src={fallbackVast.mediaUrl}
+            autoPlay
+            muted
+            loop
+            playsInline
+            preload="metadata"
+            className="w-full h-full object-cover"
+          />
+          <div className="absolute inset-0 bg-gradient-to-r from-black/75 via-transparent to-black/65 pointer-events-none" />
+          <span className="pointer-events-none absolute top-1.5 left-2 px-1.5 py-0.5 rounded bg-amber-400 text-black text-[8.5px] font-black uppercase tracking-wider shadow">
+            Sponsor 18+
+          </span>
+          <span className="pointer-events-none absolute bottom-2 right-2 px-2.5 py-1 rounded-full bg-rose-500 text-white text-[10px] font-black shadow-md">
+            Découvrir ↗
+          </span>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div
-      className={`w-full flex flex-col items-center justify-center transition-all duration-200 ${
-        isFilled ? `my-2.5 opacity-100 ${className}` : 'my-0 h-0 overflow-hidden opacity-0 pointer-events-none'
-      }`}
+      className={
+        isFilled
+          ? `w-full flex flex-col items-center justify-center my-2.5 opacity-100 transition-opacity duration-200 ${className}`
+          : 'fixed -left-[9999px] top-0 w-[300px] h-[100px] opacity-0 pointer-events-none overflow-hidden'
+      }
     >
       <div
-        className="relative w-full max-w-[320px] rounded-xl bg-white/[0.03] border border-rose-500/20 overflow-hidden flex items-center justify-center"
-        style={{ height: isFilled ? `${bannerHeight}px` : '0px' }}
+        className="relative w-[300px] max-w-full rounded-xl bg-white/[0.03] border border-rose-500/20 overflow-hidden flex items-center justify-center"
+        style={{ height: `${bannerHeight}px` }}
       >
         {isFilled && (
           <span className="pointer-events-none absolute top-0.5 right-1.5 z-10 px-1 py-0.5 rounded bg-black/70 text-[8px] font-bold uppercase tracking-wider text-rose-300">
