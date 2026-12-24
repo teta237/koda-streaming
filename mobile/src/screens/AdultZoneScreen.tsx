@@ -405,10 +405,7 @@ export const AdultZoneScreen: React.FC<AdultZoneScreenProps> = ({
         )}
       </header>
 
-      {/* Bannière ExoClick 18+ (invisible 0px si non configurée ou VIP) */}
-      <ExoClickAdultBanner adConfig={adConfig} isVip={isVip} className="px-3.5" />
-
-      {/* Free-Mode Ad Banner inside AdultZone (0 ads for PRO members) */}
+      {/* Free-Mode VIP Banner at top of AdultZone (separated from HilltopAds banners inside grids) */}
       {!isVip && adConfig?.enabled && (
         <div className="mx-2.5 mt-2.5 rounded-xl bg-gradient-to-r from-[#161b29] via-[#121622] to-[#1a1524] border border-amber-500/25 px-3 py-2.5 flex items-center justify-between gap-2.5 shadow-lg">
           <div className="min-w-0">
@@ -471,8 +468,8 @@ export const AdultZoneScreen: React.FC<AdultZoneScreenProps> = ({
               {categories.map((cat, idx) => {
                 const catThumb = resolveAdultThumbUrl(cat.thumbnail);
                 return (
+                <React.Fragment key={cat.slug}>
                 <div
-                  key={cat.slug}
                   onClick={() => handleSelectCategory(cat)}
                   className="relative aspect-[4/3.1] rounded-xl overflow-hidden bg-[#141418] cursor-pointer active:scale-[0.98] transition-transform group"
                 >
@@ -495,6 +492,12 @@ export const AdultZoneScreen: React.FC<AdultZoneScreenProps> = ({
                     </span>
                   </div>
                 </div>
+                {idx === 3 && (
+                  <div className="col-span-2">
+                    <ExoClickAdultBanner adConfig={adConfig} isVip={isVip} />
+                  </div>
+                )}
+                </React.Fragment>
                 );
               })}
             </div>
@@ -517,8 +520,8 @@ export const AdultZoneScreen: React.FC<AdultZoneScreenProps> = ({
           ) : (
             <div onTouchMove={handleGridTouchMove} className="grid grid-cols-2 gap-3">
               {displayedVideos.map((v, idx) => (
+                <React.Fragment key={v.id}>
                 <AdultPreviewCard
-                  key={v.id}
                   video={v}
                   index={idx}
                   isActiveCard={activePreviewId === v.id}
@@ -534,6 +537,12 @@ export const AdultZoneScreen: React.FC<AdultZoneScreenProps> = ({
                   isFavorite={isAdultFav(v.id)}
                   onToggleFavorite={toggleAdultFav}
                 />
+                {idx === 3 && (
+                  <div className="col-span-2">
+                    <ExoClickAdultBanner adConfig={adConfig} isVip={isVip} />
+                  </div>
+                )}
+                </React.Fragment>
               ))}
             </div>
           )}

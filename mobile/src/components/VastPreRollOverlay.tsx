@@ -20,6 +20,7 @@ export const VastPreRollOverlay: React.FC<VastPreRollOverlayProps> = ({
   const safeSkipDelay = Math.min(5, Math.max(1, Number(skipDelaySeconds) || 5));
   const [ad, setAd] = useState<ParsedVastAd | null>(null);
   const [isLoading, setIsLoading] = useState(true);
+  const [hasPlaybackStarted, setHasPlaybackStarted] = useState(false);
   const [countdown, setCountdown] = useState(safeSkipDelay);
   const [isMuted, setIsMuted] = useState(false);
 
@@ -73,9 +74,12 @@ export const VastPreRollOverlay: React.FC<VastPreRollOverlayProps> = ({
     };
   }, [vastTagUrl]);
 
-  // Ensure playback starts reliably even if browser/WebView blocks unmuted autoplay after async fetch
+  // Ensure playback starts immediately & reliably (muted fallback if WebView blocks unmuted autoplay)
+  // Plus safety watchdog if MP4 fails to start playing within 9s so user is never stuck
   useEffect(() => {
     if (!ad || isLoading || !videoRef.current) return;
+    setHasPlaybackStarted(false);
+    setCountdown(safeSkipDelay);
     const v = videoRef.current;
     v.play().catch((err) => {
       if (err?.name === 'NotAllowedError') {
@@ -84,16 +88,12 @@ export const VastPreRollOverlay: React.FC<VastPreRollOverlayProps> = ({
         v.play().catch(() => {});
       }
     });
-  }, [ad, isLoading]);
-
-  // Skip countdown timer (capped at 5 seconds max)
-  useEffect(() => {
-    if (!ad || isLoading) return;
-    setCountdown(safeSkipDelay);
-    const interval = setInterval(() => {
-      setCountdown((prev) => (prev <= 1 ? 0 : prev - 1));
-    }, 1000);
-    return () => clearInterval(interval);
+    const stallGuard = setTimeout(() => {
+      if (videoRef.current && videoRef.current.currentTime < 0.1) {
+        finishOnce();
+      }
+    }, 9000);
+    return () => clearTimeout(stallGuard);
   }, [ad, isLoading, safeSkipDelay]);
 
   const handlePlay = () => {
@@ -111,9 +111,15 @@ export const VastPreRollOverlay: React.FC<VastPreRollOverlayProps> = ({
   const handleTimeUpdate = () => {
     if (!ad || !videoRef.current) return;
     const v = videoRef.current;
+    const cur = v.currentTime || 0;
+    if (cur > 0.05) {
+      if (!hasPlaybackStarted) setHasPlaybackStarted(true);
+      const remaining = Math.max(0, Math.ceil(safeSkipDelay - cur));
+      setCountdown(remaining);
+    }
     const dur = v.duration || ad.durationSec || 15;
     if (!Number.isFinite(dur) || dur <= 0) return;
-    const pct = v.currentTime / dur;
+    const pct = cur / dur;
     if (!firedRef.current.q1 && pct >= 0.25) {
       firedRef.current.q1 = true;
       fireVastBeacons(ad.trackingEvents.firstQuartile);
@@ -165,14 +171,23 @@ export const VastPreRollOverlay: React.FC<VastPreRollOverlayProps> = ({
         src={ad.mediaUrl}
         autoPlay
         playsInline
+        preload="auto"
         muted={isMuted}
         onPlay={handlePlay}
+        onPlaying={() => setHasPlaybackStarted(true)}
         onTimeUpdate={handleTimeUpdate}
         onEnded={handleEnded}
         onError={() => finishOnce()}
         onClick={handleClickThrough}
         className="w-full h-full object-contain bg-black cursor-pointer"
       />
+
+      {/* Minimal spinner while ad frame 1 buffers (countdown NEVER ticks until video actually plays) */}
+      {!hasPlaybackStarted && (
+        <div className="absolute inset-0 flex items-center justify-center bg-black/60 pointer-events-none z-10">
+          <div className="w-8 h-8 rounded-full border-2 border-amber-400/25 border-t-amber-400 animate-spin" />
+        </div>
+      )}
 
       {/* Top Left Badge */}
       <div className="absolute top-2.5 left-2.5 flex items-center gap-1.5 z-10 pointer-events-none">
@@ -216,15 +231,17 @@ export const VastPreRollOverlay: React.FC<VastPreRollOverlayProps> = ({
 
         <button
           type="button"
-          disabled={countdown > 0}
+          disabled={!hasPlaybackStarted || countdown > 0}
           onClick={handleSkip}
           className={`px-3.5 py-1.5 rounded-full text-[11px] font-black flex items-center gap-1 shadow-lg transition-all ${
-            countdown > 0
+            !hasPlaybackStarted || countdown > 0
               ? 'bg-black/80 text-white/85 border border-white/20 cursor-default'
               : 'bg-white text-black hover:bg-slate-100 active:scale-95 cursor-pointer'
           }`}
         >
-          {countdown > 0 ? (
+          {!hasPlaybackStarted ? (
+            <span>Ignorer dans {safeSkipDelay}s</span>
+          ) : countdown > 0 ? (
             <span>Ignorer dans {countdown}s</span>
           ) : (
             <>

@@ -150,6 +150,7 @@ export const AdultVideoDetailScreen: React.FC<AdultVideoDetailScreenProps> = ({
   const [hasStarted, setHasStarted] = useState<boolean>(true);
   const [isPlaying, setIsPlaying] = useState<boolean>(false);
   const [isUserPaused, setIsUserPaused] = useState<boolean>(false);
+  const [pauseAdFilled, setPauseAdFilled] = useState<boolean>(false);
   const [isBuffering, setIsBuffering] = useState<boolean>(true);
   const [isMuted, setIsMuted] = useState<boolean>(false);
   const [isFullscreen, setIsFullscreen] = useState<boolean>(false);
@@ -863,15 +864,15 @@ export const AdultVideoDetailScreen: React.FC<AdultVideoDetailScreenProps> = ({
           !isExoVastActive &&
           !isVip &&
           adConfig?.enabled &&
-          exoAdultConfig?.enabled &&
-          Boolean(exoAdultConfig?.bannerHtml || exoAdultConfig?.bannerZoneId) && (
+          (Boolean(exoAdultConfig?.enabled && (exoAdultConfig?.bannerHtml || exoAdultConfig?.bannerZoneId)) ||
+            Boolean(adConfig?.pauseBanner?.enabled)) && (
             <div
               onClick={(e) => e.stopPropagation()}
-              className="absolute inset-0 z-40 bg-black/85 backdrop-blur-sm flex flex-col items-center justify-center p-3 gap-2"
+              className="absolute inset-0 z-40 bg-black/85 backdrop-blur-sm flex flex-col items-center justify-center p-3 gap-2.5"
             >
               <div className="w-full max-w-[330px] flex items-center justify-between px-1">
                 <span className="text-[10px] font-black uppercase tracking-wider text-rose-300">
-                  Pause • Publicité 18+
+                  Pause • Sponsor 18+
                 </span>
                 <button
                   type="button"
@@ -882,7 +883,39 @@ export const AdultVideoDetailScreen: React.FC<AdultVideoDetailScreenProps> = ({
                   <X className="w-3.5 h-3.5" />
                 </button>
               </div>
-              <ExoClickAdultBanner adConfig={adConfig} isVip={isVip} className="!my-0" />
+              <ExoClickAdultBanner
+                adConfig={adConfig}
+                isVip={isVip}
+                className="!my-0"
+                onFillChange={setPauseAdFilled}
+              />
+              {/* Fallback propre si la bannière HilltopAds n'a pas encore de fill (jamais de boîte noire vide) */}
+              {!pauseAdFilled && adConfig?.pauseBanner?.enabled && (
+                <div className="w-full max-w-[330px] rounded-xl bg-[#141a26] border border-amber-400/25 px-3.5 py-3 flex items-center justify-between gap-2.5 shadow-lg">
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-1.5">
+                      <span className="px-1.5 py-0.5 rounded bg-amber-400/20 text-amber-300 text-[9px] font-black uppercase shrink-0">
+                        VIP
+                      </span>
+                      <p className="text-xs font-extrabold text-white truncate">
+                        {(adConfig.pauseBanner.title || 'Passez à Koda VIP').replace(/MovieBox/gi, 'Koda')}
+                      </p>
+                    </div>
+                    {adConfig.pauseBanner.subtitle && (
+                      <p className="text-[10.5px] text-slate-400 truncate mt-0.5">
+                        {adConfig.pauseBanner.subtitle.replace(/MovieBox/gi, 'Koda')}
+                      </p>
+                    )}
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => onOpenVip?.()}
+                    className="px-3 py-1.5 rounded-lg bg-amber-400 text-black text-[10.5px] font-black shrink-0 cursor-pointer"
+                  >
+                    {adConfig.pauseBanner.ctaText || 'Découvrir'}
+                  </button>
+                </div>
+              )}
               <button
                 type="button"
                 onClick={togglePlayPause}
@@ -1037,39 +1070,8 @@ export const AdultVideoDetailScreen: React.FC<AdultVideoDetailScreenProps> = ({
         </div>
       </div>
 
-      {/* 2. BANNIÈRES SOUS LE LECTEUR (AU-DESSUS DU TITRE, JAMAIS DANS LE LECTEUR) + TITRE & ACTIONS */}
+      {/* 2. BANNIÈRE HILLTOPADS 18+ SEULE SOUS LE LECTEUR (0px si non remplie, jamais collée à la pub VIP) + TITRE & ACTIONS */}
       <div className="px-3.5 pt-3 space-y-3">
-        {/* Bannière promo déplacée proprement sous le lecteur (au-dessus du titre) */}
-        {!isVip && adConfig?.enabled && adConfig?.pauseBanner?.enabled && (
-          <div className="rounded-xl bg-[#111622] border border-white/10 px-3 py-2.5 flex items-center justify-between gap-2.5 shadow-md">
-            <div className="min-w-0">
-              <div className="flex items-center gap-1.5">
-                <span className="px-1.5 py-0.5 rounded bg-amber-400/20 text-amber-300 text-[9px] font-black uppercase shrink-0">
-                  PUB
-                </span>
-                <p className="text-[11px] font-extrabold text-white truncate">
-                  {(adConfig.pauseBanner.title || 'Offre Spéciale Koda PRO').replace(/MovieBox/gi, 'Koda')}
-                </p>
-              </div>
-              {adConfig.pauseBanner.subtitle && (
-                <p className="text-[10px] text-slate-400 truncate mt-0.5">
-                  {adConfig.pauseBanner.subtitle.replace(/MovieBox/gi, 'Koda')}
-                </p>
-              )}
-            </div>
-            {adConfig.pauseBanner.targetUrl && (
-              <a
-                href={adConfig.pauseBanner.targetUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="px-2.5 py-1.5 rounded-lg bg-amber-400 text-black text-[10px] font-black shrink-0"
-              >
-                {adConfig.pauseBanner.ctaText || 'Découvrir'}
-              </a>
-            )}
-          </div>
-        )}
-
         <ExoClickAdultBanner adConfig={adConfig} isVip={isVip} />
         <div>
           <h1 className="text-[15px] font-extrabold text-white leading-snug">{video.title}</h1>
@@ -1148,38 +1150,26 @@ export const AdultVideoDetailScreen: React.FC<AdultVideoDetailScreenProps> = ({
           </button>
         </div>
 
-        {/* COMPACT COMMENTS BAR & SEAMLESS PANEL RIGHT BELOW VIDEO (NO SCROLLING PAST SIMILAR VIDEOS) */}
-        <div ref={commentSectionRef} className="rounded-2xl bg-[#111622] border border-white/10 overflow-hidden">
-          <button
-            type="button"
-            onClick={() => setShowCommentsPanel((v) => !v)}
-            className="w-full px-3.5 py-2.5 flex items-center justify-between gap-2 text-left hover:bg-white/[0.03] transition-colors cursor-pointer"
-          >
-            <div className="min-w-0 flex-1">
+        {/* PANNEAU COMMENTAIRES : MASQUÉ PAR DÉFAUT, S'OUVRE UNIQUEMENT AU CLIC SUR L'ICÔNE COMMENTAIRES 💬 */}
+        {showCommentsPanel && (
+          <div ref={commentSectionRef} className="rounded-2xl bg-[#111622] border border-white/10 overflow-hidden">
+            <div className="px-3.5 py-2.5 flex items-center justify-between gap-2 border-b border-white/10">
               <div className="flex items-center gap-2">
                 <MessageSquare className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
                 <span className="text-xs font-black text-white">
-                  Commentaires
-                </span>
-                <span className="text-[11px] font-bold text-slate-400">
-                  ({totalCommentsCount})
+                  Commentaires ({totalCommentsCount})
                 </span>
               </div>
-              {!showCommentsPanel && (
-                <p className="mt-1 text-[11px] text-slate-400 truncate">
-                  {comments.length > 0
-                    ? `${comments[0].author} : ${comments[0].text}`
-                    : 'Appuyez pour voir ou publier un commentaire...'}
-                </p>
-              )}
+              <button
+                type="button"
+                onClick={() => setShowCommentsPanel(false)}
+                className="w-7 h-7 rounded-full bg-white/5 hover:bg-white/15 flex items-center justify-center text-slate-300 cursor-pointer"
+                aria-label="Fermer les commentaires"
+              >
+                <X className="w-4 h-4" />
+              </button>
             </div>
-            <div className="shrink-0 w-7 h-7 rounded-full bg-white/5 flex items-center justify-center text-slate-300">
-              {showCommentsPanel ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
-            </div>
-          </button>
-
-          {showCommentsPanel && (
-            <div className="px-3.5 pb-3.5 pt-1 border-t border-white/10 space-y-3">
+            <div className="px-3.5 pb-3.5 pt-2.5 space-y-3">
               {/* Auth Gate OR Authenticated Comment Form */}
               {!currentUser?.username ? (
                 <div className="p-3.5 rounded-xl bg-gradient-to-br from-[#161e2e] to-[#0f1420] border border-emerald-500/25 space-y-2.5">
@@ -1375,8 +1365,8 @@ export const AdultVideoDetailScreen: React.FC<AdultVideoDetailScreenProps> = ({
                 )}
               </div>
             </div>
-          )}
-        </div>
+          </div>
+        )}
 
         {/* Inline Download Progress Indicator */}
         {downloadProgress !== null && (
@@ -1439,16 +1429,66 @@ export const AdultVideoDetailScreen: React.FC<AdultVideoDetailScreenProps> = ({
                 ))}
               </div>
 
-              {/* Bannière stratégique 18+ au milieu des vidéos similaires (0px si non configurée ou VIP) */}
-              {similarVideos.length > 4 && <ExoClickAdultBanner adConfig={adConfig} isVip={isVip} />}
+              {/* Bannière VIP du Back-Office placée après la 2e rangée (séparée de HilltopAds) */}
+              {similarVideos.length > 4 && !isVip && adConfig?.enabled && adConfig?.pauseBanner?.enabled && (
+                <div className="rounded-xl bg-[#111622] border border-amber-400/20 px-3 py-2.5 flex items-center justify-between gap-2.5 shadow-md">
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-1.5">
+                      <span className="px-1.5 py-0.5 rounded bg-amber-400/20 text-amber-300 text-[9px] font-black uppercase shrink-0">
+                        PUB
+                      </span>
+                      <p className="text-[11px] font-extrabold text-white truncate">
+                        {(adConfig.pauseBanner.title || 'Offre Spéciale Koda VIP').replace(/MovieBox/gi, 'Koda')}
+                      </p>
+                    </div>
+                    {adConfig.pauseBanner.subtitle && (
+                      <p className="text-[10px] text-slate-400 truncate mt-0.5">
+                        {adConfig.pauseBanner.subtitle.replace(/MovieBox/gi, 'Koda')}
+                      </p>
+                    )}
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => onOpenVip?.()}
+                    className="px-2.5 py-1.5 rounded-lg bg-amber-400 text-black text-[10px] font-black shrink-0 cursor-pointer"
+                  >
+                    {adConfig.pauseBanner.ctaText || 'Découvrir'}
+                  </button>
+                </div>
+              )}
 
               {similarVideos.length > 4 && (
                 <div onTouchMove={similarPreview.handleGridTouchMove} className="grid grid-cols-2 gap-3">
-                  {similarVideos.slice(4).map((sim, idx) => (
+                  {similarVideos.slice(4, 8).map((sim, idx) => (
                     <AdultPreviewCard
                       key={sim.id}
                       video={sim}
                       index={idx + 4}
+                      isActiveCard={similarPreview.activePreviewId === sim.id}
+                      previewData={similarPreview.activePreviewData}
+                      isPreviewPlaying={similarPreview.previewPlayingId === sim.id}
+                      registerCardRef={similarPreview.registerCardRef}
+                      onActivate={similarPreview.activateCard}
+                      onDeactivate={similarPreview.deactivateCard}
+                      onPreviewPlaying={similarPreview.handlePreviewPlaying}
+                      onPreviewError={similarPreview.handlePreviewError}
+                      onClick={handleOpenSimilar}
+                      showCategoryBadge
+                    />
+                  ))}
+                </div>
+              )}
+
+              {/* Bannière stratégique HilltopAds 18+ après la 4e rangée (séparée de la pub VIP, 0px si vide) */}
+              {similarVideos.length > 8 && <ExoClickAdultBanner adConfig={adConfig} isVip={isVip} />}
+
+              {similarVideos.length > 8 && (
+                <div onTouchMove={similarPreview.handleGridTouchMove} className="grid grid-cols-2 gap-3">
+                  {similarVideos.slice(8).map((sim, idx) => (
+                    <AdultPreviewCard
+                      key={sim.id}
+                      video={sim}
+                      index={idx + 8}
                       isActiveCard={similarPreview.activePreviewId === sim.id}
                       previewData={similarPreview.activePreviewData}
                       isPreviewPlaying={similarPreview.previewPlayingId === sim.id}

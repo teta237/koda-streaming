@@ -203,20 +203,23 @@ export async function resolveVastAd(
     };
   }
 
-  // Pick best playable MediaFile (prefer progressive MP4 around 480p-720p for fast mobile start)
+  // Pick fastest-starting playable MediaFile for instant mobile playback (prefer lightweight 360p-480p MP4)
   const candidates: Array<{ url: string; type: string; score: number }> = [];
   doc.querySelectorAll('MediaFile').forEach((mf) => {
     const url = (mf.textContent || '').trim();
     if (!url || !/^https?:\/\//i.test(url)) return;
     const type = (mf.getAttribute('type') || '').toLowerCase();
     const width = parseInt(mf.getAttribute('width') || '0', 10) || 0;
+    const bitrate = parseInt(mf.getAttribute('bitrate') || '0', 10) || 0;
     const isMp4 = type.includes('mp4') || /\.mp4(\?|$)/i.test(url);
     const isWebm = type.includes('webm') || /\.webm(\?|$)/i.test(url);
     if (!isMp4 && !isWebm) return;
     let score = isMp4 ? 100 : 50;
-    if (width >= 480 && width <= 854) score += 30;
-    else if (width > 854 && width <= 1280) score += 20;
-    else if (width > 0 && width < 480) score += 10;
+    // Prefer lightweight 360p-480p MP4 so Pre-Roll starts playing in < 1 second on mobile
+    if (width > 0 && width <= 640) score += 45;
+    else if (width > 640 && width <= 854) score += 35;
+    else if (width > 854 && width <= 1280) score += 15;
+    if (bitrate > 0 && bitrate <= 700) score += 20;
     candidates.push({ url, type: type || (isMp4 ? 'video/mp4' : 'video/webm'), score });
   });
 
