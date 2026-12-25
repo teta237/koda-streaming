@@ -366,6 +366,81 @@ export const MediaDetailScreen: React.FC<MediaDetailScreenProps> = ({
         servers: i === 0 ? (media.servers || []) : []
       }));
   const episodes = displayEpisodes;
+
+  // Calibration stricte des langues (VF vs VOSTFR) et comptage exact des épisodes par langue
+  const detectServerLangGlobal = (srv: any): 'VF' | 'VOSTFR' => {
+    const explicitLang = String(srv?.language || '').toUpperCase().trim();
+    const nameStr = String(srv?.name || '').toUpperCase();
+    const urlStr = String(srv?.directUrl || srv?.embedUrl || '').toLowerCase();
+    if (
+      explicitLang === 'VOSTFR' ||
+      explicitLang === 'VOST' ||
+      explicitLang === 'VO' ||
+      nameStr.includes('VOST') ||
+      /\bVO\b/.test(nameStr) ||
+      /\/vostfr\b|vostfr/i.test(urlStr)
+    ) {
+      return 'VOSTFR';
+    }
+    return 'VF';
+  };
+
+  const episodeHasLanguage = (ep: Episode, lang: 'VF' | 'VOSTFR'): boolean => {
+    const srvs: any[] = [
+      ...(ep.servers || []),
+      ...(ep.directVideoUrl ? [{ directUrl: ep.directVideoUrl, name: /vostfr/i.test(ep.directVideoUrl) ? 'VOSTFR' : 'VF' }] : []),
+      ...(ep.embedUrl ? [{ embedUrl: ep.embedUrl, name: /vostfr/i.test(ep.embedUrl) ? 'VOSTFR' : 'VF' }] : []),
+    ].filter((s) => {
+      const u = s?.directUrl || s?.embedUrl;
+      return typeof u === 'string' && u.startsWith('http');
+    });
+    if (srvs.length === 0) return false;
+    return srvs.some((s) => detectServerLangGlobal(s) === lang);
+  };
+
+  const vfSeasonEpisodes = rawEpisodes.length > 0 ? rawEpisodes.filter((ep) => episodeHasLanguage(ep, 'VF')) : [];
+  const vostfrSeasonEpisodes = rawEpisodes.length > 0 ? rawEpisodes.filter((ep) => episodeHasLanguage(ep, 'VOSTFR')) : [];
+
+  const movieAllServers: any[] = [
+    ...(activeMedia.servers || []),
+    ...(activeMedia.directVideoUrl ? [{ directUrl: activeMedia.directVideoUrl, name: /vostfr/i.test(activeMedia.directVideoUrl) ? 'VOSTFR' : 'VF' }] : []),
+  ].filter((s: any) => {
+    const u = s?.directUrl || s?.embedUrl;
+    return typeof u === 'string' && u.startsWith('http');
+  });
+
+  const hasVfAvailable = hasEpisodes
+    ? (rawEpisodes.length > 0 ? vfSeasonEpisodes.length > 0 : true)
+    : movieAllServers.some((s) => detectServerLangGlobal(s) === 'VF');
+  const hasVostfrAvailable = hasEpisodes
+    ? (rawEpisodes.length > 0 ? vostfrSeasonEpisodes.length > 0 : false)
+    : movieAllServers.some((s) => detectServerLangGlobal(s) === 'VOSTFR');
+
+  // Liste calibrée des épisodes pour la langue sélectionnée (jamais un faux total identique VF = VOSTFR)
+  const calibratedEpisodes: Episode[] =
+    rawEpisodes.length > 0
+      ? selectedLanguage === 'VF'
+        ? (vfSeasonEpisodes.length > 0 ? vfSeasonEpisodes : rawEpisodes)
+        : (vostfrSeasonEpisodes.length > 0 ? vostfrSeasonEpisodes : rawEpisodes)
+      : displayEpisodes;
+
+  // Auto-sélectionne la seule langue réellement disponible (ex: animé ou film 100% VOSTFR -> VOSTFR uniquement)
+  useEffect(() => {
+    if (hasVostfrAvailable && !hasVfAvailable && selectedLanguage !== 'VOSTFR') {
+      setSelectedLanguage('VOSTFR');
+    } else if (hasVfAvailable && !hasVostfrAvailable && selectedLanguage !== 'VF') {
+      setSelectedLanguage('VF');
+    }
+  }, [hasVfAvailable, hasVostfrAvailable, selectedSeasonNumber, activeMedia.id, isHydrated]);
+
+  // Si l'épisode sélectionné n'existe pas dans la langue choisie, bascule proprement sur un épisode valide
+  useEffect(() => {
+    if (!hasEpisodes || calibratedEpisodes.length === 0) return;
+    if (!selectedEpisode || !calibratedEpisodes.some((e) => e.episodeNumber === selectedEpisode.episodeNumber)) {
+      setSelectedEpisode(calibratedEpisodes[0]);
+    }
+  }, [selectedLanguage, selectedSeasonNumber, calibratedEpisodes.length, activeMedia.id]);
+
   const pool = catalog.length > 0 ? catalog : relatedItems;
 
   // Détection stricte Série vs Film et exclusion absolue des Shorts Dramas
@@ -2215,42 +2290,68 @@ export const MediaDetailScreen: React.FC<MediaDetailScreenProps> = ({
             <span className="text-[11px] font-bold">{totalCommentsCount}</span>
           </button>
 
-          {/* Sélecteur de Version Audio (sur la même ligne) */}
+          {/* Sélecteur de Version Audio (calibré : masque VF si le contenu est 100% VOSTFR et vice-versa) */}
           <div className="relative shrink-0">
-            <button
-              onClick={() => setShowLanguageMenu(!showLanguageMenu)}
-              className="flex items-center gap-1 py-2 px-2 rounded-xl bg-[#141a26] text-slate-200 text-[11px] font-bold border border-white/10 active:scale-95 transition-all"
-            >
-              <span>{selectedLanguage === 'VF' ? 'VF' : 'VOST'}</span>
-              <ChevronDown className="w-3 h-3 text-slate-400" />
-            </button>
+            {hasVfAvailable && hasVostfrAvailable ? (
+              <>
+                <button
+                  onClick={() => setShowLanguageMenu(!showLanguageMenu)}
+                  className="flex items-center gap-1 py-2 px-2.5 rounded-xl bg-[#141a26] text-slate-200 text-[11px] font-bold border border-white/10 active:scale-95 transition-all cursor-pointer"
+                >
+                  <span>{selectedLanguage === 'VF' ? 'VF' : 'VOSTFR'}</span>
+                  <ChevronDown className="w-3 h-3 text-slate-400" />
+                </button>
 
-            {showLanguageMenu && (
-              <div className="absolute right-0 top-10 z-30 w-44 rounded-xl bg-[#121824] border border-white/15 p-1 shadow-2xl space-y-1 animate-fadeIn">
-                <button
-                  onClick={() => {
-                    setSelectedLanguage('VF');
-                    setShowLanguageMenu(false);
-                    showToast('Version audio : VF (Français)');
-                  }}
-                  className={`w-full text-left px-3 py-1.5 rounded-lg text-xs font-bold transition-colors ${
-                    selectedLanguage === 'VF' ? 'bg-emerald-500 text-black' : 'text-slate-300 hover:bg-white/10'
-                  }`}
-                >
-                  VF (Français)
-                </button>
-                <button
-                  onClick={() => {
-                    setSelectedLanguage('VOSTFR');
-                    setShowLanguageMenu(false);
-                    showToast('Version audio : VOSTFR (Sous-titré)');
-                  }}
-                  className={`w-full text-left px-3 py-1.5 rounded-lg text-xs font-bold transition-colors ${
-                    selectedLanguage === 'VOSTFR' ? 'bg-emerald-500 text-black' : 'text-slate-300 hover:bg-white/10'
-                  }`}
-                >
-                  VOSTFR (Sous-titré)
-                </button>
+                {showLanguageMenu && (
+                  <div className="absolute right-0 top-10 z-30 w-52 rounded-xl bg-[#121824] border border-white/15 p-1 shadow-2xl space-y-1 animate-fadeIn">
+                    <button
+                      onClick={() => {
+                        setSelectedLanguage('VF');
+                        setShowLanguageMenu(false);
+                        showToast(
+                          hasEpisodes && vfSeasonEpisodes.length > 0
+                            ? `Version VF (${vfSeasonEpisodes.length} épisodes)`
+                            : 'Version audio : VF (Français)'
+                        );
+                      }}
+                      className={`w-full text-left px-3 py-1.5 rounded-lg text-xs font-bold flex items-center justify-between gap-2 transition-colors cursor-pointer ${
+                        selectedLanguage === 'VF' ? 'bg-emerald-500 text-black' : 'text-slate-300 hover:bg-white/10'
+                      }`}
+                    >
+                      <span>VF (Français)</span>
+                      {hasEpisodes && vfSeasonEpisodes.length > 0 && (
+                        <span className={`text-[10px] font-black ${selectedLanguage === 'VF' ? 'text-black/80' : 'text-emerald-400'}`}>
+                          {vfSeasonEpisodes.length} Éps
+                        </span>
+                      )}
+                    </button>
+                    <button
+                      onClick={() => {
+                        setSelectedLanguage('VOSTFR');
+                        setShowLanguageMenu(false);
+                        showToast(
+                          hasEpisodes && vostfrSeasonEpisodes.length > 0
+                            ? `Version VOSTFR (${vostfrSeasonEpisodes.length} épisodes)`
+                            : 'Version audio : VOSTFR (Sous-titré)'
+                        );
+                      }}
+                      className={`w-full text-left px-3 py-1.5 rounded-lg text-xs font-bold flex items-center justify-between gap-2 transition-colors cursor-pointer ${
+                        selectedLanguage === 'VOSTFR' ? 'bg-emerald-500 text-black' : 'text-slate-300 hover:bg-white/10'
+                      }`}
+                    >
+                      <span>VOSTFR (Sous-titré)</span>
+                      {hasEpisodes && vostfrSeasonEpisodes.length > 0 && (
+                        <span className={`text-[10px] font-black ${selectedLanguage === 'VOSTFR' ? 'text-black/80' : 'text-amber-300'}`}>
+                          {vostfrSeasonEpisodes.length} Éps
+                        </span>
+                      )}
+                    </button>
+                  </div>
+                )}
+              </>
+            ) : (
+              <div className="flex items-center py-2 px-2.5 rounded-xl bg-[#141a26] text-emerald-300 text-[11px] font-black border border-emerald-500/25">
+                {hasVostfrAvailable && !hasVfAvailable ? 'VOSTFR' : 'VF'}
               </div>
             )}
           </div>
@@ -2311,17 +2412,29 @@ export const MediaDetailScreen: React.FC<MediaDetailScreenProps> = ({
                   </span>
                 )}
                 <span className="px-2 py-0.5 rounded-full bg-white/10 text-[10px] font-bold text-slate-300">
-                  {displayEpisodes.length} Éps
+                  {calibratedEpisodes.length} Éps {hasVostfrAvailable && !hasVfAvailable ? 'VOSTFR' : selectedLanguage}
                 </span>
+                {selectedLanguage === 'VF' && vostfrSeasonEpisodes.length > vfSeasonEpisodes.length && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSelectedLanguage('VOSTFR');
+                      showToast(`Passage en VOSTFR (${vostfrSeasonEpisodes.length} épisodes disponibles)`);
+                    }}
+                    className="px-2 py-0.5 rounded-full bg-amber-500/15 border border-amber-400/40 text-[10px] font-black text-amber-300 hover:bg-amber-500/25 active:scale-95 transition-all cursor-pointer"
+                  >
+                    +{vostfrSeasonEpisodes.length - vfSeasonEpisodes.length} en VOSTFR →
+                  </button>
+                )}
               </div>
               <span className="text-[10px] font-semibold text-emerald-400">
-                Épisode {selectedEpisode?.episodeNumber || 1} sélectionné
+                Ép. {selectedEpisode?.episodeNumber || 1}
               </span>
             </div>
 
-            {/* Rangée horizontale scrollable d'épisodes */}
+            {/* Rangée horizontale scrollable d'épisodes (calibrée sur la langue sélectionnée) */}
             <div className="flex items-center gap-2 overflow-x-auto no-scrollbar py-1">
-              {displayEpisodes.map((ep) => {
+              {calibratedEpisodes.map((ep) => {
                 const isSelected = (selectedEpisode?.episodeNumber || 1) === ep.episodeNumber;
                 return (
                   <button

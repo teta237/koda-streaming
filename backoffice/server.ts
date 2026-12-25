@@ -20414,6 +20414,289 @@ app.post('/api/adult/admin/videos/bulk-delete', (req, res) => {
   res.json({ success: true, deletedCount: current.length - next.length, totalAdultVideos: next.length, categories: computeAdultCategoriesWithStats() });
 });
 
+// ============================================================================
+// SYNCHRONISATION AUTOMATIQUE DES NOUVEAUX ÉPISODES (VF & VOSTFR)
+// Détecte et ajoute automatiquement les nouveaux épisodes et nouveaux doublages
+// VF/VOSTFR publiés sur Anime-Sama, French-Manga et French-Stream sans action manuelle.
+// ============================================================================
+let isAutoEpisodeSyncRunning = false;
+
+function isServerVostfrTag(srv: any): boolean {
+  const lang = String(srv?.language || '').toUpperCase().trim();
+  const name = String(srv?.name || '').toUpperCase();
+  const url = String(srv?.embedUrl || srv?.directUrl || '').toLowerCase();
+  return lang === 'VOSTFR' || lang === 'VOST' || lang === 'VO' || name.includes('VOST') || /\/vostfr\b|vostfr/i.test(url);
+}
+
+function mergeSeasonsPreserveAndAdd(existingSeasons: any[], freshSeasons: any[]) {
+  const bySeason = new Map<number, any>();
+  for (const s of Array.isArray(existingSeasons) ? existingSeasons : []) {
+    const sNum = Number(s?.seasonNumber || 1);
+    bySeason.set(sNum, {
+      ...s,
+      seasonNumber: sNum,
+      episodes: Array.isArray(s?.episodes) ? s.episodes.map((e: any) => ({ ...e, servers: Array.isArray(e?.servers) ? [...e.servers] : [] })) : [],
+    });
+  }
+
+  let addedSeasons = 0;
+  let addedEpisodes = 0;
+  let addedVfDubs = 0;
+  let addedServers = 0;
+
+  for (const fs of Array.isArray(freshSeasons) ? freshSeasons : []) {
+    const sNum = Number(fs?.seasonNumber || 1);
+    const freshEps = Array.isArray(fs?.episodes) ? fs.episodes : [];
+    if (freshEps.length === 0) continue;
+
+    if (!bySeason.has(sNum)) {
+      bySeason.set(sNum, {
+        ...fs,
+        seasonNumber: sNum,
+        episodes: freshEps,
+        episodesCount: freshEps.length,
+      });
+      addedSeasons++;
+      addedEpisodes += freshEps.length;
+      continue;
+    }
+
+    const targetSeason = bySeason.get(sNum);
+    const epMap = new Map<number, any>();
+    for (const ep of targetSeason.episodes) {
+      epMap.set(Number(ep?.episodeNumber || 1), ep);
+    }
+
+    for (const fep of freshEps) {
+      const epNum = Number(fep?.episodeNumber || 1);
+      const freshSrvs = (Array.isArray(fep?.servers) ? fep.servers : []).filter((sv: any) => {
+        const u = String(sv?.embedUrl || sv?.directUrl || '').trim();
+        return u.startsWith('http') && !u.includes('/sample.mp4');
+      });
+      if (freshSrvs.length === 0) continue;
+
+      if (!epMap.has(epNum)) {
+        epMap.set(epNum, { ...fep, seasonNumber: sNum, episodeNumber: epNum, servers: freshSrvs });
+        addedEpisodes++;
+      } else {
+        const curEp = epMap.get(epNum);
+        const existingUrls = new Set(
+          (curEp.servers || []).map((sv: any) => String(sv?.embedUrl || sv?.directUrl || '').trim()).filter(Boolean)
+        );
+        const hadVfBefore = (curEp.servers || []).some((sv: any) => !isServerVostfrTag(sv));
+        let addedVfOnThisEp = false;
+        for (const sv of freshSrvs) {
+          const u = String(sv?.embedUrl || sv?.directUrl || '').trim();
+          if (!u || existingUrls.has(u)) continue;
+          curEp.servers.push(sv);
+          existingUrls.add(u);
+          addedServers++;
+          if (!hadVfBefore && !isServerVostfrTag(sv)) {
+            addedVfOnThisEp = true;
+          }
+        }
+        if (addedVfOnThisEp) addedVfDubs++;
+      }
+    }
+
+    targetSeason.episodes = Array.from(epMap.values()).sort((a, b) => Number(a.episodeNumber || 0) - Number(b.episodeNumber || 0));
+    targetSeason.episodesCount = targetSeason.episodes.length;
+  }
+
+  const mergedSeasons = Array.from(bySeason.values()).sort((a, b) => Number(a.seasonNumber || 0) - Number(b.seasonNumber || 0));
+  return { mergedSeasons, addedSeasons, addedEpisodes, addedVfDubs, addedServers };
+}
+
+async function syncSingleSeriesOrAnimeEpisodes(item: any): Promise<{
+  updated: boolean;
+  addedSeasons: number;
+  addedEpisodes: number;
+  addedVfDubs: number;
+  addedServers: number;
+}> {
+  const id = String(item?.id || '');
+  const empty = { updated: false, addedSeasons: 0, addedEpisodes: 0, addedVfDubs: 0, addedServers: 0 };
+  if (!id) return empty;
+
+  let freshItem: any = null;
+  try {
+    if (id.startsWith('as-')) {
+      const slugOrUrl = String(item.sourceUrl || item.sourceMetadata?.url || id.replace(/^as-/, '')).trim();
+      if (!slugOrUrl) return empty;
+      const res = await scrapeAnimeSamaLiveItem(slugOrUrl, false);
+      freshItem = res?.mediaItem || null;
+    } else if (id.startsWith('fm-')) {
+      const urlOrId = String(item.sourceUrl || item.sourceMetadata?.url || id.replace(/^fm-/, '')).trim();
+      if (!urlOrId) return empty;
+      const res = await scrapeFrenchMangaLiveItem(urlOrId, false, true);
+      freshItem = res?.mediaItem || null;
+    } else if (id.startsWith('fs-')) {
+      const newsId = id.replace(/^fs-/, '').trim();
+      const candidateUrl = String(
+        item.sourceUrl ||
+          item.sourceMetadata?.url ||
+          (newsId ? `https://french-stream.net/s-tv/${newsId}-serie.html` : '')
+      ).trim();
+      if (!candidateUrl || !newsId) return empty;
+      const html = await fetchFromFS(candidateUrl);
+      if (!html || html.length < 400) return empty;
+      const res = await fetchCompleteSeriesWithAllSeasons(newsId, html, candidateUrl, false);
+      freshItem = res?.item || null;
+    } else {
+      return empty;
+    }
+  } catch {
+    return empty;
+  }
+
+  if (!freshItem || !Array.isArray(freshItem.seasons) || freshItem.seasons.length === 0) return empty;
+
+  const { mergedSeasons, addedSeasons, addedEpisodes, addedVfDubs, addedServers } = mergeSeasonsPreserveAndAdd(
+    item.seasons || [],
+    freshItem.seasons
+  );
+
+  if (addedSeasons === 0 && addedEpisodes === 0 && addedVfDubs === 0 && addedServers === 0) {
+    return empty;
+  }
+
+  const totalEps = mergedSeasons.reduce((acc, s) => acc + (Array.isArray(s.episodes) ? s.episodes.length : 0), 0);
+  const updatedMedia = {
+    ...item,
+    seasons: mergedSeasons,
+    episodesCount: totalEps,
+    updatedAt: new Date().toISOString(),
+  };
+
+  const catalog = readCatalogDb();
+  const idx = catalog.findIndex((m: any) => m.id === id);
+  if (idx >= 0) {
+    catalog[idx] = updatedMedia;
+    writeCatalogDb(catalog);
+  }
+  return { updated: true, addedSeasons, addedEpisodes, addedVfDubs, addedServers };
+}
+
+async function runAutoEpisodeSyncCycle(batchLimit: number = 24) {
+  if (isAutoEpisodeSyncRunning) {
+    return { skipped: true, reason: 'already_running' };
+  }
+  isAutoEpisodeSyncRunning = true;
+  const startedAt = new Date().toISOString();
+  let checkedCount = 0;
+  let updatedSeriesCount = 0;
+  let newEpisodesAdded = 0;
+  let newVfDubsAdded = 0;
+  const recentUpdates: Array<{ id: string; title: string; addedEpisodes: number; addedVfDubs: number; addedSeasons: number; at: string }> = [];
+
+  try {
+    const allSeries = readCatalogDb()
+      .filter((m: any) => {
+        if (!m || m.isPublished === false) return false;
+        const id = String(m.id || '');
+        const isTrackableSource = id.startsWith('as-') || id.startsWith('fs-') || id.startsWith('fm-');
+        const isSeriesOrAnime = m.type === 'series' || m.category === 'series' || m.category === 'anime' || (Array.isArray(m.seasons) && m.seasons.length > 0);
+        return isTrackableSource && isSeriesOrAnime && !m.isShortDrama;
+      })
+      .sort((a: any, b: any) => Number(b.year || 0) - Number(a.year || 0));
+
+    if (allSeries.length === 0) {
+      return { checkedCount: 0, updatedSeriesCount: 0, newEpisodesAdded: 0, newVfDubsAdded: 0 };
+    }
+
+    const savedCursor = Number(dbGetKv<number>('auto_episode_sync_cursor', 0) || 0);
+    const startIdx = savedCursor >= allSeries.length ? 0 : savedCursor;
+    const batch: any[] = [];
+    for (let i = 0; i < Math.min(batchLimit, allSeries.length); i++) {
+      batch.push(allSeries[(startIdx + i) % allSeries.length]);
+    }
+    const nextCursor = (startIdx + batch.length) % allSeries.length;
+    dbSetKv('auto_episode_sync_cursor', nextCursor);
+
+    for (const item of batch) {
+      checkedCount++;
+      try {
+        const r = await syncSingleSeriesOrAnimeEpisodes(item);
+        if (r.updated) {
+          updatedSeriesCount++;
+          newEpisodesAdded += r.addedEpisodes;
+          newVfDubsAdded += r.addedVfDubs;
+          recentUpdates.push({
+            id: item.id,
+            title: item.title,
+            addedEpisodes: r.addedEpisodes,
+            addedVfDubs: r.addedVfDubs,
+            addedSeasons: r.addedSeasons,
+            at: new Date().toISOString(),
+          });
+          console.log(
+            `[Auto-Episode-Sync] +${r.addedEpisodes} ép. (+${r.addedVfDubs} VF, +${r.addedSeasons} saison) sur "${item.title}" (${item.id})`
+          );
+        }
+      } catch {}
+      await new Promise((resolve) => setTimeout(resolve, 1500));
+    }
+
+    if (updatedSeriesCount > 0) {
+      try { buildMobileCatalogLiteCache(); } catch {}
+      try {
+        broadcastMobileSync('catalog_updated', {
+          reason: 'auto_episode_sync',
+          newEpisodesAdded,
+          newVfDubsAdded,
+          updatedSeriesCount,
+          updatedAt: new Date().toISOString(),
+        });
+      } catch {}
+    }
+
+    const prevStatus = dbGetKv<any>('auto_episode_sync_status', {}) || {};
+    const status = {
+      enabled: true,
+      intervalHours: 4,
+      lastRunStartedAt: startedAt,
+      lastRunFinishedAt: new Date().toISOString(),
+      totalTrackableSeries: allSeries.length,
+      cursor: nextCursor,
+      checkedCount,
+      updatedSeriesCount,
+      newEpisodesAdded,
+      newVfDubsAdded,
+      recentUpdates: [...recentUpdates, ...(Array.isArray(prevStatus.recentUpdates) ? prevStatus.recentUpdates : [])].slice(0, 30),
+    };
+    dbSetKv('auto_episode_sync_status', status);
+    console.log(
+      `[Auto-Episode-Sync] Cycle terminé : ${checkedCount} vérifiées, ${updatedSeriesCount} mises à jour (+${newEpisodesAdded} ép., +${newVfDubsAdded} VF).`
+    );
+    return status;
+  } finally {
+    isAutoEpisodeSyncRunning = false;
+  }
+}
+
+app.get('/api/auto-sync/episodes/status', (_req, res) => {
+  const status = dbGetKv<any>('auto_episode_sync_status', {
+    enabled: true,
+    intervalHours: 4,
+    lastRunFinishedAt: null,
+    checkedCount: 0,
+    updatedSeriesCount: 0,
+    newEpisodesAdded: 0,
+    newVfDubsAdded: 0,
+    recentUpdates: [],
+  });
+  res.json({ success: true, running: isAutoEpisodeSyncRunning, status });
+});
+
+app.post('/api/auto-sync/episodes/run', async (req, res) => {
+  const limit = Math.min(60, Math.max(5, Number(req.body?.limit || 24)));
+  if (isAutoEpisodeSyncRunning) {
+    return res.json({ success: true, alreadyRunning: true, message: 'Synchronisation déjà en cours en arrière-plan.' });
+  }
+  runAutoEpisodeSyncCycle(limit).catch(() => {});
+  res.json({ success: true, started: true, limit, message: `Synchronisation lancée sur ${limit} séries/animés en arrière-plan.` });
+});
+
 async function startServer() {
   const port = process.env.PORT ? parseInt(process.env.PORT, 10) : 3005;
 
@@ -20535,6 +20818,15 @@ async function startServer() {
         console.log(`[Prewarm] ${warmed}/${ep1Urls.length} flux Drama Épisode 1 pré-résolus en cache.`);
       } catch {}
     }, 8000);
+
+    // Synchronisation automatique des nouveaux épisodes (VF & VOSTFR) pour Séries & Animés
+    // 1er cycle léger 2 min après démarrage, puis toutes les 4 heures en continu
+    setTimeout(() => {
+      runAutoEpisodeSyncCycle(18).catch(() => {});
+    }, 2 * 60 * 1000);
+    setInterval(() => {
+      runAutoEpisodeSyncCycle(24).catch(() => {});
+    }, 4 * 60 * 60 * 1000);
   });
 }
 

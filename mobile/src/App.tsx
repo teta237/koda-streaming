@@ -1171,6 +1171,21 @@ export const App: React.FC = () => {
     }
   };
 
+  const isPaidPlansAuthorized = Boolean(
+    commercialConfig.commercializationEnabled &&
+      commercialConfig.subscriptionConfig.enabled !== false
+  );
+
+  const handleOpenPass = (returnTab?: typeof activeTab) => {
+    if (isPaidPlansAuthorized) {
+      if (returnTab) setPreviousTab(returnTab);
+      setActiveTab('vip');
+      return;
+    }
+    setAccountAuthMode(authUser ? null : 'register');
+    setIsAccountDrawerOpen(true);
+  };
+
   // Route Screens
   const renderScreen = () => {
     // 1. Écran de détails spécifique aux Short Dramas (Screenshots 1 & 2 référence)
@@ -1314,7 +1329,7 @@ export const App: React.FC = () => {
             onOpenShorts={(item) => {
               setSelectedShortDetail(item);
             }}
-            onOpenVip={() => setActiveTab('vip')}
+            onOpenVip={() => handleOpenPass('home')}
             onSelectPlatform={(pid) => setSelectedPlatformId(pid)}
             onSeeAllCategory={(catName) => {
               const key = normalizeCategoryKey(catName);
@@ -1362,7 +1377,7 @@ export const App: React.FC = () => {
               initialEpisodeNumber={selectedShortEpisodeNum}
               onBack={() => setSelectedShortDrama(null)}
               isVip={isVip}
-              onOpenVip={() => setActiveTab('vip')}
+              onOpenVip={() => handleOpenPass('shorts')}
               adConfig={effectiveAdConfig}
               currentUsername={authUser?.username}
               onOpenAuth={(mode) => {
@@ -1385,7 +1400,7 @@ export const App: React.FC = () => {
                 setSelectedShortDetail(drama);
               }
             }}
-            onOpenVip={() => setActiveTab('vip')}
+            onOpenVip={() => handleOpenPass('shorts')}
             onOpenMenu={() => setIsSideMenuOpen(true)}
             isVip={isVip}
             adConfig={effectiveAdConfig}
@@ -1399,10 +1414,7 @@ export const App: React.FC = () => {
             catalog={catalog.filter((m) => isClassicMovie(m))}
             onSelectMedia={openMediaOverview}
             onPlayDirect={(item) => setSelectedMediaDetail(item)}
-            onOpenVip={() => {
-              setPreviousTab(activeTab);
-              setActiveTab('vip');
-            }}
+            onOpenVip={() => handleOpenPass(activeTab)}
             onOpenSearch={() => setActiveTab('movies')}
             onOpenAccount={() => setIsSideMenuOpen(true)}
             onOpenNotifications={() => setIsNotificationsOpen(true)}
@@ -1420,10 +1432,7 @@ export const App: React.FC = () => {
             catalog={catalog.filter((m) => isClassicSeries(m))}
             onSelectMedia={openMediaOverview}
             onPlayDirect={(item) => setSelectedMediaDetail(item)}
-            onOpenVip={() => {
-              setPreviousTab(activeTab);
-              setActiveTab('vip');
-            }}
+            onOpenVip={() => handleOpenPass(activeTab)}
             onOpenSearch={() => setActiveTab('tv')}
             onOpenAccount={() => setIsSideMenuOpen(true)}
             onOpenNotifications={() => setIsNotificationsOpen(true)}
@@ -1441,10 +1450,7 @@ export const App: React.FC = () => {
             catalog={catalog.filter((m) => isAnimeSamaItem(m))}
             onSelectMedia={openMediaOverview}
             onPlayDirect={(item) => setSelectedMediaDetail(item)}
-            onOpenVip={() => {
-              setPreviousTab(activeTab);
-              setActiveTab('vip');
-            }}
+            onOpenVip={() => handleOpenPass(activeTab)}
             onOpenSearch={() => setActiveTab('animes')}
             onOpenAccount={() => setIsSideMenuOpen(true)}
             onOpenNotifications={() => setIsNotificationsOpen(true)}
@@ -1464,10 +1470,7 @@ export const App: React.FC = () => {
             catalog={catalog.filter((m) => !isDramaShort(m))}
             onSelectMedia={openMediaOverview}
             onPlayDirect={(item) => setSelectedMediaDetail(item)}
-            onOpenVip={() => {
-              setPreviousTab(activeTab);
-              setActiveTab('vip');
-            }}
+            onOpenVip={() => handleOpenPass(activeTab)}
             onOpenSearch={() => setActiveTab('explore')}
             onOpenAccount={() => setIsSideMenuOpen(true)}
             onOpenNotifications={() => setIsNotificationsOpen(true)}
@@ -1564,10 +1567,7 @@ export const App: React.FC = () => {
           <DownloadsScreen
             isVip={isVip}
             catalog={catalog}
-            onOpenVip={() => {
-              setPreviousTab('downloads');
-              setActiveTab('vip');
-            }}
+            onOpenVip={() => handleOpenPass('downloads')}
             onSelectMedia={(item) => setSelectedMediaDetail(item)}
             onBack={() => setActiveTab(previousTab === 'downloads' ? 'home' : previousTab)}
             showToast={(msg) => pushAppNotification({ id: `dl_toast_${Date.now()}`, title: 'Téléchargements', body: msg, type: 'info' })}
@@ -1680,7 +1680,7 @@ export const App: React.FC = () => {
           <Header
             showSearch={false}
             onOpenSearch={() => {}}
-            onOpenVip={() => setActiveTab('vip')}
+            onOpenVip={() => handleOpenPass()}
             onOpenAccount={() => setIsSideMenuOpen(true)}
             searchQuery={searchQuery}
             onSearchChange={(q) => setSearchQuery(q)}
@@ -1777,7 +1777,7 @@ export const App: React.FC = () => {
           adultZoneEnabled={adultPinStatus.adultZoneEnabled}
           liveTvEnabled={commercialConfig.liveTvConfig.enabled}
           liveTvStatus={commercialConfig.liveTvConfig.status}
-          commercializationEnabled={commercialConfig.subscriptionConfig.enabled !== false}
+          commercializationEnabled={isPaidPlansAuthorized}
           lang={appLang}
           onNavigateTab={(tab) => {
             setSelectedMediaDetail(null);
@@ -1843,7 +1843,7 @@ export const App: React.FC = () => {
           isOpen={isAccountDrawerOpen}
           onClose={() => setIsAccountDrawerOpen(false)}
           isVip={isVip}
-          commercializationEnabled={commercialConfig.subscriptionConfig.enabled !== false}
+          commercializationEnabled={isPaidPlansAuthorized}
           initialAuthMode={accountAuthMode}
           authUser={authUser}
           onAuthSuccess={(user, token) => {

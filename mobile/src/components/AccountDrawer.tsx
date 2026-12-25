@@ -256,12 +256,26 @@ export const AccountDrawer: React.FC<AccountDrawerProps> = ({
             <form onSubmit={handleAuthSubmit} className="p-3.5 rounded-2xl bg-[#121824] border border-white/20 space-y-2.5">
               <div className="flex items-center justify-between">
                 <span className="text-xs font-black text-white">
-                  {authMode === 'register' ? 'Créer un compte Koda' : 'Connexion à votre compte'}
+                  {authMode === 'register'
+                    ? (!commercializationEnabled ? 'Passer en mode PRO gratuitement' : 'Créer un compte Koda')
+                    : 'Connexion à votre compte'}
                 </span>
                 <button type="button" onClick={() => setAuthMode(null)} className="text-slate-400 hover:text-white cursor-pointer">
                   <X className="w-4 h-4" />
                 </button>
               </div>
+
+              {authMode === 'register' && !commercializationEnabled && (
+                <div className="p-2.5 rounded-xl bg-gradient-to-r from-emerald-500/15 via-teal-500/10 to-amber-500/15 border border-emerald-400/30 space-y-1">
+                  <div className="flex items-center gap-1.5 text-[11px] font-black text-emerald-300">
+                    <Crown className="w-3.5 h-3.5 text-amber-400 fill-current shrink-0" />
+                    <span>Accès PRO offert à l&apos;inscription !</span>
+                  </div>
+                  <p className="text-[11px] text-slate-200 leading-snug">
+                    Créez votre compte gratuitement en 10 secondes pour bénéficier des <strong>téléchargements illimités</strong>, de la qualité <strong>4K</strong> et du streaming complet sans interruption.
+                  </p>
+                </div>
+              )}
 
               {authMode === 'register' && (
                 <input
@@ -307,12 +321,16 @@ export const AccountDrawer: React.FC<AccountDrawerProps> = ({
               <button
                 type="submit"
                 disabled={isSubmitting}
-                className="w-full py-2.5 rounded-xl bg-white text-black font-black text-xs cursor-pointer disabled:opacity-60"
+                className={`w-full py-2.5 rounded-xl font-black text-xs cursor-pointer disabled:opacity-60 ${
+                  authMode === 'register' && !commercializationEnabled
+                    ? 'bg-gradient-to-r from-emerald-400 to-teal-400 text-black shadow-lg shadow-emerald-500/20'
+                    : 'bg-white text-black'
+                }`}
               >
                 {isSubmitting
                   ? 'Chargement...'
                   : authMode === 'register'
-                    ? 'Créer mon compte'
+                    ? (!commercializationEnabled ? 'Créer mon compte & Activer PRO' : 'Créer mon compte')
                     : 'Se connecter'}
               </button>
             </form>
