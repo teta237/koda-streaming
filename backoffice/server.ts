@@ -19373,11 +19373,68 @@ app.get('/api/adult/videos', (req, res) => {
     );
   }
   if (q) {
-    list = list.filter(
-      (v) =>
-        v.title.toLowerCase().includes(q) ||
-        v.categoryLabel.toLowerCase().includes(q)
-    );
+    const normStr = (s: string) =>
+      String(s || '')
+        .toLowerCase()
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .replace(/œ/g, 'oe')
+        .replace(/[^a-z0-9\s]+/g, ' ')
+        .replace(/\s+/g, ' ')
+        .trim();
+    const editDist = (a: string, b: string, maxD: number) => {
+      if (Math.abs(a.length - b.length) > maxD) return maxD + 1;
+      if (a === b) return 0;
+      const dp = Array.from({ length: b.length + 1 }, (_, j) => j);
+      for (let i = 1; i <= a.length; i++) {
+        let prev = dp[0];
+        dp[0] = i;
+        let rowMin = i;
+        for (let j = 1; j <= b.length; j++) {
+          const tmp = dp[j];
+          dp[j] = Math.min(dp[j] + 1, dp[j - 1] + 1, prev + (a[i - 1] === b[j - 1] ? 0 : 1));
+          prev = tmp;
+          if (dp[j] < rowMin) rowMin = dp[j];
+        }
+        if (rowMin > maxD) return maxD + 1;
+      }
+      return dp[b.length];
+    };
+    const nq = normStr(q);
+    const qTokens = nq.split(' ').filter(Boolean);
+    if (qTokens.length > 0) {
+      const scored = list
+        .map((v) => {
+          const titleN = normStr(v.title || '');
+          const catN = normStr(`${v.categoryLabel || ''} ${(v.categories || []).join(' ')}`);
+          const words = `${titleN} ${catN}`.split(' ').filter(Boolean);
+          let score = 0;
+          if (titleN === nq) score += 1000;
+          else if (titleN.startsWith(nq)) score += 600;
+          else if (titleN.includes(nq)) score += 450;
+          let hits = 0;
+          for (const qt of qTokens) {
+            const maxD = qt.length <= 3 ? 0 : qt.length <= 5 ? 1 : 2;
+            let best = 0;
+            for (const w of words) {
+              if (w === qt) { best = 120; break; }
+              if (w.startsWith(qt)) best = Math.max(best, 90);
+              else if (qt.length >= 3 && w.includes(qt)) best = Math.max(best, 70);
+              else if (maxD > 0 && w.length >= 3) {
+                const d = editDist(qt, w, maxD);
+                if (d <= maxD) best = Math.max(best, 80 - d * 22);
+              }
+            }
+            if (best > 0) { score += best; hits++; }
+          }
+          if (hits === 0) return { v, score: 0 };
+          if (qTokens.length >= 2 && hits === qTokens.length) score += 220;
+          return { v, score };
+        })
+        .filter((x) => x.score > 0)
+        .sort((a, b) => b.score - a.score);
+      list = scored.map((x) => x.v);
+    }
   }
 
   const total = list.length;

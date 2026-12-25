@@ -18,6 +18,7 @@ const isRealSeries = isClassicSeries;
 const isRealMovie = isClassicMovie;
 
 import { AdBannerSlot } from '../components/AdBannerSlot';
+import { fuzzyFilterAndRank } from '../utils/fuzzySearch';
 
 interface HomeScreenProps {
   catalog: MediaItem[];
@@ -59,24 +60,16 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
   const [selectedQuickFilter, setSelectedQuickFilter] = useState<string>('all');
   const [isSearchActive, setIsSearchActive] = useState<boolean>(false);
 
-  const trimmedQuery = searchQuery.trim().toLowerCase();
+  const trimmedQuery = searchQuery.trim();
   const isSearching = isSearchActive || trimmedQuery.length > 0;
   const searchResults = useMemo(() => {
     if (!trimmedQuery) return [];
-    return catalog.filter((m) => {
-      const t = (m.title || '').toLowerCase();
-      const ot = ((m as any).originalTitle || '').toLowerCase();
-      const s = (m.synopsis || '').toLowerCase();
-      const g = (m.genres || []).map((x) => x.toLowerCase()).join(' ');
-      const l = (m.language || '').toLowerCase();
-      return (
-        t.includes(trimmedQuery) ||
-        ot.includes(trimmedQuery) ||
-        s.includes(trimmedQuery) ||
-        g.includes(trimmedQuery) ||
-        l.includes(trimmedQuery)
-      );
-    });
+    return fuzzyFilterAndRank(catalog, trimmedQuery, (m) => ({
+      primary: m.title || '',
+      secondary: (m as any).originalTitle || '',
+      tags: [...(m.genres || []), ...((m as any).cast || []), m.language || '', m.category || ''],
+      body: m.synopsis || '',
+    }));
   }, [catalog, trimmedQuery]);
 
   // Classification Helpers already hoisted at module scope for useMemo performance

@@ -14,6 +14,7 @@ import {
 } from '../utils/mediaClassification';
 
 import { AdBannerSlot } from '../components/AdBannerSlot';
+import { fuzzyFilterAndRank } from '../utils/fuzzySearch';
 
 export type ExploreDefaultType = 'all' | 'movie' | 'series' | 'anime' | 'drama-short';
 
@@ -98,15 +99,6 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
 
   const filteredItems = useMemo(() => {
     const matches = catalog.filter((item) => {
-      // 1. Text search
-      if (searchQuery.trim() !== '') {
-        const q = searchQuery.toLowerCase();
-        const matchesTitle = (item.title || '').toLowerCase().includes(q);
-        const matchesSynopsis = (item.synopsis || '').toLowerCase().includes(q);
-        const matchesGenre = (item.genres || []).some((g) => g.toLowerCase().includes(q));
-        if (!matchesTitle && !matchesSynopsis && !matchesGenre) return false;
-      }
-
       const shortItem = isDramaShort(item);
       const animeSama = isAnimeSamaItem(item);
 
@@ -225,6 +217,16 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
 
       return true;
     });
+
+    // Si recherche active : classement intelligent par pertinence floue (style Google)
+    if (searchQuery.trim() !== '') {
+      return fuzzyFilterAndRank(matches, searchQuery, (item) => ({
+        primary: item.title || '',
+        secondary: (item as any).originalTitle || '',
+        tags: [...(item.genres || []), ...((item as any).cast || []), item.language || '', item.category || ''],
+        body: item.synopsis || '',
+      }));
+    }
 
     // Prioritize classic live-action TV series first on Séries view
     if (defaultType === 'series' || typeFilter === 'series') {

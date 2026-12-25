@@ -17,6 +17,7 @@ import {
 } from 'lucide-react';
 
 import { AdBannerSlot } from '../components/AdBannerSlot';
+import { fuzzyFilterAndRank } from '../utils/fuzzySearch';
 
 interface ShortsHomeScreenProps {
   catalog: MediaItem[];
@@ -71,22 +72,14 @@ export const ShortsHomeScreen: React.FC<ShortsHomeScreenProps> = ({
   const [isSearchOpen, setIsSearchOpen] = useState<boolean>(false);
   const [dramaSearchQuery, setDramaSearchQuery] = useState<string>('');
 
-  const trimmedDramaQuery = dramaSearchQuery.trim().toLowerCase();
+  const trimmedDramaQuery = dramaSearchQuery.trim();
   const searchedDramas = trimmedDramaQuery
-    ? dramas.filter((d) => {
-        const t = (d.title || '').toLowerCase();
-        const ot = ((d as any).originalTitle || '').toLowerCase();
-        const s = (d.synopsis || '').toLowerCase();
-        const g = (d.genres || []).map((x) => x.toLowerCase()).join(' ');
-        const l = (d.language || '').toLowerCase();
-        return (
-          t.includes(trimmedDramaQuery) ||
-          ot.includes(trimmedDramaQuery) ||
-          s.includes(trimmedDramaQuery) ||
-          g.includes(trimmedDramaQuery) ||
-          l.includes(trimmedDramaQuery)
-        );
-      })
+    ? fuzzyFilterAndRank(dramas, trimmedDramaQuery, (d) => ({
+        primary: d.title || '',
+        secondary: (d as any).originalTitle || '',
+        tags: [...(d.genres || []), d.language || '', (d as any).badge || ''],
+        body: d.synopsis || '',
+      }))
     : dramas;
 
   // Filtered featured short dramas + interleaved active sponsored slider banners (only if configured!)

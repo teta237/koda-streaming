@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
+import { fuzzyFilterAndRank } from '../utils/fuzzySearch';
 import {
   ArrowLeft,
   Radio,
@@ -371,13 +372,17 @@ const LiveTvFull: React.FC<{ lang: AppLanguage; onBack: () => void }> = ({ lang,
   );
 
   const filtered = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    return channels.filter((ch) => {
+    const base = channels.filter((ch) => {
       if (favOnly && !favs.includes(ch.id)) return false;
       if (cat !== 'Tout' && !ch.categories?.includes(cat)) return false;
-      if (q && !`${ch.name} ${ch.country}`.toLowerCase().includes(q)) return false;
       return true;
     });
+    if (!query.trim()) return base;
+    return fuzzyFilterAndRank(base, query, (ch) => ({
+      primary: ch.name || '',
+      secondary: ch.country || '',
+      tags: ch.categories || [],
+    }));
   }, [channels, query, cat, favOnly, favs]);
 
   const goFullscreen = async () => {
