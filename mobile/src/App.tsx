@@ -100,6 +100,9 @@ export const App: React.FC = () => {
   const [otaUpdate, setOtaUpdate] = useState<OtaUpdateInfo | null>(null);
   const [isApplyingOta, setIsApplyingOta] = useState<boolean>(false);
   const [otaError, setOtaError] = useState<string | null>(null);
+  const pendingSilentOtaRef = useRef<OtaUpdateInfo | null>(null);
+  const isSilentOtaInFlightRef = useRef<boolean>(false);
+  const isWatchingVideoRef = useRef<boolean>(false);
   const [apkUpdate, setApkUpdate] = useState<ApkUpdateInfo | null>(null);
   const [isDownloadingApk, setIsDownloadingApk] = useState<boolean>(false);
   const [apkDownloadProgress, setApkDownloadProgress] = useState<number>(0);
@@ -837,8 +840,28 @@ export const App: React.FC = () => {
     fetchLiveAdConfig().then((cfg) => {
       if (cfg) setServerAdConfig(cfg);
     });
+    const runSilentOtaIfEligible = (info: OtaUpdateInfo | null, forceInstallNow = false) => {
+      if (!info || !info.updateAvailable) return;
+      pendingSilentOtaRef.current = info;
+      if (isSilentOtaInFlightRef.current) return;
+      // Si l'utilisateur ne regarde pas de vidéo (ou quitte/met l'app en arrière-plan),
+      // on télécharge et prépare la mise à jour OTA silencieusement en arrière-plan sans le déranger !
+      if (forceInstallNow || !isWatchingVideoRef.current) {
+        isSilentOtaInFlightRef.current = true;
+        applyOtaUpdate(info, { silent: true })
+          .then(() => {
+            pendingSilentOtaRef.current = null;
+            setOtaUpdate(null);
+          })
+          .catch(() => {})
+          .finally(() => {
+            isSilentOtaInFlightRef.current = false;
+          });
+      }
+    };
+
     checkOtaUpdate().then((info) => {
-      setOtaUpdate(info);
+      if (info) runSilentOtaIfEligible(info);
     });
     checkApkUpdate().then((info) => {
       setApkUpdate(info);
@@ -847,11 +870,20 @@ export const App: React.FC = () => {
     syncServerNotificationsHistory();
 
     const handleAppResume = () => {
+      if (document.visibilityState === 'hidden') {
+        // Dès que l'utilisateur quitte/ferme l'app, installer silencieusement toute OTA en attente
+        if (pendingSilentOtaRef.current) {
+          runSilentOtaIfEligible(pendingSilentOtaRef.current, true);
+        }
+        return;
+      }
       if (document.visibilityState === 'visible' || !document.hidden) {
         fetchLiveAdConfig().then((cfg) => { if (cfg) setServerAdConfig(cfg); }).catch(() => {});
         fetchRemoteCommercialConfig().then((cfg) => { setCommercialConfig(cfg); setVipPlans(cfg.plans); }).catch(() => {});
         checkApkUpdate().then((info) => setApkUpdate(info)).catch(() => {});
-        checkOtaUpdate().then((info) => setOtaUpdate(info)).catch(() => {});
+        checkOtaUpdate().then((info) => {
+          if (info) runSilentOtaIfEligible(info);
+        }).catch(() => {});
         syncServerNotificationsHistory();
       }
     };
@@ -865,8 +897,8 @@ export const App: React.FC = () => {
     const otaInterval = setInterval(() => {
       fetchLiveAdConfig().then((cfg) => { if (cfg) setServerAdConfig(cfg); }).catch(() => {});
       checkOtaUpdate().then((info) => {
-        setOtaUpdate((prev) => (info ? (prev?.publishedAt === info.publishedAt ? prev : info) : null));
-      });
+        if (info) runSilentOtaIfEligible(info);
+      }).catch(() => {});
       checkApkUpdate().then((info) => {
         setApkUpdate(info);
       });
@@ -1095,6 +1127,25 @@ export const App: React.FC = () => {
   useEffect(() => {
     if (!isVip) injectAdNetworkScripts(serverAdConfig as any);
   }, [serverAdConfig, isVip]);
+
+  // Garder le statut lecture vidéo à jour pour installer les OTA silencieuses dès la sortie du lecteur
+  useEffect(() => {
+    const watching = Boolean(selectedMediaDetail || selectedShortDrama || selectedAdultVideo || playingMedia);
+    isWatchingVideoRef.current = watching;
+    if (!watching && pendingSilentOtaRef.current && !isSilentOtaInFlightRef.current) {
+      isSilentOtaInFlightRef.current = true;
+      const pending = pendingSilentOtaRef.current;
+      applyOtaUpdate(pending, { silent: true })
+        .then(() => {
+          pendingSilentOtaRef.current = null;
+          setOtaUpdate(null);
+        })
+        .catch(() => {})
+        .finally(() => {
+          isSilentOtaInFlightRef.current = false;
+        });
+    }
+  }, [selectedMediaDetail, selectedShortDrama, selectedAdultVideo, playingMedia]);
 
   // Ad Config (Disabled if VIP, strictly gated by global Backoffice switch)
   const masterAdsEnabled = !isVip && serverAdConfig?.enabled === true;

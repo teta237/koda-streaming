@@ -17,8 +17,9 @@ interface OtaUpdateNativePlugin {
   downloadAndApply(options: {
     version: string;
     publishedAt?: string;
+    silent?: boolean;
     files: Array<{ path: string; url: string }>;
-  }): Promise<{ success: boolean; version: string; publishedAt?: string; path: string }>;
+  }): Promise<{ success: boolean; version: string; publishedAt?: string; path: string; stagedForNextLaunch?: boolean }>;
   setOrientation(options: { mode: 'landscape' | 'portrait' | 'sensor' }): Promise<void>;
   installApk(options: { url: string; releaseId?: string; version?: string }): Promise<{ success: boolean }>;
   addListener(
@@ -193,7 +194,8 @@ export async function checkOtaUpdate(): Promise<OtaUpdateInfo | null> {
   }
 }
 
-export async function applyOtaUpdate(info: OtaUpdateInfo): Promise<boolean> {
+export async function applyOtaUpdate(info: OtaUpdateInfo, options?: { silent?: boolean }): Promise<boolean> {
+  const silent = Boolean(options?.silent);
   let prevVer: string | null = null;
   let prevPub: string | null = null;
   try {
@@ -218,6 +220,7 @@ export async function applyOtaUpdate(info: OtaUpdateInfo): Promise<boolean> {
           await OtaUpdate.downloadAndApply({
             version: info.latestVersion,
             publishedAt: info.publishedAt || '',
+            silent,
             files: info.files,
           });
           return true;
@@ -230,7 +233,9 @@ export async function applyOtaUpdate(info: OtaUpdateInfo): Promise<boolean> {
       }
       throw lastErr || new Error('Échec du téléchargement OTA.');
     } else {
-      window.location.reload();
+      if (!silent) {
+        window.location.reload();
+      }
       return true;
     }
   } catch (err) {

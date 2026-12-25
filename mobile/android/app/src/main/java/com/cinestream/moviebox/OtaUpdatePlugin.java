@@ -173,6 +173,7 @@ public class OtaUpdatePlugin extends Plugin {
         String version = call.getString("version");
         String publishedAtRaw = call.getString("publishedAt");
         final String publishedAt = publishedAtRaw != null ? publishedAtRaw.trim() : "";
+        final boolean silent = Boolean.TRUE.equals(call.getBoolean("silent", false));
         JSArray files = call.getArray("files");
         if (version == null || version.trim().isEmpty() || files == null || files.length() == 0) {
             call.reject("Version et liste de fichiers OTA requises.");
@@ -267,12 +268,15 @@ public class OtaUpdatePlugin extends Plugin {
                     .commit();
 
                 getActivity().runOnUiThread(() -> {
-                    getBridge().setServerBasePath(targetDir.getAbsolutePath());
+                    if (!silent) {
+                        getBridge().setServerBasePath(targetDir.getAbsolutePath());
+                    }
                     JSObject ret = new JSObject();
                     ret.put("success", true);
                     ret.put("version", cleanVersion);
                     ret.put("publishedAt", publishedAt);
                     ret.put("path", targetDir.getAbsolutePath());
+                    ret.put("stagedForNextLaunch", silent);
                     call.resolve(ret);
                 });
             } catch (Exception e) {
