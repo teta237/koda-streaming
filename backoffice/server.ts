@@ -2075,7 +2075,23 @@ function isServerUrlDown(url: string): boolean {
   if (low.includes('fsprotect.link')) return true; // couldn't unwrap
   if (getCachedUrlPlayability(unwrapped) === false || getCachedUrlPlayability(url) === false) return true;
   const hInfo = getHostHealthForUrl(low);
-  if (hInfo && !hInfo.healthy) return true;
+  if (hInfo && !hInfo.healthy) {
+    const isMobileResolvable =
+      low.includes('vidzy.') ||
+      low.includes('fsvid.') ||
+      low.includes('uqload.') ||
+      low.includes('lplaygo.') ||
+      low.includes('luluvid.') ||
+      low.includes('lulustream.') ||
+      low.includes('ansembed.') ||
+      low.includes('vidmoly.') ||
+      low.includes('embedwish.') ||
+      low.includes('filemoon.');
+    if (isMobileResolvable && (hInfo.status === 0 || hInfo.reason === 'timeout' || hInfo.reason === 'resolve_failed')) {
+      return false;
+    }
+    return true;
+  }
   return false;
 }
 
