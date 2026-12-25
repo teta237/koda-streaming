@@ -361,8 +361,9 @@ export const MediaDetailScreen: React.FC<MediaDetailScreenProps> = ({
         thumbnail: activeMedia.poster,
         synopsis: `Épisode ${i + 1} de ${activeMedia.title}.`,
         isFree: true,
-        directVideoUrl: media.directVideoUrl,
-        servers: media.servers || []
+        // Ne jamais copier les serveurs de l'épisode 1 (media.servers) dans les épisodes suivants !
+        directVideoUrl: i === 0 ? media.directVideoUrl : undefined,
+        servers: i === 0 ? (media.servers || []) : []
       }));
   const episodes = displayEpisodes;
   const pool = catalog.length > 0 ? catalog : relatedItems;
@@ -472,9 +473,13 @@ export const MediaDetailScreen: React.FC<MediaDetailScreenProps> = ({
     return () => clearInterval(timer);
   }, [isAdActive, activeVastUrl]);
 
-  // 1. Stream URL Resolution (Priorité stricte VF -> VOSTFR et résolution automatique sans blocage)
+  // 1. Stream URL Resolution (Priorité stricte VF -> VOSTFR et isolation absolue par épisode)
   useEffect(() => {
     let isCancelled = false;
+    failedUrlsRef.current.clear();
+    setResolvedStreamUrl(null);
+    resolvedStreamUrlRef.current = null;
+    setEmbedFallbackUrl(null);
     setIsResolvingStream(true);
 
     const detectServerLanguage = (srv: any): 'VF' | 'VOSTFR' => {
@@ -492,15 +497,13 @@ export const MediaDetailScreen: React.FC<MediaDetailScreenProps> = ({
 
     const base = getBaseApiUrl();
 
-    // Collect ALL available servers for this media/episode separated strictly by selectedLanguage
-    // Correctif épisodes doublés : les URLs "série" (souvent l'épisode 1) ne doivent jamais
-    // prendre la place de l'épisode courant (course de résolution parallèle + cache serveur chaud).
-    // On priorise les URLs de L'ÉPISODE (directVideoUrl/embedUrl/servers[]) et on ne garde des
-    // serveurs série que s'ils sont agnostiques d'épisode ou portent le numéro courant.
+    // ISOLATION ABSOLUE PAR ÉPISODE :
+    // Pour une série ou un animé (dès qu'un épisode existe), on n'utilise JAMAIS activeMedia.servers
+    // ni activeMedia.directVideoUrl (qui pointent toujours sur l'Épisode 1 !).
+    // Sinon, dès que l'Épisode 4..9 n'a plus de VF (uniquement VOSTFR) ou qu'un serveur VF échoue,
+    // le lecteur retombait sur mediaPrimaryUrls (= Épisode 1) et rejouait l'Épisode 1 en boucle !
+    const isEpisodeMode = Boolean(selectedEpisode && (rawEpisodes.length > 0 || isSeries));
     const epNumForFilter = selectedEpisode?.episodeNumber || 1;
-    const hasEpisodeMarker = (u: string) => /(?:[?&](?:ep|no|episode)=|[/._-]ep\d|episode[-_ ]?\d)/i.test(u || '');
-    const episodeMarkerRe = (ep: number) => new RegExp(`(?:[?&](?:ep|no|episode)=${ep}(?![0-9])|[/._-]ep${ep}(?![0-9])|episode[-_ ]?${ep}(?![0-9]))`, 'i');
-    const urlMatchesEpisode = (u: string, ep: number) => !hasEpisodeMarker(u) || episodeMarkerRe(ep).test(u || '');
     const epServers = selectedEpisode?.servers || [];
     const epLevelServers: any[] = [
       ...(selectedEpisode?.directVideoUrl ? [{ directUrl: selectedEpisode.directVideoUrl, embedUrl: selectedEpisode.embedUrl, name: /vostfr/i.test(selectedEpisode.directVideoUrl) ? 'VOSTFR' : 'VF' }] : []),
@@ -508,7 +511,7 @@ export const MediaDetailScreen: React.FC<MediaDetailScreenProps> = ({
       ...epServers,
     ];
 
-    const mediaServers = activeMedia.servers || [];
+    const mediaServers = isEpisodeMode ? [] : (activeMedia.servers || []);
 
     const scoreCandidate = (u: string) => {
       const l = u.toLowerCase();
@@ -535,14 +538,11 @@ export const MediaDetailScreen: React.FC<MediaDetailScreenProps> = ({
       return [...raw].sort((a, b) => scoreCandidate(a) - scoreCandidate(b));
     };
 
-    // PALIERS STRICTS : les URLs de l'épisode passent AVANT celles de la série dans la même
-    // langue, et le tri par score ne s'applique qu'à l'intérieur de chaque palier.
-    // (Avant : le tri global faisait gagner l'URL "série" de l'épisode 1 sur tous les épisodes.)
     const isPrimaryLang = (srv: any) => detectServerLanguage(srv) === selectedLanguage;
     const epPrimaryUrls = extractUniqueUrls(epLevelServers.filter(isPrimaryLang));
     const epFallbackUrls = extractUniqueUrls(epLevelServers.filter((srv) => !isPrimaryLang(srv)));
-    const mediaPrimaryUrls = extractUniqueUrls(mediaServers.filter((ms) => isPrimaryLang(ms) && urlMatchesEpisode(ms.embedUrl || ms.directUrl || '', epNumForFilter)));
-    const mediaFallbackUrls = extractUniqueUrls(mediaServers.filter((ms) => !isPrimaryLang(ms) && urlMatchesEpisode(ms.embedUrl || ms.directUrl || '', epNumForFilter)));
+    const mediaPrimaryUrls = isEpisodeMode ? [] : extractUniqueUrls(mediaServers.filter(isPrimaryLang));
+    const mediaFallbackUrls = isEpisodeMode ? [] : extractUniqueUrls(mediaServers.filter((ms) => !isPrimaryLang(ms)));
     const mergeDedupe = (...lists: string[][]) => {
       const seen = new Set<string>();
       const out: string[] = [];
@@ -552,8 +552,10 @@ export const MediaDetailScreen: React.FC<MediaDetailScreenProps> = ({
     const primaryLangUrls = mergeDedupe(epPrimaryUrls, mediaPrimaryUrls);
     const fallbackLangUrls = mergeDedupe(epFallbackUrls, mediaFallbackUrls);
 
-    // Push episode/media directVideoUrl into the EPISODE tier bucket only (no cross-tier sort)
-    const directFallbackUrl = selectedEpisode?.directVideoUrl || (urlMatchesEpisode(activeMedia.directVideoUrl || '', epNumForFilter) ? (activeMedia.directVideoUrl || '') : '');
+    // En mode épisode, ne jamais retomber sur activeMedia.directVideoUrl (qui est l'Épisode 1)
+    const directFallbackUrl = isEpisodeMode
+      ? (selectedEpisode?.directVideoUrl || '')
+      : (selectedEpisode?.directVideoUrl || activeMedia.directVideoUrl || '');
     if (directFallbackUrl && directFallbackUrl.startsWith('http') && !directFallbackUrl.includes('/sample.mp4')) {
       const directIsVost = /vostfr/i.test(directFallbackUrl);
       const belongsToPrimary =
@@ -764,7 +766,7 @@ export const MediaDetailScreen: React.FC<MediaDetailScreenProps> = ({
     return () => {
       isCancelled = true;
     };
-  }, [media.id, selectedEpisode?.id, selectedLanguage, isHydrated, hydratedMedia]);
+  }, [media.id, selectedSeasonNumber, selectedEpisode?.id, selectedEpisode?.episodeNumber, selectedLanguage, isHydrated, hydratedMedia]);
 
   const lastTrackedPlayRef = useRef<string>('');
   useEffect(() => {

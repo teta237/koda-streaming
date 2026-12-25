@@ -119,15 +119,15 @@ export const NativeMovieBoxPlayer: React.FC<NativeMovieBoxPlayerProps> = ({
   const [showSpeedMenu, setShowSpeedMenu] = useState<boolean>(false);
   const [selectedQuality, setSelectedQuality] = useState<string>('1080p FHD');
 
-  // Server Sources
-  const allServers = episode?.servers || media.servers || [];
+  // Server Sources (isolation stricte : un épisode ne doit jamais hériter des serveurs globaux de l'épisode 1)
+  const allServers = episode ? (episode.servers || []) : (media.servers || []);
   const [currentServer, setCurrentServer] = useState<ServerSource>(() => {
     return allServers[0] || {
       id: 'default',
       name: 'Serveur 1 [VIDZY VF]',
       host: 'vidzy',
       quality: '1080p FHD',
-      embedUrl: episode?.directVideoUrl || media.directVideoUrl || '',
+      embedUrl: episode ? (episode.directVideoUrl || episode.embedUrl || '') : (media.directVideoUrl || ''),
       status: 'online'
     };
   });
