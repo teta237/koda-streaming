@@ -418,7 +418,7 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
                   item={item}
                   onClick={onSelectMedia}
                 />
-                {(idx === 2 || idx === 11 || idx === 26 || idx === 44) && (
+                {(idx === 2 || (idx > 2 && (idx - 2) % 6 === 0)) && (
                   <div className="col-span-3">
                     <AdBannerSlot
                       slotId={defaultType === 'series' ? 'series_banner' : defaultType === 'anime' ? 'animes_banner' : 'movies_banner'}

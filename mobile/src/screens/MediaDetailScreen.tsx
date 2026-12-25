@@ -294,6 +294,34 @@ export const MediaDetailScreen: React.FC<MediaDetailScreenProps> = ({
   const [currentAdType, setCurrentAdType] = useState<'preroll' | 'midroll' | 'postroll'>('preroll');
   const [showEndScreen, setShowEndScreen] = useState<boolean>(false);
   const [tickerDismissed, setTickerDismissed] = useState<boolean>(false);
+  const [showTopOverlayAd, setShowTopOverlayAd] = useState<boolean>(false);
+
+  // Overlay publicitaire discret en haut du lecteur pendant la lecture (sans jamais couper la vidéo)
+  // Désactivé par défaut tant que non activé dans le Back-Office ; masqué pour les VIP/PRO
+  useEffect(() => {
+    const cfg = adConfig?.topOverlay;
+    if (isVip || !adConfig?.enabled || !cfg?.enabled || (!cfg.text && !cfg.imageUrl) || !hasStarted || isAdActive) {
+      setShowTopOverlayAd(false);
+      return;
+    }
+    const durationMs = Math.max(4, Math.min(30, Number(cfg.durationSeconds || 12))) * 1000;
+    const intervalMs = Math.max(1, Math.min(60, Number(cfg.intervalMinutes || 8))) * 60 * 1000;
+    let hideTimer: ReturnType<typeof setTimeout> | null = null;
+
+    const triggerBanner = () => {
+      setShowTopOverlayAd(true);
+      if (hideTimer) clearTimeout(hideTimer);
+      hideTimer = setTimeout(() => setShowTopOverlayAd(false), durationMs);
+    };
+
+    const initialTimer = setTimeout(triggerBanner, 25000);
+    const repeatTimer = setInterval(triggerBanner, intervalMs);
+    return () => {
+      clearTimeout(initialTimer);
+      clearInterval(repeatTimer);
+      if (hideTimer) clearTimeout(hideTimer);
+    };
+  }, [isVip, adConfig?.enabled, adConfig?.topOverlay?.enabled, adConfig?.topOverlay?.text, adConfig?.topOverlay?.imageUrl, adConfig?.topOverlay?.intervalMinutes, adConfig?.topOverlay?.durationSeconds, hasStarted, isAdActive, media.id]);
   const [pauseVastAd, setPauseVastAd] = useState<ParsedVastAd | null>(null);
   const [pauseAdMode, setPauseAdMode] = useState<'video' | 'image'>('video');
   const pauseCountRef = useRef<number>(0);
@@ -485,7 +513,7 @@ export const MediaDetailScreen: React.FC<MediaDetailScreenProps> = ({
       const bMatches = (b.genres || []).filter((g) => mediaGenres.includes(g.toLowerCase())).length;
       return bMatches - aMatches;
     })
-    .slice(0, 27);
+    .slice(0, 48);
 
   // Failed candidate tracker for current playback session
   const failedUrlsRef = useRef<Set<string>>(new Set());
@@ -2035,6 +2063,64 @@ export const MediaDetailScreen: React.FC<MediaDetailScreenProps> = ({
           </div>
         )}
 
+        {/* OVERLAY PUBLICITAIRE HAUT DU LECTEUR (SANS COUPURE — ACTIVABLE DEPUIS LE BACK-OFFICE) */}
+        {showTopOverlayAd &&
+          !isAdActive &&
+          !showEndScreen &&
+          !isVip &&
+          adConfig?.enabled &&
+          adConfig?.topOverlay?.enabled &&
+          (adConfig.topOverlay.text || adConfig.topOverlay.imageUrl) && (
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className={`absolute left-1/2 -translate-x-1/2 z-[60] pointer-events-auto w-[92%] max-w-[420px] flex items-center gap-2.5 px-3 py-1.5 rounded-xl bg-black/88 border border-amber-400/35 shadow-2xl backdrop-blur-md transition-all duration-300 ${
+                showControls ? 'top-12' : 'top-3'
+              }`}
+            >
+              <span className="px-1.5 py-0.5 rounded bg-amber-400 text-black text-[9px] font-black uppercase shrink-0">
+                AD
+              </span>
+              {adConfig.topOverlay.imageUrl && (
+                <img
+                  src={adConfig.topOverlay.imageUrl}
+                  alt="Sponsor"
+                  className="w-7 h-7 rounded-md object-cover shrink-0 border border-white/15"
+                />
+              )}
+              <span className="text-[11px] font-semibold text-white/95 truncate flex-1">
+                {adConfig.topOverlay.text}
+              </span>
+              {adConfig.topOverlay.linkText && (
+                <a
+                  href={adConfig.topOverlay.targetUrl || '#'}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    if (!adConfig.topOverlay?.targetUrl) {
+                      e.preventDefault();
+                      onOpenVip?.();
+                    }
+                  }}
+                  className="px-2 py-0.5 rounded-lg bg-amber-400 hover:bg-amber-300 text-black text-[10px] font-black shrink-0 whitespace-nowrap"
+                >
+                  {adConfig.topOverlay.linkText}
+                </a>
+              )}
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setShowTopOverlayAd(false);
+                }}
+                className="p-0.5 text-slate-400 hover:text-white cursor-pointer shrink-0"
+                aria-label="Fermer"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          )}
+
         {/* BANDEAU SPONSORISÉ DISCRET (PLEIN ÉCRAN & PAUSE — CONFIGURABLE DEPUIS LE BACK-OFFICE) */}
         {(isFullscreen || isUserPaused) &&
           !isAdActive &&
@@ -2541,7 +2627,7 @@ export const MediaDetailScreen: React.FC<MediaDetailScreenProps> = ({
                           </p>
                         </div>
                       </div>
-                      {(idx === 2 || idx === 11 || idx === 20) && (
+                      {(idx === 2 || (idx > 2 && (idx - 2) % 6 === 0)) && (
                         <div className="col-span-3">
                           <AdBannerSlot slotId="player_similar" adConfig={adConfig} isVip={isVip} className="px-0" />
                         </div>

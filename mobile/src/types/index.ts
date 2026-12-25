@@ -133,6 +133,15 @@ export interface AdConfig {
     linkText: string;
     targetUrl: string;
   };
+  topOverlay?: {
+    enabled: boolean;
+    text: string;
+    linkText: string;
+    targetUrl: string;
+    imageUrl?: string;
+    intervalMinutes?: number;
+    durationSeconds?: number;
+  };
   shortsAds?: {
     enabled?: boolean;
     maxAdsPerVideo?: number;

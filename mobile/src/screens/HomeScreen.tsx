@@ -524,7 +524,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
               onSelect={onSelectMedia}
               onSeeAll={() => onSeeAllCategory(sec.seeAllKey)}
             />
-            {(idx === 2 || idx === 6 || idx === 11 || idx === 16) && (
+            {idx % 2 === 1 && (
               <AdBannerSlot slotId="home_banner_1" adConfig={adConfig} isVip={isVip} />
             )}
           </React.Fragment>

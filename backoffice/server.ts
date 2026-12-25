@@ -10859,7 +10859,7 @@ app.post('/api/ad-config', (req, res) => {
       ...rawPayload,
       enabled: Boolean(rawPayload.enabled !== undefined ? rawPayload.enabled : current.enabled),
     };
-    for (const key of ['preRoll', 'midRoll', 'pauseBanner', 'bottomOverlay', 'shortsAds', 'popUnder', 'adBlockWall']) {
+    for (const key of ['preRoll', 'midRoll', 'pauseBanner', 'bottomOverlay', 'topOverlay', 'shortsAds', 'popUnder', 'adBlockWall']) {
       if (current[key] || rawPayload[key]) {
         updated[key] = {
           ...(current[key] || {}),

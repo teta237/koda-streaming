@@ -1971,6 +1971,165 @@ export const AdManagerStudio: React.FC<AdManagerStudioProps> = ({
               </div>
             </div>
           </div>
+
+          {/* Overlay Haut du Lecteur (Sans Coupure — Désactivé par défaut) */}
+          <div className="p-5 rounded-2xl bg-[#11131b] border border-zinc-800 space-y-4">
+            <div className="flex items-center justify-between flex-wrap gap-3">
+              <div>
+                <h3 className="text-sm font-bold text-white">Overlay Haut du Lecteur (Sans Coupure)</h3>
+                <p className="text-xs text-zinc-400">
+                  Affiche un bandeau sponsorisé discret en haut du lecteur pendant la lecture sans jamais mettre en pause (utilisateurs gratuits uniquement, désactivé par défaut).
+                </p>
+              </div>
+              <label className="inline-flex items-center gap-2 text-xs font-semibold text-zinc-200 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={Boolean((config as any).topOverlay?.enabled)}
+                  onChange={(e) =>
+                    setConfig({
+                      ...config,
+                      topOverlay: {
+                        text: (config as any).topOverlay?.text || '',
+                        linkText: (config as any).topOverlay?.linkText || 'Découvrir',
+                        targetUrl: (config as any).topOverlay?.targetUrl || '',
+                        imageUrl: (config as any).topOverlay?.imageUrl || '',
+                        intervalMinutes: (config as any).topOverlay?.intervalMinutes ?? 8,
+                        durationSeconds: (config as any).topOverlay?.durationSeconds ?? 12,
+                        ...(config as any).topOverlay,
+                        enabled: e.target.checked,
+                      },
+                    } as any)
+                  }
+                  className="w-4 h-4 accent-amber-400 rounded cursor-pointer"
+                />
+                <span>Activer</span>
+              </label>
+            </div>
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+              <div>
+                <label className="block text-[11px] text-zinc-400 mb-1 font-semibold">Message affiché</label>
+                <input
+                  type="text"
+                  value={(config as any).topOverlay?.text || ''}
+                  onChange={(e) =>
+                    setConfig({
+                      ...config,
+                      topOverlay: {
+                        enabled: Boolean((config as any).topOverlay?.enabled),
+                        linkText: (config as any).topOverlay?.linkText || 'Découvrir',
+                        targetUrl: (config as any).topOverlay?.targetUrl || '',
+                        ...(config as any).topOverlay,
+                        text: e.target.value,
+                      },
+                    } as any)
+                  }
+                  placeholder="Ex: Offre partenaire • -50% aujourd'hui"
+                  className="w-full bg-zinc-950 border border-zinc-700 rounded-xl px-3 py-2 text-xs text-white"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] text-zinc-400 mb-1 font-semibold">Bouton CTA</label>
+                <input
+                  type="text"
+                  value={(config as any).topOverlay?.linkText || ''}
+                  onChange={(e) =>
+                    setConfig({
+                      ...config,
+                      topOverlay: {
+                        enabled: Boolean((config as any).topOverlay?.enabled),
+                        text: (config as any).topOverlay?.text || '',
+                        targetUrl: (config as any).topOverlay?.targetUrl || '',
+                        ...(config as any).topOverlay,
+                        linkText: e.target.value,
+                      },
+                    } as any)
+                  }
+                  placeholder="Ex: Voir l'offre"
+                  className="w-full bg-zinc-950 border border-zinc-700 rounded-xl px-3 py-2 text-xs text-amber-300 font-semibold"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] text-zinc-400 mb-1 font-semibold">Lien de redirection (URL)</label>
+                <input
+                  type="url"
+                  value={(config as any).topOverlay?.targetUrl || ''}
+                  onChange={(e) =>
+                    setConfig({
+                      ...config,
+                      topOverlay: {
+                        enabled: Boolean((config as any).topOverlay?.enabled),
+                        text: (config as any).topOverlay?.text || '',
+                        linkText: (config as any).topOverlay?.linkText || 'Découvrir',
+                        ...(config as any).topOverlay,
+                        targetUrl: e.target.value,
+                      },
+                    } as any)
+                  }
+                  placeholder="https://..."
+                  className="w-full bg-zinc-950 border border-zinc-700 rounded-xl px-3 py-2 text-xs text-sky-300 font-mono"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] text-zinc-400 mb-1 font-semibold">Miniature / Logo (optionnel)</label>
+                <input
+                  type="url"
+                  value={(config as any).topOverlay?.imageUrl || ''}
+                  onChange={(e) =>
+                    setConfig({
+                      ...config,
+                      topOverlay: {
+                        enabled: Boolean((config as any).topOverlay?.enabled),
+                        ...(config as any).topOverlay,
+                        imageUrl: e.target.value,
+                      },
+                    } as any)
+                  }
+                  placeholder="https://.../logo.png"
+                  className="w-full bg-zinc-950 border border-zinc-700 rounded-xl px-3 py-2 text-xs text-zinc-200 font-mono"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] text-zinc-400 mb-1 font-semibold">Répétition (minutes)</label>
+                <input
+                  type="number"
+                  min={1}
+                  max={60}
+                  value={(config as any).topOverlay?.intervalMinutes ?? 8}
+                  onChange={(e) =>
+                    setConfig({
+                      ...config,
+                      topOverlay: {
+                        enabled: Boolean((config as any).topOverlay?.enabled),
+                        ...(config as any).topOverlay,
+                        intervalMinutes: Math.max(1, Number(e.target.value) || 8),
+                      },
+                    } as any)
+                  }
+                  className="w-full bg-zinc-950 border border-zinc-700 rounded-xl px-3 py-2 text-xs text-white"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] text-zinc-400 mb-1 font-semibold">Durée d&apos;affichage (secondes)</label>
+                <input
+                  type="number"
+                  min={4}
+                  max={30}
+                  value={(config as any).topOverlay?.durationSeconds ?? 12}
+                  onChange={(e) =>
+                    setConfig({
+                      ...config,
+                      topOverlay: {
+                        enabled: Boolean((config as any).topOverlay?.enabled),
+                        ...(config as any).topOverlay,
+                        durationSeconds: Math.max(4, Number(e.target.value) || 12),
+                      },
+                    } as any)
+                  }
+                  className="w-full bg-zinc-950 border border-zinc-700 rounded-xl px-3 py-2 text-xs text-white"
+                />
+              </div>
+            </div>
+          </div>
         </div>
       )}
 

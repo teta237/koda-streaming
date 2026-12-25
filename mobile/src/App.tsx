@@ -1129,6 +1129,21 @@ export const App: React.FC = () => {
       targetUrl: serverAdConfig?.pauseBanner?.targetUrl || "https://moviebox01.com",
       ctaText: serverAdConfig?.pauseBanner?.ctaText || "Débloquer le VIP"
     },
+    bottomOverlay: {
+      enabled: masterAdsEnabled && serverAdConfig?.bottomOverlay?.enabled === true,
+      text: serverAdConfig?.bottomOverlay?.text || "",
+      linkText: serverAdConfig?.bottomOverlay?.linkText || "Découvrir",
+      targetUrl: serverAdConfig?.bottomOverlay?.targetUrl || ""
+    },
+    topOverlay: {
+      enabled: masterAdsEnabled && serverAdConfig?.topOverlay?.enabled === true,
+      text: serverAdConfig?.topOverlay?.text || "",
+      linkText: serverAdConfig?.topOverlay?.linkText || "Découvrir",
+      targetUrl: serverAdConfig?.topOverlay?.targetUrl || "",
+      imageUrl: serverAdConfig?.topOverlay?.imageUrl || "",
+      intervalMinutes: Number(serverAdConfig?.topOverlay?.intervalMinutes ?? 8),
+      durationSeconds: Number(serverAdConfig?.topOverlay?.durationSeconds ?? 12)
+    },
     shortsAds: {
       enabled: masterAdsEnabled && serverAdConfig?.shortsAds?.enabled === true,
       maxAdsPerVideo: masterAdsEnabled ? serverAdConfig?.shortsAds?.maxAdsPerVideo : 0,
