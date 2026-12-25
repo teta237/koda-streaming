@@ -2131,36 +2131,40 @@ export const App: React.FC = () => {
                 </p>
               )}
 
-              <div className="flex items-center gap-2 pt-1">
-                {!apkUpdate.forceUpdate && !isDownloadingApk && (
-                  <button
-                    onClick={() => setApkUpdate(null)}
-                    className="flex-1 py-2.5 rounded-xl bg-white/10 text-xs font-bold text-slate-300 cursor-pointer"
+              <p className="text-[11px] text-emerald-300/90 font-semibold leading-snug">
+                Mise à jour propre : votre compte, vos favoris et vos téléchargements sont conservés.
+              </p>
+
+              <div className="space-y-2 pt-1">
+                <div className="flex items-center gap-2">
+                  {!apkUpdate.forceUpdate && (
+                    <button
+                      onClick={() => setApkUpdate(null)}
+                      className="flex-1 py-2.5 rounded-xl bg-white/10 text-xs font-bold text-slate-300 cursor-pointer"
+                    >
+                      Plus tard
+                    </button>
+                  )}
+                  <a
+                    href={apkUpdate.apkUrl && apkUpdate.apkUrl.startsWith('http') ? apkUpdate.apkUrl : 'https://koda-download.pages.dev/koda-latest.apk'}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    onClick={() => {
+                      setApkDownloadError(null);
+                    }}
+                    className="flex-1 py-2.5 px-4 rounded-xl bg-gradient-to-r from-sky-400 to-emerald-400 text-black font-black text-xs text-center cursor-pointer block"
                   >
-                    Plus tard
-                  </button>
-                )}
-                <button
-                  disabled={isDownloadingApk}
-                  onClick={async () => {
-                    setApkDownloadError(null);
-                    setIsDownloadingApk(true);
-                    setApkDownloadProgress(0);
-                    try {
-                      await installApkUpdate(apkUpdate.apkUrl, (pct) => setApkDownloadProgress(pct), {
-                        releaseId: apkUpdate.releaseId,
-                        version: apkUpdate.latestVersion,
-                      });
-                    } catch (err: any) {
-                      setApkDownloadError(err?.message || 'Erreur lors du téléchargement.');
-                    } finally {
-                      setIsDownloadingApk(false);
-                    }
-                  }}
-                  className="flex-1 py-2.5 px-4 rounded-xl bg-gradient-to-r from-sky-400 to-emerald-400 text-black font-black text-xs cursor-pointer disabled:opacity-60"
+                    Télécharger la mise à jour (APK)
+                  </a>
+                </div>
+                <a
+                  href="https://koda-download.pages.dev/"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="block w-full py-2 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-[11px] font-bold text-slate-300 text-center"
                 >
-                  {isDownloadingApk ? 'Téléchargement...' : 'Télécharger et Installer'}
-                </button>
+                  Ou ouvrir la page officielle (koda-download.pages.dev)
+                </a>
               </div>
             </div>
           </div>
