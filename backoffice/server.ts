@@ -2106,6 +2106,12 @@ function isExtractablePlayableUrl(url: string): boolean {
     low.includes('sibnet.') ||
     low.includes('filelions.') ||
     low.includes('streamwish.') ||
+    low.includes('embedwish.') ||
+    low.includes('filemoon.') ||
+    low.includes('dood.') ||
+    low.includes('doodstream.') ||
+    low.includes('streamtape.') ||
+    low.includes('mixdrop.') ||
     low.includes('dramafren.org') ||
     low.includes('flextv.cc') ||
     low.includes('mydramawave.com') ||
@@ -2116,7 +2122,25 @@ function isExtractablePlayableUrl(url: string): boolean {
     low.includes('vidzy.')
   ) {
     const hInfo = getHostHealthForUrl(low);
-    return hInfo ? hInfo.healthy : true;
+    if (!hInfo) return true;
+    if (hInfo.healthy) return true;
+    // Les hôtes extractibles côté mobile (IP téléphone) ou en embed ne doivent pas être masqués
+    // simplement parce que la sonde datacenter VPS a eu un timeout ou un blocage IP.
+    const isMobileResolvable =
+      low.includes('vidzy.') ||
+      low.includes('fsvid.') ||
+      low.includes('uqload.') ||
+      low.includes('lplaygo.') ||
+      low.includes('luluvid.') ||
+      low.includes('lulustream.') ||
+      low.includes('ansembed.') ||
+      low.includes('vidmoly.') ||
+      low.includes('embedwish.') ||
+      low.includes('filemoon.');
+    if (isMobileResolvable && (hInfo.status === 0 || hInfo.reason === 'timeout' || hInfo.reason === 'resolve_failed')) {
+      return true;
+    }
+    return false;
   }
   return false;
 }
@@ -3099,12 +3123,12 @@ function hasHealthyPlayableServer(item: any): boolean {
   if (!item) return false;
   if (item.category === 'drama-short' || item.isShortDrama || item.type === 'short-drama') return true;
 
-  // Règle qualité : chaque film / série / animé doit disposer d'au moins 3 serveurs configurés
+  // Ne masquer un contenu que s'il n'a AUCUN serveur configuré (les films récents avec 1 ou 2 serveurs valides restent visibles et recherchables)
   const configuredCount =
     typeof item.rawConfiguredServersCount === 'number'
       ? item.rawConfiguredServersCount
       : getRawConfiguredServerCount(item);
-  if (configuredCount < 3) return false;
+  if (configuredCount < 1) return false;
 
   const urls: string[] = [];
   if (typeof item.directVideoUrl === 'string' && item.directVideoUrl.startsWith('http')) urls.push(item.directVideoUrl);
