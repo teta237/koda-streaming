@@ -15233,7 +15233,9 @@ app.post('/api/search-source', async (req, res) => {
     // Mode 0: Search directly by French-Stream Streaming Platform (Netflix, Disney+, Prime Video, Apple TV+, K-Drama, Paramount+, HBO, Hulu, Starz)
     if (requestedPlatformId && STREAMING_PLATFORM_MAP.has(requestedPlatformId)) {
       const platDef = STREAMING_PLATFORM_MAP.get(requestedPlatformId)!;
-      const pagesCountToFetch = Math.min(45, Math.max(deepScan ? 4 : 2, Math.ceil(maxResults / 18) + 2));
+      const pagesCountToFetch = excludeImported
+        ? Math.min(120, Math.max(25, Math.ceil(maxResults / 10) + 20))
+        : Math.min(45, Math.max(deepScan ? 4 : 2, Math.ceil(maxResults / 18) + 2));
       const startPage = ((pageNum - 1) * pagesCountToFetch) + 1;
 
       for (let waveStart = 0; waveStart < pagesCountToFetch; waveStart += 6) {
@@ -15295,7 +15297,9 @@ app.post('/api/search-source', async (req, res) => {
       else if (cleanSlug === 'guerre' || cleanSlug === 'guerres') cleanSlug = 'guerres';
       else if (cleanSlug === 'romance' || cleanSlug === 'romances') cleanSlug = 'romances';
 
-      const pagesCountToFetch = Math.min(70, Math.max(deepScan ? 4 : 2, Math.ceil(maxResults / 14) + 3));
+      const pagesCountToFetch = excludeImported
+        ? Math.min(120, Math.max(25, Math.ceil(maxResults / 10) + 20))
+        : Math.min(70, Math.max(deepScan ? 4 : 2, Math.ceil(maxResults / 14) + 3));
       const startPage = ((pageNum - 1) * pagesCountToFetch) + 1;
 
       const fetchCategoryPage = async (pNum: number): Promise<number> => {
