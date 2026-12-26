@@ -30,9 +30,9 @@ interface OtaUpdateNativePlugin {
 
 const OtaUpdate = registerPlugin<OtaUpdateNativePlugin>('OtaUpdate');
 
-export const CURRENT_APK_VERSION = '1.0.56';
-export const CURRENT_VERSION_CODE = 56;
-export const CURRENT_BUILD_TIMESTAMP = '2026-12-25T16:15:00.000Z';
+export const CURRENT_APK_VERSION = '1.0.58';
+export const CURRENT_VERSION_CODE = 58;
+export const CURRENT_BUILD_TIMESTAMP = '2026-12-26T17:20:00.000Z';
 
 const LOCAL_VERSION_KEY = 'koda_ota_version';
 const LOCAL_OTA_PUBLISHED_AT_KEY = 'koda_ota_published_at';
