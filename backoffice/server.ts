@@ -14397,44 +14397,29 @@ app.get(['/api/proxy-stream', '/proxy-stream'], async (req, res) => {
 });
 
 
-// Helper function to fetch URL from French-Stream with appropriate headers & strict timeout protection
-function fetchFromFS(url: string, headers: Record<string, string> = {}): Promise<string> {
-  return new Promise((resolve, reject) => {
-    let isSettled = false;
-    const defaultHeaders = {
-      'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
-      'Referer': 'https://french-stream.net/',
-      'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,image/webp,*/*;q=0.8',
-      'Accept-Language': 'fr-FR,fr;q=0.9,en-US;q=0.8,en;q=0.7',
-      ...headers
-    };
-
-    const req = https.get(url, { headers: defaultHeaders, timeout: 8000 }, (res) => {
-      let data = '';
-      res.on('data', chunk => data += chunk);
-      res.on('end', () => {
-        if (!isSettled) {
-          isSettled = true;
-          resolve(data);
-        }
-      });
+// Helper function to fetch URL from French-Stream with redirect following & strict timeout protection
+async function fetchFromFS(url: string, headers: Record<string, string> = {}): Promise<string> {
+  const defaultHeaders: Record<string, string> = {
+    'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
+    'Referer': 'https://french-stream.net/',
+    'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,image/webp,*/*;q=0.8',
+    'Accept-Language': 'fr-FR,fr;q=0.9,en-US;q=0.8,en;q=0.7',
+    ...headers,
+  };
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 10000);
+  try {
+    const resp = await fetch(url, {
+      method: 'GET',
+      redirect: 'follow',
+      headers: defaultHeaders,
+      signal: controller.signal,
     });
-
-    req.on('timeout', () => {
-      req.destroy();
-      if (!isSettled) {
-        isSettled = true;
-        reject(new Error(`Timeout de connexion (8s) vers ${url}`));
-      }
-    });
-
-    req.on('error', (err) => {
-      if (!isSettled) {
-        isSettled = true;
-        reject(err);
-      }
-    });
-  });
+    if (!resp.ok) return '';
+    return await resp.text();
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 // Helper function to fetch episodes of a given season
