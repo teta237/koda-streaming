@@ -15162,7 +15162,15 @@ app.post('/api/search-source', async (req, res) => {
     const seenNewsIds = new Set<string>();
 
     const addCandidate = (block: string, sourcePath: string = '', explicitIsSeries?: boolean, explicitPlatform?: string) => {
-      const nid = (block.match(/newsid=(\d+)/i) || block.match(/data-id=["'](\d+)["']/i) || [])[1];
+      const nid = (
+        block.match(/openModal\(['"](\d+)['"]\)/i) ||
+        block.match(/id=["'](?:trailer|desc)-(\d+)["']/i) ||
+        block.match(/href=["'](?:https?:\/\/[^/]+)?\/(\d+)-[^"']+\.html["']/i) ||
+        block.match(/newsid=(\d+)/i) ||
+        block.match(/data-id=["'](\d+)["']/i) ||
+        []
+      )[1];
+      const hrefMatch = (block.match(/href=["']((?:https?:\/\/[^/]+)?\/\d+-[^"']+\.html)["']/i) || [])[1];
       const titleMatch = (block.match(/class=["'](?:short-title|search-title)["'][^>]*>([\s\S]*?)<\/div>/i) ||
                           block.match(/class=["']short-poster[^"']*["'][^>]*\balt=["']([^"']+)["']/i) ||
                           block.match(/<a[^>]+class=["']title["'][^>]*>([\s\S]*?)<\/a>/i) ||
@@ -15220,7 +15228,9 @@ app.post('/api/search-source', async (req, res) => {
           seriesBaseTitle: seriesBaseTitle,
           year: year,
           poster: finalPoster,
-          url: `https://french-stream.net/index.php?newsid=${nid}`,
+          url: hrefMatch
+            ? (hrefMatch.startsWith('http') ? hrefMatch : `https://french-stream.net${hrefMatch.startsWith('/') ? '' : '/'}${hrefMatch}`)
+            : `https://french-stream.net/index.php?newsid=${nid}`,
           type: isSerieDetected ? 'series' : 'movie',
           quality: qualityMatch ? qualityMatch.trim() : '1080p FHD',
           platform: detectedPlatforms[0] || undefined,
@@ -15300,7 +15310,7 @@ app.post('/api/search-source', async (req, res) => {
       else if (cleanSlug === 'guerre' || cleanSlug === 'guerres') cleanSlug = 'guerres';
       else if (cleanSlug === 'romance' || cleanSlug === 'romances') cleanSlug = 'romances';
 
-      const pagesCountToFetch = Math.min(55, Math.max(deepScan ? 4 : 2, Math.ceil(maxResults / 16) + 2));
+      const pagesCountToFetch = Math.min(70, Math.max(deepScan ? 4 : 2, Math.ceil(maxResults / 14) + 3));
       const startPage = ((pageNum - 1) * pagesCountToFetch) + 1;
 
       const fetchCategoryPage = async (pNum: number): Promise<number> => {
