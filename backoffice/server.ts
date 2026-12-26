@@ -15152,7 +15152,9 @@ app.post('/api/grab', async (req, res) => {
 // 5. Search French-Stream source by keyword, actor name, or category with deep pagination & robust genre extraction
 app.post('/api/search-source', async (req, res) => {
   try {
-    const { query, type = 'all', category, platform, maxResults = 35, page = 1, mediaType = 'all', deepScan = false } = req.body;
+    const { query, type = 'all', category, platform, maxResults: rawMaxResults = 35, page = 1, mediaType = 'all', deepScan = false, excludeImported: rawExcludeImported } = req.body;
+    const maxResults = Math.max(5, Math.min(1000, Number(rawMaxResults) || 35));
+    const excludeImported = rawExcludeImported === true || maxResults > 50;
     const currentCatalog = readCatalogDb();
     const pageNum = Math.max(1, Number(page) || 1);
 
@@ -15202,6 +15204,7 @@ app.post('/api/search-source', async (req, res) => {
         };
         const detectedPlatforms = detectPlatformsForItem(candidate, explicitPlatform);
         const existingMatch = findExistingMedia(candidate, currentCatalog);
+        if (excludeImported && existingMatch) return;
         const officialCover = findOfficialCover(cleanedTitle) || findOfficialCover(seriesBaseTitle);
 
         let finalPoster = posterMatch ? (posterMatch.startsWith('http') ? posterMatch : `https://french-stream.net${posterMatch.startsWith('/') ? '' : '/'}${posterMatch}`) : '';
@@ -15235,38 +15238,42 @@ app.post('/api/search-source', async (req, res) => {
     // Mode 0: Search directly by French-Stream Streaming Platform (Netflix, Disney+, Prime Video, Apple TV+, K-Drama, Paramount+, HBO, Hulu, Starz)
     if (requestedPlatformId && STREAMING_PLATFORM_MAP.has(requestedPlatformId)) {
       const platDef = STREAMING_PLATFORM_MAP.get(requestedPlatformId)!;
-      const pagesCountToFetch = deepScan ? 3 : 2;
+      const pagesCountToFetch = Math.min(45, Math.max(deepScan ? 4 : 2, Math.ceil(maxResults / 18) + 2));
       const startPage = ((pageNum - 1) * pagesCountToFetch) + 1;
-      const pagesToFetch = Array.from({ length: pagesCountToFetch }, (_, idx) => startPage + idx);
 
-      const urlTasks = pagesToFetch.flatMap((pNum) =>
-        platDef.paths.map((basePath) => ({
-          pNum,
-          basePath,
-          url:
-            pNum === 1
-              ? `https://french-stream.net${basePath}`
-              : `https://french-stream.net${basePath.replace(/\/+$/, '')}/page/${pNum}/`,
-        }))
-      );
-
-      const fetchedPages = await Promise.all(
-        urlTasks.map(async (t) => ({
-          ...t,
-          html: await fetchPlatformHtml(t.url),
-        }))
-      );
-      fetchedPages.sort((a, b) => a.pNum - b.pNum);
-
-      for (const { basePath, html } of fetchedPages) {
+      for (let waveStart = 0; waveStart < pagesCountToFetch; waveStart += 6) {
         if (results.length >= maxResults) break;
-        if (!html || html.length < 300) continue;
-        const isStv = basePath.includes('/s-tv/') || basePath.includes('/k-drama-');
-        const blocks = html.split(/<div\s+class=["']short["']>/i).slice(1);
-        for (const rawBlock of blocks) {
+        const wavePages = Array.from(
+          { length: Math.min(6, pagesCountToFetch - waveStart) },
+          (_, idx) => startPage + waveStart + idx
+        );
+        const urlTasks = wavePages.flatMap((pNum) =>
+          platDef.paths.map((basePath) => ({
+            pNum,
+            basePath,
+            url:
+              pNum === 1
+                ? `https://french-stream.net${basePath}`
+                : `https://french-stream.net${basePath.replace(/\/+$/, '')}/page/${pNum}/`,
+          }))
+        );
+        const fetchedPages = await Promise.all(
+          urlTasks.map(async (t) => ({ ...t, html: await fetchPlatformHtml(t.url) }))
+        );
+        fetchedPages.sort((a, b) => a.pNum - b.pNum);
+        let waveBlocks = 0;
+        for (const { basePath, html } of fetchedPages) {
           if (results.length >= maxResults) break;
-          addCandidate(rawBlock.slice(0, 3000), basePath, isStv ? true : undefined, requestedPlatformId);
+          if (!html || html.length < 300) continue;
+          const isStv = basePath.includes('/s-tv/') || basePath.includes('/k-drama-');
+          const blocks = html.split(/<div\s+class=["']short["']>/i).slice(1);
+          waveBlocks += blocks.length;
+          for (const rawBlock of blocks) {
+            if (results.length >= maxResults) break;
+            addCandidate(rawBlock.slice(0, 3000), basePath, isStv ? true : undefined, requestedPlatformId);
+          }
         }
+        if (waveBlocks === 0) break;
       }
     } else if (category || type === 'category') {
       const rawCatSlug = (category || 'actions').toLowerCase().trim();
@@ -15293,15 +15300,13 @@ app.post('/api/search-source', async (req, res) => {
       else if (cleanSlug === 'guerre' || cleanSlug === 'guerres') cleanSlug = 'guerres';
       else if (cleanSlug === 'romance' || cleanSlug === 'romances') cleanSlug = 'romances';
 
-      const pagesCountToFetch = deepScan ? 3 : 2;
+      const pagesCountToFetch = Math.min(55, Math.max(deepScan ? 4 : 2, Math.ceil(maxResults / 16) + 2));
       const startPage = ((pageNum - 1) * pagesCountToFetch) + 1;
-      const pagesToFetch = Array.from({ length: pagesCountToFetch }, (_, idx) => startPage + idx);
 
-      for (const pNum of pagesToFetch) {
-        if (results.length >= maxResults) break;
+      const fetchCategoryPage = async (pNum: number): Promise<number> => {
+        let foundInPage = 0;
         try {
           if (isExplicitSeries) {
-            // 1. Try specific series genre path
             const seriesGenreUrl = cleanSlug === 'series'
               ? `https://french-stream.net/series/page/${pNum}/`
               : (cleanSlug === 'vf' || cleanSlug === 'series-vf'
@@ -15311,67 +15316,57 @@ app.post('/api/search-source', async (req, res) => {
                   : `https://french-stream.net/series/${cleanSlug}/page/${pNum}/`));
 
             let html = await fetchFromFS(seriesGenreUrl).catch(() => '');
-            if (!html || html.length < 500) {
+            if ((!html || html.length < 500) && pNum <= 3) {
               const altSlug = cleanSlug.endsWith('s') ? cleanSlug.slice(0, -1) : `${cleanSlug}s`;
               html = await fetchFromFS(`https://french-stream.net/series/${altSlug}/page/${pNum}/`).catch(() => '');
             }
-            if (!html || html.length < 500) {
+            if ((!html || html.length < 500) && pNum <= 3) {
               html = await fetchFromFS(`https://french-stream.net/series/series-${cleanSlug}/page/${pNum}/`).catch(() => '');
             }
-            if (!html || html.length < 500) {
-              // Fallback to general series page with query
-              html = await fetchFromFS(`https://french-stream.net/series/page/${pNum}/`).catch(() => '');
-            }
-
             if (html && html.length > 500) {
               const shorts = [...html.matchAll(/<div class=["']short["']>([\s\S]*?)<\/div>\s*<\/div>\s*<\/div>/gi)];
+              foundInPage += shorts.length;
               for (const s of shorts) {
                 if (results.length >= maxResults) break;
                 addCandidate(s[1], 'series', true);
               }
             }
           } else if (isExplicitMovie) {
-            // 2. Movies by genre
             const movieGenreUrl = cleanSlug === 'films'
               ? `https://french-stream.net/films/page/${pNum}/`
               : `https://french-stream.net/films/${cleanSlug}/page/${pNum}/`;
 
             let html = await fetchFromFS(movieGenreUrl).catch(() => '');
-            if (!html || html.length < 500) {
+            if ((!html || html.length < 500) && pNum <= 3) {
               const altSlug = cleanSlug.endsWith('s') ? cleanSlug.slice(0, -1) : `${cleanSlug}s`;
               html = await fetchFromFS(`https://french-stream.net/films/${altSlug}/page/${pNum}/`).catch(() => '');
             }
-            if (!html || html.length < 500) {
-              html = await fetchFromFS(`https://french-stream.net/films/page/${pNum}/`).catch(() => '');
-            }
-
             if (html && html.length > 500) {
               const shorts = [...html.matchAll(/<div class=["']short["']>([\s\S]*?)<\/div>\s*<\/div>\s*<\/div>/gi)];
+              foundInPage += shorts.length;
               for (const s of shorts) {
                 if (results.length >= maxResults) break;
                 addCandidate(s[1], 'films', false);
               }
             }
           } else {
-            // 3. Combined / All types: fetch both films and series
             const movieUrl = `https://french-stream.net/films/${cleanSlug}/page/${pNum}/`;
             const seriesUrl = `https://french-stream.net/series/${cleanSlug}/page/${pNum}/`;
-
             const [mHtml, sHtml] = await Promise.all([
               fetchFromFS(movieUrl).catch(() => ''),
               fetchFromFS(seriesUrl).catch(() => '')
             ]);
-
             if (mHtml && mHtml.length > 500) {
               const shorts = [...mHtml.matchAll(/<div class=["']short["']>([\s\S]*?)<\/div>\s*<\/div>\s*<\/div>/gi)];
+              foundInPage += shorts.length;
               for (const s of shorts) {
                 if (results.length >= maxResults) break;
                 addCandidate(s[1], 'films', false);
               }
             }
-
             if (sHtml && sHtml.length > 500) {
               const shorts = [...sHtml.matchAll(/<div class=["']short["']>([\s\S]*?)<\/div>\s*<\/div>\s*<\/div>/gi)];
+              foundInPage += shorts.length;
               for (const s of shorts) {
                 if (results.length >= maxResults) break;
                 addCandidate(s[1], 'series', true);
@@ -15381,42 +15376,84 @@ app.post('/api/search-source', async (req, res) => {
         } catch (pageErr) {
           console.error(`Erreur chargement page catégorie ${pNum}:`, pageErr);
         }
+        return foundInPage;
+      };
+
+      // Fetch in fast parallel waves of 6 pages until we hit maxResults or end of category
+      for (let waveStart = 0; waveStart < pagesCountToFetch; waveStart += 6) {
+        if (results.length >= maxResults) break;
+        const wavePages = Array.from(
+          { length: Math.min(6, pagesCountToFetch - waveStart) },
+          (_, idx) => startPage + waveStart + idx
+        );
+        const counts = await Promise.all(wavePages.map((p) => fetchCategoryPage(p)));
+        const waveTotal = counts.reduce((a, b) => a + b, 0);
+        if (waveTotal === 0) break;
       }
     } else if (query && typeof query === 'string' && query.trim().length > 0) {
       // Mode B: Recherche par mots-clés via l'INDEX LOCAL des sitemaps officiels French-Stream.
-      // (french-stream.net bloque désormais /engine/ajax/search.php et do=search aux robots : 403)
       const cleanQuery = query.trim();
-      const PAGE_SIZE = Math.min(Math.max(Number(maxResults) || 35, 5), 60);
+      const PAGE_SIZE = Math.min(Math.max(Number(maxResults) || 35, 5), 1000);
       let indexTotal = 0;
       try {
         await ensureFrenchStreamIndex(60000);
-        const hits = searchFrenchStreamIndex(cleanQuery, { mediaType });
-        indexTotal = hits.length;
-        const pageHits = hits.slice((pageNum - 1) * PAGE_SIZE, pageNum * PAGE_SIZE);
-        const enriched = await enrichFrenchStreamHits(pageHits, 8);
-        for (const it of enriched) {
-          if (!it || seenNewsIds.has(it.newsId)) continue;
-          seenNewsIds.add(it.newsId);
-          const candidate = { newsId: it.newsId, title: it.title, seriesBaseTitle: it.seriesBaseTitle, type: it.isSeries ? 'series' : 'movie' };
-          const existingMatch = findExistingMedia(candidate, currentCatalog);
-          const officialCover = findOfficialCover(it.title) || findOfficialCover(it.seriesBaseTitle);
-          const finalPoster = it.poster || officialCover?.poster || 'https://images.unsplash.com/photo-1546776310-eef45dd6d63c?w=800&auto=format&fit=crop&q=80';
-          const detectedPlatforms = detectPlatformsForItem(candidate);
-          results.push({
-            newsId: it.newsId,
-            title: it.title,
-            seriesBaseTitle: it.seriesBaseTitle,
-            seasonNumber: it.seasonNumber,
-            year: it.year,
-            poster: finalPoster,
-            url: it.url,
-            type: it.isSeries ? 'series' : 'movie',
-            quality: '1080p FHD',
-            platform: detectedPlatforms[0] || undefined,
-            platforms: detectedPlatforms.length > 0 ? detectedPlatforms : undefined,
-            alreadyImported: Boolean(existingMatch),
-            existingCatalogTitle: existingMatch?.title
-          });
+        const allHits = searchFrenchStreamIndex(cleanQuery, { mediaType });
+        const filteredHits = excludeImported
+          ? allHits.filter((h) => !findExistingMedia({ newsId: h.id, title: h.title, seriesBaseTitle: h.base, type: h.isSeries ? 'series' : 'movie' }, currentCatalog))
+          : allHits;
+        indexTotal = filteredHits.length;
+        const pageHits = filteredHits.slice((pageNum - 1) * PAGE_SIZE, pageNum * PAGE_SIZE);
+        // For fast <= 60 results enrich posters live; for large 100-1000 lists use instant index metadata (full metadata fetched on import)
+        if (pageHits.length <= 60) {
+          const enriched = await enrichFrenchStreamHits(pageHits, 10);
+          for (const it of enriched) {
+            if (!it || seenNewsIds.has(it.newsId)) continue;
+            seenNewsIds.add(it.newsId);
+            const candidate = { newsId: it.newsId, title: it.title, seriesBaseTitle: it.seriesBaseTitle, type: it.isSeries ? 'series' : 'movie' };
+            const existingMatch = findExistingMedia(candidate, currentCatalog);
+            if (excludeImported && existingMatch) continue;
+            const officialCover = findOfficialCover(it.title) || findOfficialCover(it.seriesBaseTitle);
+            const finalPoster = it.poster || officialCover?.poster || 'https://images.unsplash.com/photo-1546776310-eef45dd6d63c?w=800&auto=format&fit=crop&q=80';
+            const detectedPlatforms = detectPlatformsForItem(candidate);
+            results.push({
+              newsId: it.newsId,
+              title: it.title,
+              seriesBaseTitle: it.seriesBaseTitle,
+              seasonNumber: it.seasonNumber,
+              year: it.year,
+              poster: finalPoster,
+              url: it.url,
+              type: it.isSeries ? 'series' : 'movie',
+              quality: '1080p FHD',
+              platform: detectedPlatforms[0] || undefined,
+              platforms: detectedPlatforms.length > 0 ? detectedPlatforms : undefined,
+              alreadyImported: Boolean(existingMatch),
+              existingCatalogTitle: existingMatch?.title
+            });
+          }
+        } else {
+          for (const h of pageHits) {
+            if (seenNewsIds.has(h.id)) continue;
+            seenNewsIds.add(h.id);
+            const seriesBaseTitle = h.isSeries ? h.title.replace(/\s*-\s*saison\s*\d+.*$/i, '').trim() : h.title;
+            const candidate = { newsId: h.id, title: h.title, seriesBaseTitle, type: h.isSeries ? 'series' : 'movie' };
+            const officialCover = findOfficialCover(h.title) || findOfficialCover(seriesBaseTitle);
+            const detectedPlatforms = detectPlatformsForItem(candidate);
+            results.push({
+              newsId: h.id,
+              title: h.title,
+              seriesBaseTitle,
+              seasonNumber: h.season,
+              year: h.year || new Date().getFullYear(),
+              poster: officialCover?.poster || 'https://images.unsplash.com/photo-1546776310-eef45dd6d63c?w=800&auto=format&fit=crop&q=80',
+              url: `https://french-stream.net${h.path}`,
+              type: h.isSeries ? 'series' : 'movie',
+              quality: '1080p FHD',
+              platform: detectedPlatforms[0] || undefined,
+              platforms: detectedPlatforms.length > 0 ? detectedPlatforms : undefined,
+              alreadyImported: false
+            });
+          }
         }
       } catch (idxErr: any) {
         console.warn('[Search] Index sitemap French-Stream indisponible:', idxErr?.message);
@@ -15931,12 +15968,14 @@ app.post('/api/turbo-scrape/start', async (req, res) => {
 
   const mediaType: 'movie' | 'series' | 'all' =
     req.body?.mediaType === 'movie' || req.body?.mediaType === 'series' ? req.body.mediaType : 'all';
-  const targetCount = Math.max(10, Math.min(1000, Number(req.body?.count || 500)));
+  const explicitItems: any[] = Array.isArray(req.body?.items) ? req.body.items : [];
+  const targetCount = explicitItems.length > 0
+    ? Math.min(1000, explicitItems.length)
+    : Math.max(10, Math.min(1000, Number(req.body?.count || 500)));
   const query = String(req.body?.query || '').trim();
   const verifyPlayableServers = req.body?.verifyPlayableServers !== false;
   const publishImmediately = req.body?.publishImmediately !== false;
 
-  await ensureFrenchStreamIndex(60000);
   const currentCatalog = readCatalogDb();
   const excludeNewsIds = new Set<string>();
   const excludeNormTitles = new Set<string>();
@@ -15947,27 +15986,59 @@ app.post('/api/turbo-scrape/start', async (req, res) => {
     if (nt) excludeNormTitles.add(nt);
   }
 
-  // Pull extra candidates (+35% buffer) so even if some lack working servers we still hit targetCount
-  const candidatePool = getFrenchStreamMassCandidates({
-    mediaType,
-    limit: Math.min(2000, Math.ceil(targetCount * 1.35)),
-    query,
-    excludeNewsIds,
-    excludeNormTitles,
-  });
+  let candidatePool: Array<{ url: string; title: string; isSeries: boolean; platform?: string; platforms?: string[] }> = [];
+
+  if (explicitItems.length > 0) {
+    const seenKeys = new Set<string>();
+    for (const it of explicitItems) {
+      const isSer = it.type === 'series' || /saison\s*\d+/i.test(String(it.title || ''));
+      const baseKey = isSer
+        ? 's:' + normalizeMediaTitle(it.seriesBaseTitle || String(it.title || '').replace(/\s*-?\s*saison\s*\d+.*$/i, ''))
+        : 'm:' + String(it.newsId || it.url || normalizeMediaTitle(it.title || ''));
+      if (seenKeys.has(baseKey)) continue;
+      const nid = String(it.newsId || '').trim();
+      const nt = normalizeMediaTitle(it.seriesBaseTitle || String(it.title || '').replace(/\s*-?\s*saison\s*\d+.*$/i, ''));
+      if (!isSer && ((nid && excludeNewsIds.has(nid)) || (nt && excludeNormTitles.has(nt)))) continue;
+      seenKeys.add(baseKey);
+      const itemUrl = it.url || (nid ? `https://french-stream.net/index.php?newsid=${nid}` : '');
+      if (!itemUrl) continue;
+      candidatePool.push({
+        url: itemUrl,
+        title: String(it.title || nid || itemUrl),
+        isSeries: isSer,
+        platform: it.platform,
+        platforms: it.platforms,
+      });
+    }
+  } else {
+    await ensureFrenchStreamIndex(60000);
+    const indexCands = getFrenchStreamMassCandidates({
+      mediaType,
+      limit: Math.min(2000, Math.ceil(targetCount * 1.35)),
+      query,
+      excludeNewsIds,
+      excludeNormTitles,
+    });
+    candidatePool = indexCands.map((c) => ({
+      url: `https://french-stream.net${c.path}`,
+      title: c.title,
+      isSeries: c.isSeries,
+    }));
+  }
 
   if (candidatePool.length === 0) {
     return res.status(400).json({
       success: false,
-      error: 'Aucun nouveau titre inédit trouvé dans l’index French-Stream pour ces critères.',
+      error: 'Tous les titres sélectionnés sont déjà présents dans votre catalogue.',
     });
   }
 
   const jobId = `turbo_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+  const effectiveTarget = explicitItems.length > 0 ? candidatePool.length : targetCount;
   const job: TurboScrapeJob = {
     id: jobId,
     mediaType,
-    targetCount,
+    targetCount: effectiveTarget,
     query,
     verifyPlayableServers,
     publishImmediately,
@@ -15981,7 +16052,7 @@ app.post('/api/turbo-scrape/start', async (req, res) => {
     totalCandidates: candidatePool.length,
     currentTitle: candidatePool[0]?.title || '',
     logs: [
-      `[Turbo VPS] Démarrage : objectif ${targetCount} ${mediaType === 'movie' ? 'films' : mediaType === 'series' ? 'séries (toutes saisons)' : 'films & séries'} (${candidatePool.length} candidats inédits prêts).`,
+      `[Turbo VPS] Démarrage : ${effectiveTarget} titre(s) inédit(s) à importer en arrière-plan (${candidatePool.some(c => c.isSeries) ? '8 workers séries' : '16 workers films'}).`,
       verifyPlayableServers
         ? `[Qualité] Vérification stricte activée : seuls les titres avec serveurs vidéo fonctionnels sont conservés.`
         : `[Mode rapide] Vérification serveurs assouplie.`,
@@ -15994,7 +16065,8 @@ app.post('/api/turbo-scrape/start', async (req, res) => {
 
   // Run in background so HTTP responds immediately (zero timeout even for 1000 items!)
   (async () => {
-    const CONCURRENCY = mediaType === 'series' ? 8 : 16;
+    const hasAnySeries = candidatePool.some((c) => c.isSeries);
+    const CONCURRENCY = hasAnySeries ? 8 : 16;
     const FLUSH_SIZE = 15;
     let cursor = 0;
     let pendingBatch: any[] = [];
@@ -16021,11 +16093,19 @@ app.post('/api/turbo-scrape/start', async (req, res) => {
         try {
           const perTimeout = cand.isSeries ? 50000 : 18000;
           const { item } = await Promise.race([
-            grabSingleItem(`https://french-stream.net${cand.path}`, publishImmediately),
+            grabSingleItem(cand.url, publishImmediately),
             new Promise<never>((_, rej) =>
               setTimeout(() => rej(new Error(`Timeout (${Math.round(perTimeout / 1000)}s)`)), perTimeout)
             ),
           ]);
+
+          if (cand.platform || (Array.isArray(cand.platforms) && cand.platforms.length > 0)) {
+            const hinted = detectPlatformsForItem({ ...item, platform: cand.platform, platforms: cand.platforms }, cand.platform);
+            if (hinted.length > 0) {
+              item.platforms = hinted;
+              item.platform = hinted[0];
+            }
+          }
 
           job.processed++;
 

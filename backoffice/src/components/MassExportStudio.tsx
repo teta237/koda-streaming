@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import {
   Search,
   Sparkles,
@@ -37,7 +37,6 @@ import { MediaItem, Season, Episode } from '../types/streaming';
 import { safeJsonStringify } from '../utils/safeJson';
 import { AnimeSamaStudio } from './AnimeSamaStudio';
 import { FrenchMangaStudio } from './FrenchMangaStudio';
-import { TurboMassScraperCard } from './TurboMassScraperCard';
 
 export interface SourceSearchResult {
   newsId: string;
@@ -233,6 +232,65 @@ export const MassExportStudio: React.FC<MassExportStudioProps> = ({
   // Publication destination choice
   const [publishImmediately, setPublishImmediately] = useState<boolean>(true);
   const [notifyOnImport, setNotifyOnImport] = useState<boolean>(false);
+  const [activeTurboJobId, setActiveTurboJobId] = useState<string | null>(null);
+
+  // Auto-reconnect to any running VPS Turbo background job on mount
+  useEffect(() => {
+    fetch('/api/turbo-scrape/active')
+      .then((r) => r.json())
+      .then((d) => {
+        if (d?.success && d.job && d.job.status === 'running') {
+          setActiveTurboJobId(d.job.id);
+          setIsImporting(true);
+          setImportProgress({
+            current: d.job.processed || 0,
+            total: d.job.targetCount || 1,
+            currentTitle: d.job.currentTitle || 'Scraping Turbo VPS en cours...',
+            logs: d.job.logs || [],
+            completedItems: [],
+          });
+        }
+      })
+      .catch(() => {});
+  }, []);
+
+  // Poll VPS Turbo job while active
+  useEffect(() => {
+    if (!activeTurboJobId) return;
+    const timer = setInterval(async () => {
+      try {
+        const res = await fetch(`/api/turbo-scrape/status/${activeTurboJobId}`);
+        const d = await res.json();
+        if (!d?.success || !d.job) return;
+        const j = d.job;
+        setImportProgress((prev) => ({
+          ...prev,
+          current: Math.min(j.targetCount || 1, j.importedCount || j.processed || 0),
+          total: j.targetCount || 1,
+          currentTitle:
+            j.status === 'running'
+              ? `${j.currentTitle || '...'} (${j.importedCount}/${j.targetCount} importés, ${j.skippedNoServersCount || 0} sans serveur actif)`
+              : `Terminé : ${j.importedCount} importé(s)`,
+          logs: j.logs || prev.logs,
+        }));
+        if (j.status !== 'running') {
+          setActiveTurboJobId(null);
+          setIsImporting(false);
+          showToast(
+            `✅ Importation Turbo terminée : ${j.importedCount} titre(s) ajouté(s) (${j.skippedNoServersCount || 0} ignoré(s) sans serveur actif).`
+          );
+          // Refresh catalog snapshot
+          fetch('/api/catalog')
+            .then((r) => r.json())
+            .then((catData) => {
+              if (Array.isArray(catData?.catalog)) onImportCompleted([]);
+            })
+            .catch(() => {});
+        }
+      } catch {}
+    }, 2000);
+    return () => clearInterval(timer);
+  }, [activeTurboJobId]);
 
   // Batch import execution states
   const [isImporting, setIsImporting] = useState(false);
@@ -411,6 +469,7 @@ export const MassExportStudio: React.FC<MassExportStudioProps> = ({
       page: targetPage,
       mediaType: targetMediaType,
       deepScan: isDeepScan,
+      excludeImported: true,
     };
 
     if (targetMode === 'platform' && targetPlatform) {
@@ -595,6 +654,51 @@ export const MassExportStudio: React.FC<MassExportStudioProps> = ({
     const hasSeries = dedupedItems.some(i => i.type === 'series' || /saison\s*\d+/i.test(i.title || ''));
     const CHUNK_SIZE = hasSeries ? 2 : 4;
     const total = dedupedItems.length;
+
+    // For large batches (>= 10 items, up to 1000!), run directly on the VPS Background Turbo Engine
+    if (total >= 10) {
+      setIsImporting(true);
+      setImportProgress({
+        current: 0,
+        total,
+        currentTitle: dedupedItems[0]?.title || '',
+        logs: [
+          `[Turbo VPS] Lancement en arrière-plan de ${total} titre(s) inédit(s) (${hasSeries ? '8 workers séries toutes saisons' : '16 workers films'})...`,
+          `[Qualité] Seuls les titres avec serveurs vidéo fonctionnels seront enregistrés dans SQLite.`,
+        ],
+        completedItems: [],
+      });
+      try {
+        const res = await fetch('/api/turbo-scrape/start', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            items: dedupedItems,
+            mediaType: mediaTypeFilter,
+            publishImmediately,
+            verifyPlayableServers: true,
+          }),
+        });
+        const d = await res.json();
+        if (d?.success && d.job) {
+          setActiveTurboJobId(d.job.id);
+          setSearchResults((prev) =>
+            prev.map((r) => (selectedIds.has(r.newsId) ? { ...r, alreadyImported: true } : r))
+          );
+          setSelectedIds(new Set());
+          showToast(`🚀 Importation Turbo lancée sur le VPS pour ${d.job.targetCount} titres !`);
+          return;
+        } else {
+          setIsImporting(false);
+          showToast(d?.error || 'Erreur lancement Turbo VPS');
+          return;
+        }
+      } catch (e: any) {
+        setIsImporting(false);
+        showToast(`Erreur réseau Turbo VPS : ${e?.message || e}`);
+        return;
+      }
+    }
 
     setIsImporting(true);
     setImportProgress({
@@ -1197,9 +1301,6 @@ export const MassExportStudio: React.FC<MassExportStudioProps> = ({
         /* SECTION 1: EXPLORATION & IMPORTATION DE MASSE (FRENCH-STREAM & FRENCH-MANGA)*/
         /* ========================================================================= */
         <div className="space-y-6">
-          {/* Turbo Mass-Scraper 100 - 1000 titres en arrière-plan sur VPS */}
-          <TurboMassScraperCard showToast={showToast} />
-
           {/* Source Platform Switcher: French-Stream vs French-Manga */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 p-1.5 rounded-2xl bg-zinc-950/90 border border-zinc-800 shadow-xl">
             <button
@@ -1445,7 +1546,11 @@ export const MassExportStudio: React.FC<MassExportStudioProps> = ({
                   <option value={15}>15 vidéos</option>
                   <option value={25}>25 vidéos</option>
                   <option value={35}>35 vidéos (Recommandé)</option>
-                  <option value={50}>50 vidéos (Max)</option>
+                  <option value={50}>50 vidéos</option>
+                  <option value={100}>100 vidéos (Turbo VPS)</option>
+                  <option value={250}>250 vidéos (Turbo VPS)</option>
+                  <option value={500}>500 vidéos (Turbo VPS)</option>
+                  <option value={1000}>1 000 vidéos (Max Turbo VPS)</option>
                 </select>
               </div>
             </div>
@@ -2073,17 +2178,27 @@ export const MassExportStudio: React.FC<MassExportStudioProps> = ({
         <div className="fixed inset-0 z-50 bg-black/85 backdrop-blur-md flex items-center justify-center p-4">
           <div className="bg-[#12141e] border border-red-500/40 rounded-2xl max-w-lg w-full p-6 shadow-2xl space-y-5 animate-in fade-in zoom-in-95 duration-200">
             <div className="flex items-center gap-3">
-              <div className="w-10 h-10 rounded-xl bg-red-600/20 border border-red-500/40 flex items-center justify-center text-red-400">
+              <div className="w-10 h-10 rounded-xl bg-red-600/20 border border-red-500/40 flex items-center justify-center text-red-400 shrink-0">
                 <RefreshCw className="w-5 h-5 animate-spin" />
               </div>
-              <div>
+              <div className="flex-1 min-w-0">
                 <h3 className="font-bebas text-2xl text-white tracking-wide">
-                  IMPORTATION PAR LOT EN COURS...
+                  IMPORTATION TURBO EN COURS...
                 </h3>
                 <p className="text-xs text-zinc-400">
-                  Configuration des lecteurs réels multi-serveurs (Vidzy, FSVid, VOE)
+                  Extraction multi-serveurs vérifiés en arrière-plan sur le VPS
                 </p>
               </div>
+              {activeTurboJobId && (
+                <button
+                  onClick={() => {
+                    fetch(`/api/turbo-scrape/stop/${activeTurboJobId}`, { method: 'POST' }).catch(() => {});
+                  }}
+                  className="px-3 py-1.5 rounded-lg bg-red-600 hover:bg-red-500 text-white text-xs font-semibold cursor-pointer shrink-0"
+                >
+                  Arrêter
+                </button>
+              )}
             </div>
 
             {/* Progress status */}
