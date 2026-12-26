@@ -80,6 +80,7 @@ export const AdultZoneStudio: React.FC<AdultZoneStudioProps> = ({ showToast }) =
   const [isSyncingCats, setIsSyncingCats] = useState<boolean>(false);
   const [isImporting, setIsImporting] = useState<boolean>(false);
   const [isAutoScraping, setIsAutoScraping] = useState<boolean>(false);
+  const [autoScrapePages, setAutoScrapePages] = useState<number>(3);
   const [hoverPreviewId, setHoverPreviewId] = useState<string | null>(null);
   const [newCatLabel, setNewCatLabel] = useState('');
   const [newCatPath, setNewCatPath] = useState('');
@@ -452,8 +453,10 @@ export const AdultZoneStudio: React.FC<AdultZoneStudioProps> = ({ showToast }) =
     const src = activeSource;
     setIsAutoScraping(true);
     let totalImported = 0;
+    let consecutiveFailures = 0;
     try {
-      for (let p = 0; p < 3; p++) {
+      for (let p = 0; p < autoScrapePages; p++) {
+        if (p > 0) await new Promise((r) => setTimeout(r, 800));
         const res = await fetch('/api/adult/admin/scrape-videos', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
@@ -466,26 +469,40 @@ export const AdultZoneStudio: React.FC<AdultZoneStudioProps> = ({ showToast }) =
             page: p,
           }),
         });
+        if (res.status === 429 || res.status === 403 || res.status === 503) {
+          showToast(`🛡️ Garde-fou IP activé (HTTP ${res.status}) : arrêt propre après +${totalImported} vidéos.`);
+          break;
+        }
         const d = await res.json();
         if (d.success && Array.isArray(d.results) && d.results.length > 0) {
-          const impRes = await fetch('/api/adult/admin/import', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            credentials: 'include',
-            body: JSON.stringify({
-              videos: d.results,
-              categorySlug: activeCat.slug,
-              categoryLabel: activeCat.label,
-              categoryPath: activeCat.path,
-            }),
-          });
-          const impData = await impRes.json();
-          if (impData.success) {
-            totalImported += Number(impData.importedCount || 0);
+          consecutiveFailures = 0;
+          const freshOnly = d.results.filter((v: any) => !v.alreadyImported);
+          if (freshOnly.length > 0) {
+            const impRes = await fetch('/api/adult/admin/import', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              credentials: 'include',
+              body: JSON.stringify({
+                videos: freshOnly,
+                categorySlug: activeCat.slug,
+                categoryLabel: activeCat.label,
+                categoryPath: activeCat.path,
+              }),
+            });
+            const impData = await impRes.json();
+            if (impData.success) {
+              totalImported += Number(impData.importedCount || 0);
+            }
+          }
+        } else {
+          consecutiveFailures++;
+          if (consecutiveFailures >= 2) {
+            showToast(`🛡️ Garde-fou IP : arrêt automatique après 2 pages vides/bloquées (+${totalImported} vidéos importées).`);
+            break;
           }
         }
       }
-      showToast(`🚀 Auto-Scraping ${src === 'pornhub' ? 'Pornhub' : 'XVideos'} (${activeCat.label}) terminé : +${totalImported} vidéos ajoutées !`);
+      showToast(`🚀 Auto-Scraping ${src === 'pornhub' ? 'Pornhub' : 'XVideos'} (${activeCat.label}) terminé : +${totalImported} nouvelles vidéos ajoutées !`);
       await loadOverview(false);
       await runScrape(activeCat, '', 0);
     } catch (e: any) {
@@ -920,14 +937,27 @@ export const AdultZoneStudio: React.FC<AdultZoneStudioProps> = ({ showToast }) =
                   <span>Scanner Page {scrapePage + 1}</span>
                 </button>
 
-                <button
-                  onClick={handleAutoScrape3Pages}
-                  disabled={isAutoScraping || !selectedCat}
-                  className="px-3.5 py-2 rounded-xl bg-indigo-600/20 hover:bg-indigo-600/30 border border-indigo-500/40 text-indigo-300 text-xs font-bold flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
-                >
-                  <Sparkles className={`w-3.5 h-3.5 ${isAutoScraping ? 'animate-spin' : ''}`} />
-                  <span>Auto-Scraper 3 pages ({selectedCat?.label || 'Amateur'})</span>
-                </button>
+                <div className="flex items-center gap-1.5">
+                  <select
+                    value={autoScrapePages}
+                    onChange={(e) => setAutoScrapePages(Number(e.target.value))}
+                    disabled={isAutoScraping}
+                    className="px-2.5 py-2 rounded-xl bg-zinc-900 border border-zinc-700 text-zinc-200 text-xs font-semibold outline-none"
+                  >
+                    <option value={3}>3 pages (~90)</option>
+                    <option value={10}>10 pages (~300)</option>
+                    <option value={20}>20 pages (~600)</option>
+                    <option value={35}>35 pages (~1 000 + Garde-fou IP)</option>
+                  </select>
+                  <button
+                    onClick={handleAutoScrape3Pages}
+                    disabled={isAutoScraping || !selectedCat}
+                    className="px-3.5 py-2 rounded-xl bg-indigo-600/20 hover:bg-indigo-600/30 border border-indigo-500/40 text-indigo-300 text-xs font-bold flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                  >
+                    <Sparkles className={`w-3.5 h-3.5 ${isAutoScraping ? 'animate-spin' : ''}`} />
+                    <span>Auto-Scraper ({selectedCat?.label || 'Amateur'})</span>
+                  </button>
+                </div>
               </div>
 
               {scrapedResults.length > 0 && (

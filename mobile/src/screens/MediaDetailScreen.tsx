@@ -195,6 +195,7 @@ export const MediaDetailScreen: React.FC<MediaDetailScreenProps> = ({
     setIsUserPaused(false);
     isUserPausedRef.current = false;
     setShowEndScreen(false);
+    setNextEpCountdown(null);
     setTickerDismissed(false);
     setPauseVastAd(null);
     pauseVastImpRef.current = '';
@@ -294,8 +295,60 @@ export const MediaDetailScreen: React.FC<MediaDetailScreenProps> = ({
   const [activeVastUrl, setActiveVastUrl] = useState<string | null>(null);
   const [currentAdType, setCurrentAdType] = useState<'preroll' | 'midroll' | 'postroll'>('preroll');
   const [showEndScreen, setShowEndScreen] = useState<boolean>(false);
+  const [nextEpCountdown, setNextEpCountdown] = useState<number | null>(null);
   const [tickerDismissed, setTickerDismissed] = useState<boolean>(false);
   const [showTopOverlayAd, setShowTopOverlayAd] = useState<boolean>(false);
+
+  // Netflix-style Next Episode resolver (same season E+1, or next season S+1 E1)
+  const nextEpisodeTarget = useMemo(() => {
+    const seasons = hydratedMedia.seasons || [];
+    if (seasons.length === 0 || !selectedEpisode) return null;
+    const sortedSeasons = [...seasons].sort((a, b) => (a.seasonNumber || 0) - (b.seasonNumber || 0));
+    const curSIdx = sortedSeasons.findIndex((s) => (s.seasonNumber || 1) === selectedSeasonNumber);
+    if (curSIdx === -1) return null;
+    const curEps = [...(sortedSeasons[curSIdx].episodes || [])].sort(
+      (a, b) => (a.episodeNumber || 0) - (b.episodeNumber || 0)
+    );
+    const curEIdx = curEps.findIndex((e) => (e.episodeNumber || 1) === (selectedEpisode.episodeNumber || 1));
+    if (curEIdx >= 0 && curEIdx + 1 < curEps.length) {
+      return { seasonNumber: sortedSeasons[curSIdx].seasonNumber || 1, episode: curEps[curEIdx + 1] };
+    }
+    if (curSIdx + 1 < sortedSeasons.length) {
+      const nextSeason = sortedSeasons[curSIdx + 1];
+      const nextEps = [...(nextSeason.episodes || [])].sort(
+        (a, b) => (a.episodeNumber || 0) - (b.episodeNumber || 0)
+      );
+      if (nextEps.length > 0) {
+        return { seasonNumber: nextSeason.seasonNumber || curSIdx + 2, episode: nextEps[0] };
+      }
+    }
+    return null;
+  }, [hydratedMedia.seasons, selectedSeasonNumber, selectedEpisode]);
+
+  const playNextEpisodeNow = () => {
+    if (!nextEpisodeTarget) return;
+    setNextEpCountdown(null);
+    setShowEndScreen(false);
+    setStreamError(null);
+    setResolvedStreamUrl(null);
+    setSelectedSeasonNumber(nextEpisodeTarget.seasonNumber);
+    setSelectedEpisode(nextEpisodeTarget.episode);
+    setHasStarted(true);
+    setIsBuffering(true);
+    setIsPlaying(false);
+    setIsUserPaused(false);
+    isUserPausedRef.current = false;
+  };
+
+  useEffect(() => {
+    if (nextEpCountdown === null) return;
+    if (nextEpCountdown <= 0) {
+      playNextEpisodeNow();
+      return;
+    }
+    const t = setTimeout(() => setNextEpCountdown((c) => (c !== null ? c - 1 : null)), 1000);
+    return () => clearTimeout(t);
+  }, [nextEpCountdown, nextEpisodeTarget]);
 
   // Overlay publicitaire discret en haut du lecteur pendant la lecture (sans jamais couper la vidéo)
   // Désactivé par défaut tant que non activé dans le Back-Office ; masqué pour les VIP/PRO
@@ -1759,6 +1812,8 @@ export const MediaDetailScreen: React.FC<MediaDetailScreenProps> = ({
               setCurrentAdType('postroll');
               setActiveVastUrl(hilltopVast);
               setIsAdActive(true);
+            } else if (nextEpisodeTarget) {
+              setNextEpCountdown(5);
             } else {
               setHasStarted(false);
               setShowEndScreen(true);
@@ -2068,6 +2123,51 @@ export const MediaDetailScreen: React.FC<MediaDetailScreenProps> = ({
               </button>
             </div>
           )}
+
+        {/* PASSAGE AUTOMATIQUE ÉPISODE SUIVANT (STYLE NETFLIX) */}
+        {nextEpCountdown !== null && nextEpisodeTarget && !isAdActive && (
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="absolute inset-0 z-40 bg-black/85 backdrop-blur-sm flex items-center justify-center p-4"
+          >
+            <div className="w-full max-w-xs rounded-2xl bg-[#12151f] border border-white/15 p-4 text-center space-y-3 shadow-2xl">
+              <div className="text-[11px] font-bold uppercase tracking-wider text-emerald-400">
+                Épisode suivant dans {nextEpCountdown}s
+              </div>
+              <div className="space-y-0.5">
+                <div className="text-sm font-black text-white">
+                  Saison {nextEpisodeTarget.seasonNumber} • Épisode {nextEpisodeTarget.episode.episodeNumber}
+                </div>
+                {nextEpisodeTarget.episode.title && (
+                  <div className="text-xs text-zinc-400 line-clamp-1">
+                    {nextEpisodeTarget.episode.title}
+                  </div>
+                )}
+              </div>
+              <div className="flex items-center gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setNextEpCountdown(null);
+                    setHasStarted(false);
+                    setShowEndScreen(true);
+                  }}
+                  className="flex-1 py-2 rounded-xl bg-white/10 hover:bg-white/15 text-zinc-200 text-xs font-semibold cursor-pointer"
+                >
+                  Annuler
+                </button>
+                <button
+                  type="button"
+                  onClick={playNextEpisodeNow}
+                  className="flex-1 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-black text-xs font-black flex items-center justify-center gap-1 cursor-pointer"
+                >
+                  <Play className="w-3.5 h-3.5 fill-current" />
+                  <span>Lancer</span>
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
 
         {/* ÉCRAN DE FIN DE VIDÉO : GRILLE 2×2 DE FILMS / SÉRIES SIMILAIRES DANS LE LECTEUR */}
         {showEndScreen && !isAdActive && relatedItems.length > 0 && (

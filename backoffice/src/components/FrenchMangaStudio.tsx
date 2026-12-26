@@ -1049,6 +1049,9 @@ export const FrenchMangaStudio: React.FC<FrenchMangaStudioProps> = ({
               <option value={4}>Lot : ~60 animés (4 pages)</option>
               <option value={6}>Lot : ~90 animés (6 pages)</option>
               <option value={10}>Lot : ~150 animés (10 pages)</option>
+              <option value={20}>Lot : ~300 animés (20 pages)</option>
+              <option value={35}>Lot : ~500 animés (Turbo + Garde-fou IP)</option>
+              <option value={65}>Lot : ~1 000 animés (Max + Garde-fou IP)</option>
             </select>
           )}
 

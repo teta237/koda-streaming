@@ -2077,18 +2077,8 @@ function isServerUrlDown(url: string): boolean {
   if (getCachedUrlPlayability(unwrapped) === false || getCachedUrlPlayability(url) === false) return true;
   const hInfo = getHostHealthForUrl(low);
   if (hInfo && !hInfo.healthy) {
-    const isMobileResolvable =
-      low.includes('vidzy.') ||
-      low.includes('fsvid.') ||
-      low.includes('uqload.') ||
-      low.includes('lplaygo.') ||
-      low.includes('luluvid.') ||
-      low.includes('lulustream.') ||
-      low.includes('ansembed.') ||
-      low.includes('vidmoly.') ||
-      low.includes('embedwish.') ||
-      low.includes('filemoon.');
-    if (isMobileResolvable && (hInfo.status === 0 || hInfo.reason === 'timeout' || hInfo.reason === 'resolve_failed')) {
+    // Only true clientOnly ASN-locked hosts (anime-sama / ansembed / vidmoly / lplaygo) bypass VPS probe
+    if (hInfo.clientOnly) {
       return false;
     }
     return true;
@@ -2141,22 +2131,7 @@ function isExtractablePlayableUrl(url: string): boolean {
     const hInfo = getHostHealthForUrl(low);
     if (!hInfo) return true;
     if (hInfo.healthy) return true;
-    // Les hôtes extractibles côté mobile (IP téléphone) ou en embed ne doivent pas être masqués
-    // simplement parce que la sonde datacenter VPS a eu un timeout ou un blocage IP.
-    const isMobileResolvable =
-      low.includes('vidzy.') ||
-      low.includes('fsvid.') ||
-      low.includes('uqload.') ||
-      low.includes('lplaygo.') ||
-      low.includes('luluvid.') ||
-      low.includes('lulustream.') ||
-      low.includes('ansembed.') ||
-      low.includes('vidmoly.') ||
-      low.includes('embedwish.') ||
-      low.includes('filemoon.');
-    if (isMobileResolvable && (hInfo.status === 0 || hInfo.reason === 'timeout' || hInfo.reason === 'resolve_failed')) {
-      return true;
-    }
+    if (hInfo.clientOnly) return true;
     return false;
   }
   return false;
@@ -16085,10 +16060,14 @@ app.post('/api/turbo-scrape/start', async (req, res) => {
   // Run in background so HTTP responds immediately (zero timeout even for 1000 items!)
   (async () => {
     const hasAnySeries = candidatePool.some((c) => c.isSeries);
-    const CONCURRENCY = hasAnySeries ? 8 : 16;
+    // Real IP-protection concurrency caps (fast on VPS without triggering upstream 429/403 IP bans)
+    const CONCURRENCY = hasAnySeries ? 5 : 8;
     const FLUSH_SIZE = 15;
     let cursor = 0;
     let pendingBatch: any[] = [];
+    let consecutiveErrors = 0;
+    let adaptiveDelayMs = 120;
+    const MAX_CONSECUTIVE_BLOCKS = 6;
     const seenImportedKeys = new Set<string>(excludeNormTitles);
 
     const flushBatch = () => {
@@ -16104,6 +16083,9 @@ app.post('/api/turbo-scrape/start', async (req, res) => {
 
     const worker = async () => {
       while (!job.stopRequested && job.importedCount < job.targetCount && cursor < candidatePool.length) {
+        if (adaptiveDelayMs > 0) {
+          await new Promise((r) => setTimeout(r, adaptiveDelayMs));
+        }
         const idx = cursor++;
         const cand = candidatePool[idx];
         if (!cand) break;
@@ -16118,6 +16100,9 @@ app.post('/api/turbo-scrape/start', async (req, res) => {
             ),
           ]);
 
+          consecutiveErrors = 0;
+          if (adaptiveDelayMs > 120) adaptiveDelayMs = Math.max(120, Math.round(adaptiveDelayMs * 0.75));
+
           if (cand.platform || (Array.isArray(cand.platforms) && cand.platforms.length > 0)) {
             const hinted = detectPlatformsForItem({ ...item, platform: cand.platform, platforms: cand.platforms }, cand.platform);
             if (hinted.length > 0) {
@@ -16128,10 +16113,10 @@ app.post('/api/turbo-scrape/start', async (req, res) => {
 
           job.processed++;
 
-          // Verify real playable video servers exist
+          // Verify real playable video servers exist (auto-skip items whose hosts are down)
           if (verifyPlayableServers && !hasHealthyPlayableServer(item)) {
             job.skippedNoServersCount++;
-            pushTurboLog(job, `⏭️ "${item.title}" ignoré (aucun serveur vidéo fonctionnel).`);
+            pushTurboLog(job, `⏭️ "${item.title}" ignoré (aucun serveur vidéo actif actuellement).`);
             continue;
           }
 
@@ -16157,7 +16142,21 @@ app.post('/api/turbo-scrape/start', async (req, res) => {
         } catch (err: any) {
           job.processed++;
           job.failedCount++;
-          pushTurboLog(job, `⚠️ "${cand.title}" : ${err?.message || 'Erreur extraction'}`);
+          const errMsg = String(err?.message || 'Erreur extraction');
+          const isRateLimit = /429|403|503|cloudflare|blocked|timeout/i.test(errMsg);
+          consecutiveErrors++;
+          if (isRateLimit) {
+            adaptiveDelayMs = Math.min(4000, adaptiveDelayMs * 2 + 500);
+          }
+          pushTurboLog(job, `⚠️ "${cand.title}" : ${errMsg}`);
+          if (consecutiveErrors >= MAX_CONSECUTIVE_BLOCKS) {
+            job.stopRequested = true;
+            pushTurboLog(
+              job,
+              `🛡️ [Garde-fou IP] ${consecutiveErrors} blocages/timeouts consécutifs détectés — arrêt automatique pour protéger l'IP du serveur. Tous les titres déjà extraits sont sauvegardés.`
+            );
+            break;
+          }
         }
       }
     };
