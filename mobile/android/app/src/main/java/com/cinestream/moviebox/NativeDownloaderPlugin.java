@@ -108,10 +108,23 @@ public class NativeDownloaderPlugin extends Plugin {
                     outFile.delete();
                 }
 
+                boolean isFmp4Hls = false;
                 if (isHls) {
-                    downloadHlsStream(ctx, downloadId, safeBaseName, streamUrl, finalReferer, finalUa, outFile);
+                    isFmp4Hls = downloadHlsStream(ctx, downloadId, safeBaseName, streamUrl, finalReferer, finalUa, outFile);
                 } else {
                     downloadDirectFile(ctx, downloadId, safeBaseName, streamUrl, finalReferer, finalUa, outFile);
+                }
+
+                // Si le flux HLS était du fMP4 (ex: Pornhub init-v1-a1.mp4 + seg-*.m4s), renommer .ts -> .mp4
+                // sinon la Galerie Android / ExoPlayer refuse de lire du fMP4 portant l'extension .ts !
+                if (isHls && isFmp4Hls && finalFileName.endsWith(".ts")) {
+                    String mp4Name = finalFileName.substring(0, finalFileName.length() - 3) + ".mp4";
+                    File mp4File = new File(baseDir, mp4Name);
+                    if (mp4File.exists()) mp4File.delete();
+                    if (outFile.renameTo(mp4File)) {
+                        outFile = mp4File;
+                        finalFileName = mp4Name;
+                    }
                 }
 
                 if (Boolean.TRUE.equals(cancelledDownloads.get(downloadId))) {
@@ -120,17 +133,18 @@ public class NativeDownloaderPlugin extends Plugin {
                     return;
                 }
 
-                if (!outFile.exists() || outFile.length() < 1024) {
+                if (!outFile.exists() || outFile.length() < 65536) {
                     if (outFile.exists()) outFile.delete();
-                    call.reject("Le fichier vidéo téléchargé est vide ou invalide.");
+                    call.reject("Le fichier vidéo téléchargé est incomplet ou invalide.");
                     return;
                 }
 
+                String finalMime = (isHls && !isFmp4Hls) ? "video/mp2t" : "video/mp4";
                 String publicUri = exportToPublicDownloads(
                     ctx,
                     outFile,
                     finalFileName,
-                    isHls ? "video/mp2t" : "video/mp4",
+                    finalMime,
                     safeSubFolder
                 );
 
@@ -282,9 +296,9 @@ public class NativeDownloaderPlugin extends Plugin {
         long downloaded = 0;
         long totalBytes = -1;
         int lastPct = -1;
-        int maxRetries = 4;
+        int maxAttempts = 8;
 
-        for (int attempt = 0; attempt < maxRetries; attempt++) {
+        for (int attempt = 0; attempt < maxAttempts; attempt++) {
             HttpURLConnection conn = null;
             try {
                 String current = urlStr;
@@ -319,17 +333,20 @@ public class NativeDownloaderPlugin extends Plugin {
                     }
                     conn = c;
                     if (code == 200 && downloaded > 0) {
-                        // Server doesn't support Range resume; restart cleanly
                         downloaded = 0;
                     }
                     long cl = c.getContentLengthLong();
                     if (cl > 0) {
-                        totalBytes = (code == 206) ? (downloaded + cl) : cl;
+                        long expected = (code == 206) ? (downloaded + cl) : cl;
+                        if (totalBytes <= 0 || expected > totalBytes) {
+                            totalBytes = expected;
+                        }
                     }
                     break;
                 }
                 if (conn == null) throw new Exception("Trop de redirections");
 
+                long bytesBeforeRead = downloaded;
                 try (InputStream in = new BufferedInputStream(conn.getInputStream());
                      FileOutputStream out = new FileOutputStream(outFile, downloaded > 0)) {
                     byte[] buf = new byte[65536];
@@ -351,18 +368,31 @@ public class NativeDownloaderPlugin extends Plugin {
                     }
                     out.flush();
                 }
-                return; // Completed cleanly!
+
+                // Vérification anti-troncature : certains CDN (Pornhub/XVideos) coupent la connexion à ~1 Mo
+                // sans lever d'exception -> on reprend automatiquement avec Range jusqu'à 100% du fichier !
+                if (totalBytes > 0 && downloaded < totalBytes - 4096) {
+                    if (downloaded == bytesBeforeRead && attempt >= maxAttempts - 1) {
+                        throw new Exception("Téléchargement incomplet (" + (downloaded / 1024) + " Ko / " + (totalBytes / 1024) + " Ko)");
+                    }
+                    try { Thread.sleep(600); } catch (InterruptedException ignored) {}
+                    continue;
+                }
+                return; // Completed 100% cleanly!
             } catch (Exception e) {
                 if (Boolean.TRUE.equals(cancelledDownloads.get(downloadId))) return;
-                if (attempt >= maxRetries - 1) throw e;
-                try { Thread.sleep(1000L * (attempt + 1)); } catch (InterruptedException ignored) {}
+                if (attempt >= maxAttempts - 1) throw e;
+                try { Thread.sleep(900L * (attempt + 1)); } catch (InterruptedException ignored) {}
             } finally {
                 if (conn != null) conn.disconnect();
             }
         }
+        if (totalBytes > 0 && downloaded < totalBytes - 4096) {
+            throw new Exception("Fichier vidéo tronqué (" + (downloaded / 1024) + " Ko sur " + (totalBytes / 1024) + " Ko).");
+        }
     }
 
-    private void downloadHlsStream(Context ctx, String downloadId, String label, String playlistUrl, String referer, String userAgent, File outFile) throws Exception {
+    private boolean downloadHlsStream(Context ctx, String downloadId, String label, String playlistUrl, String referer, String userAgent, File outFile) throws Exception {
         String activeUrl = playlistUrl;
         String playlistText = new String(fetchBytes(activeUrl, referer, userAgent), StandardCharsets.UTF_8);
 
@@ -470,7 +500,7 @@ public class NativeDownloaderPlugin extends Plugin {
             final int BATCH = 6;
             for (int base = 0; base < totalSegs; base += BATCH) {
                 if (Boolean.TRUE.equals(cancelledDownloads.get(downloadId))) {
-                    return;
+                    return false;
                 }
                 int end = Math.min(totalSegs, base + BATCH);
                 List<Future<byte[]>> futures = new ArrayList<>();
@@ -501,7 +531,7 @@ public class NativeDownloaderPlugin extends Plugin {
 
                 for (int k = 0; k < futures.size(); k++) {
                     byte[] segBytes = futures.get(k).get();
-                    if (Boolean.TRUE.equals(cancelledDownloads.get(downloadId))) return;
+                    if (Boolean.TRUE.equals(cancelledDownloads.get(downloadId))) return false;
                     if (segBytes == null || segBytes.length == 0) {
                         failedSegs++;
                         if (failedSegs > maxAllowedFailed) {
@@ -522,6 +552,9 @@ public class NativeDownloaderPlugin extends Plugin {
                 }
             }
             out.flush();
+            boolean isFmp4 = initSegmentUrl != null ||
+                (!segmentUrls.isEmpty() && (segmentUrls.get(0).toLowerCase().contains(".m4s") || segmentUrls.get(0).toLowerCase().contains(".mp4")));
+            return isFmp4;
         } finally {
             hlsPool.shutdownNow();
         }

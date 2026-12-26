@@ -93,12 +93,10 @@ export async function resolveDownloadableStream(
         return unwrapProxyStreamUrl(cleanTarget, defaultRef ? { Referer: defaultRef } : undefined);
       }
 
-      // Pornhub / XVideos : utiliser le résolveur adulte dédié qui retourne un token frais + mp4Url
-      const isAdultSource = /pornhub\.com|xvideos\.com/i.test(cleanTarget);
-      const endpoint = isAdultSource
-        ? `${apiBaseUrl}/api/adult/resolve?url=${encodeURIComponent(cleanTarget)}`
-        : `${apiBaseUrl}/api/stream-url?url=${encodeURIComponent(cleanTarget)}`;
-      const resp = await fetch(endpoint);
+      // Utilise /api/stream-url qui résout Films, Séries, Animés, Pornhub et XVideos (avec mp4Url prioritaire)
+      const isPornhub = /pornhub\.com|phncdn\.com/i.test(cleanTarget);
+      const isXvideos = /xvideos\.com|xvideos-cdn\.com/i.test(cleanTarget);
+      const resp = await fetch(`${apiBaseUrl}/api/stream-url?url=${encodeURIComponent(cleanTarget)}`);
       const data = await resp.json();
       const chosenApiUrl = data?.mp4Url || data?.streamUrl;
       if (
@@ -108,7 +106,8 @@ export async function resolveDownloadableStream(
         !chosenApiUrl.includes('BigBuckBunny')
       ) {
         const mergedHeaders = {
-          ...(isAdultSource && /pornhub/i.test(cleanTarget) ? { Referer: 'https://www.pornhub.com/' } : {}),
+          ...(isPornhub ? { Referer: 'https://www.pornhub.com/' } : {}),
+          ...(isXvideos ? { Referer: 'https://www.xvideos.com/' } : {}),
           ...(data?.headers || {}),
         };
         return unwrapProxyStreamUrl(chosenApiUrl, Object.keys(mergedHeaders).length ? mergedHeaders : undefined);
