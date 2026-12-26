@@ -37,6 +37,7 @@ import { MediaItem, Season, Episode } from '../types/streaming';
 import { safeJsonStringify } from '../utils/safeJson';
 import { AnimeSamaStudio } from './AnimeSamaStudio';
 import { FrenchMangaStudio } from './FrenchMangaStudio';
+import { NightAutopilotBar } from './NightAutopilotBar';
 
 export interface SourceSearchResult {
   newsId: string;
@@ -1301,6 +1302,9 @@ export const MassExportStudio: React.FC<MassExportStudioProps> = ({
         /* SECTION 1: EXPLORATION & IMPORTATION DE MASSE (FRENCH-STREAM & FRENCH-MANGA)*/
         /* ========================================================================= */
         <div className="space-y-6">
+          {/* Pilote Automatique Mode Nuit (1 bouton, tourne sur le VPS pendant le sommeil) */}
+          <NightAutopilotBar showToast={showToast} />
+
           {/* Source Platform Switcher: French-Stream vs French-Manga */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 p-1.5 rounded-2xl bg-zinc-950/90 border border-zinc-800 shadow-xl">
             <button

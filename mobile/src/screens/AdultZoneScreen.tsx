@@ -484,35 +484,52 @@ export const AdultZoneScreen: React.FC<AdultZoneScreenProps> = ({
               </button>
             </div>
           ) : (
-            <div className="grid grid-cols-2 gap-2.5">
+            <div className="grid grid-cols-2 gap-3">
               {categories.map((cat, idx) => {
                 const catThumb = resolveAdultThumbUrl(cat.thumbnail);
+                const isFeaturedCat = idx < 7;
                 return (
                 <React.Fragment key={cat.slug}>
                 <div
                   onClick={() => handleSelectCategory(cat)}
-                  className="relative aspect-[4/3.1] rounded-xl overflow-hidden bg-[#141418] cursor-pointer active:scale-[0.98] transition-transform group"
+                  className={`relative rounded-xl overflow-hidden bg-[#141418] cursor-pointer active:scale-[0.98] transition-transform group ${
+                    idx === 0
+                      ? 'col-span-2 aspect-[16/8.2] border border-amber-400/40 shadow-lg shadow-amber-950/30'
+                      : isFeaturedCat
+                        ? 'aspect-[4/3.6] border border-white/15 shadow-md'
+                        : 'aspect-[4/3.1]'
+                  }`}
                 >
                   <ProgressiveImage
                     src={catThumb}
                     alt={cat.label}
-                    priority={idx < 6}
+                    priority={idx < 8}
                     containerClassName="relative w-full h-full overflow-hidden bg-[#18181f]"
                     className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
                     fallback={
                       <span className="w-9 h-9 rounded-lg border-2 border-white/30 flex items-center justify-center text-sm font-black text-white/40">
-                        E
+                        18+
                       </span>
                     }
                   />
-                  <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/15 to-transparent" />
-                  <div className="absolute bottom-2 left-2.5 right-2">
-                    <span className="text-[15px] font-extrabold text-white drop-shadow-md leading-tight line-clamp-1">
+                  <div className="absolute inset-0 bg-gradient-to-t from-black/90 via-black/20 to-transparent" />
+                  {cat.slug === '4k' && (
+                    <span className="absolute top-2 left-2.5 px-2 py-0.5 rounded bg-amber-400 text-black text-[10px] font-black uppercase tracking-wider shadow">
+                      4K ULTRA HD
+                    </span>
+                  )}
+                  <div className="absolute bottom-2.5 left-2.5 right-2.5 flex items-end justify-between gap-2">
+                    <span className={`${idx === 0 ? 'text-lg' : 'text-[15px]'} font-extrabold text-white drop-shadow-md leading-tight line-clamp-1`}>
                       {cat.label}
                     </span>
+                    {typeof cat.videoCount === 'number' && cat.videoCount > 0 && (
+                      <span className="px-1.5 py-0.5 rounded bg-black/70 text-[10px] font-bold text-white/85 shrink-0">
+                        {cat.videoCount}
+                      </span>
+                    )}
                   </div>
                 </div>
-                {idx === 5 && (
+                {idx === 6 && (
                   <div className="col-span-2">
                     <ExoClickAdultBanner adConfig={adConfig} isVip={isVip} />
                   </div>

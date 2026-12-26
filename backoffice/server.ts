@@ -16225,6 +16225,418 @@ app.post('/api/turbo-scrape/start', async (req, res) => {
   return res.json({ success: true, job });
 });
 
+// 6d. OVERNIGHT AUTO-PILOT ("MODE NUIT") — Round-Robin continu (Animés -> Films -> Séries -> AdultZone 4K/Prioritaires)
+interface AutopilotState {
+  id: string;
+  status: 'idle' | 'running' | 'completed' | 'stopped' | 'error';
+  startedAt: number;
+  finishedAt?: number;
+  round: number;
+  currentPhase: string;
+  currentCategory: string;
+  currentTitle: string;
+  animesImported: number;
+  moviesImported: number;
+  seriesImported: number;
+  adultImported: number;
+  skippedNoPoster: number;
+  skippedNoServers: number;
+  skippedDuplicates: number;
+  ipGuardPauses: number;
+  stopRequested: boolean;
+  logs: string[];
+}
+
+let autopilotState: AutopilotState = {
+  id: '',
+  status: 'idle',
+  startedAt: 0,
+  round: 0,
+  currentPhase: '',
+  currentCategory: '',
+  currentTitle: '',
+  animesImported: 0,
+  moviesImported: 0,
+  seriesImported: 0,
+  adultImported: 0,
+  skippedNoPoster: 0,
+  skippedNoServers: 0,
+  skippedDuplicates: 0,
+  ipGuardPauses: 0,
+  stopRequested: false,
+  logs: [],
+};
+
+function pushAutopilotLog(msg: string) {
+  const ts = new Date().toTimeString().slice(0, 8);
+  autopilotState.logs.push(`[${ts}] ${msg}`);
+  if (autopilotState.logs.length > 250) {
+    autopilotState.logs.splice(0, autopilotState.logs.length - 250);
+  }
+}
+
+function hasValidPosterUrl(poster: any): boolean {
+  const p = String(poster || '').trim();
+  if (!p || !p.startsWith('http')) return false;
+  if (/unsplash\.com\/photo-1546776310|placeholder|no-image|lightbox-blank/i.test(p)) return false;
+  return true;
+}
+
+app.get('/api/autopilot/status', (_req, res) => {
+  res.json({ success: true, state: autopilotState });
+});
+
+app.post('/api/autopilot/stop', (_req, res) => {
+  if (autopilotState.status === 'running') {
+    autopilotState.stopRequested = true;
+    pushAutopilotLog('Arrêt demandé par l’administrateur… sauvegarde en cours.');
+  }
+  res.json({ success: true, state: autopilotState });
+});
+
+app.post('/api/autopilot/start', async (req, res) => {
+  if (autopilotState.status === 'running') {
+    return res.status(409).json({ success: false, error: 'Le Mode Nuit tourne déjà.', state: autopilotState });
+  }
+
+  const includeAdult = req.body?.includeAdult !== false;
+  const maxPerMovieCat = Math.max(20, Math.min(500, Number(req.body?.moviesPerCategory || 250)));
+  const maxPerSeriesCat = Math.max(10, Math.min(300, Number(req.body?.seriesPerCategory || 150)));
+  const maxPerAnimeRound = Math.max(12, Math.min(100, Number(req.body?.animesPerRound || 36)));
+  const maxPerAdultCat = Math.max(15, Math.min(120, Number(req.body?.adultPerCategory || 60)));
+
+  autopilotState = {
+    id: `night_${Date.now()}`,
+    status: 'running',
+    startedAt: Date.now(),
+    round: 1,
+    currentPhase: 'Initialisation',
+    currentCategory: '',
+    currentTitle: '',
+    animesImported: 0,
+    moviesImported: 0,
+    seriesImported: 0,
+    adultImported: 0,
+    skippedNoPoster: 0,
+    skippedNoServers: 0,
+    skippedDuplicates: 0,
+    ipGuardPauses: 0,
+    stopRequested: false,
+    logs: [],
+  };
+
+  pushAutopilotLog('🌙 Mode Nuit démarré sur le VPS : Animés → Films → Séries → AdultZone 4K/Prioritaires.');
+
+  const MOVIE_CATS = [
+    { slug: 'actions', label: 'Action' },
+    { slug: 'epouvante-horreurs', label: 'Horreur & Épouvante' },
+    { slug: 'science-fictions', label: 'Science-Fiction' },
+    { slug: 'thrillers', label: 'Thriller' },
+    { slug: 'policiers', label: 'Policier' },
+    { slug: 'comedies', label: 'Comédie' },
+    { slug: 'drames', label: 'Drame' },
+    { slug: 'aventures', label: 'Aventure' },
+    { slug: 'fantastiques', label: 'Fantastique' },
+    { slug: 'guerres', label: 'Guerre' },
+    { slug: 'romances', label: 'Romance' },
+    { slug: 'familles', label: 'Famille' },
+    { slug: 'animations', label: 'Animation' },
+  ];
+
+  const SERIES_CATS = [
+    { slug: 'series', label: 'Séries TV' },
+    { slug: 'action', label: 'Séries Action' },
+    { slug: 'drame', label: 'Séries Drame' },
+    { slug: 'thriller', label: 'Séries Thriller' },
+    { slug: 'science-fiction', label: 'Séries Sci-Fi' },
+    { slug: 'horreur', label: 'Séries Horreur' },
+    { slug: 'policier', label: 'Séries Policier' },
+    { slug: 'comedie', label: 'Séries Comédie' },
+    { slug: 'fantastique', label: 'Séries Fantastique' },
+  ];
+
+  const ADULT_PRIORITY_CATS = [
+    { slug: '4k', label: '4K Ultra HD', xvPath: '/?k=4k', epQuery: '4k', quota: maxPerAdultCat },
+    { slug: 'anal', label: 'Anal', xvPath: '/c/Anal-12', epQuery: 'anal', quota: maxPerAdultCat },
+    { slug: 'creampie', label: 'Creampie', xvPath: '/c/Creampie-40', epQuery: 'creampie', quota: Math.min(150, maxPerAdultCat * 2) },
+    { slug: 'latina', label: 'Latina', xvPath: '/c/Latina-1', epQuery: 'latina', quota: maxPerAdultCat },
+    { slug: 'brazilian', label: 'Brésil', xvPath: '/?k=brazilian', epQuery: 'brazilian', quota: maxPerAdultCat },
+    { slug: 'exotic', label: 'Exotique', xvPath: '/c/Ebony-13', epQuery: 'ebony', quota: maxPerAdultCat },
+    { slug: 'amateur', label: 'Amateur', xvPath: '/c/Amateur-65', epQuery: 'amateur', quota: maxPerAdultCat },
+    { slug: 'milf', label: 'MILF', xvPath: '/c/Milf-19', epQuery: 'milf', quota: Math.round(maxPerAdultCat * 0.7) },
+    { slug: 'french', label: 'Français', xvPath: '/c/French-111', epQuery: 'french', quota: Math.round(maxPerAdultCat * 0.7) },
+  ];
+
+  // Background overnight loop
+  (async () => {
+    const moviePageCursor = new Map<string, number>();
+    const seriesPageCursor = new Map<string, number>();
+    const adultPageCursor = new Map<string, number>();
+
+    const scrapeFsCategoryBatch = async (
+      isSeries: boolean,
+      slug: string,
+      label: string,
+      maxNew: number,
+      pageCursorMap: Map<string, number>,
+      counterKey: 'moviesImported' | 'seriesImported' | 'animesImported'
+    ): Promise<number> => {
+      autopilotState.currentCategory = label;
+      const catalog = readCatalogDb();
+      const existingIds = new Set<string>(catalog.map((m) => String(m.newsId || m.id || '')));
+      const existingNorm = new Set<string>(
+        catalog.map((m) => normalizeMediaTitle(String(m.title || '').replace(/\s*-?\s*saison\s*\d+.*$/i, '')))
+      );
+
+      let page = pageCursorMap.get(slug) || 1;
+      const urlsToGrab: Array<{ url: string; title: string }> = [];
+      let emptyPages = 0;
+
+      while (urlsToGrab.length < maxNew && emptyPages < 2 && !autopilotState.stopRequested && page <= 120) {
+        const pageUrl = isSeries
+          ? slug === 'series'
+            ? `https://french-stream.net/s-tv/page/${page}/`
+            : `https://french-stream.net/s-tv/${slug}/page/${page}/`
+          : `https://french-stream.net/films/${slug}/page/${page}/`;
+        const html = await fetchFromFS(pageUrl).catch(() => '');
+        page++;
+        if (!html || html.length < 500 || !/class=["']short["']/i.test(html)) {
+          emptyPages++;
+          continue;
+        }
+        emptyPages = 0;
+        const blocks = html.split(/<div\s+class=["']short["'][^>]*>/i).slice(1);
+        for (const rawB of blocks) {
+          const b = rawB.slice(0, 3500);
+          const nid = (
+            b.match(/openModal\(['"](\d+)['"]\)/i) ||
+            b.match(/newsid=(\d+)/i) ||
+            b.match(/href=["'](?:https?:\/\/[^/]+)?\/(\d+)-[^"']+\.html["']/i) ||
+            []
+          )[1];
+          const titleRaw = (b.match(/class=["']short-title["'][^>]*>([\s\S]*?)<\/div>/i) || [])[1] || '';
+          const title = titleRaw.replace(/<[^>]+>/g, '').trim();
+          if (!nid || !title) continue;
+          const nt = normalizeMediaTitle(title.replace(/\s*-?\s*saison\s*\d+.*$/i, ''));
+          if (existingIds.has(nid) || existingIds.has(`fs-${nid}`) || (nt && existingNorm.has(nt))) {
+            autopilotState.skippedDuplicates++;
+            continue;
+          }
+          existingIds.add(nid);
+          if (nt) existingNorm.add(nt);
+          urlsToGrab.push({ url: `https://french-stream.net/index.php?newsid=${nid}`, title });
+          if (urlsToGrab.length >= maxNew) break;
+        }
+        await new Promise((r) => setTimeout(r, 250));
+      }
+      pageCursorMap.set(slug, page);
+
+      if (urlsToGrab.length === 0) return 0;
+
+      const CONCURRENCY = isSeries ? 4 : 6;
+      let cursor = 0;
+      let importedInCat = 0;
+      let consecutiveBlocks = 0;
+      let pendingSave: any[] = [];
+
+      const flush = () => {
+        if (pendingSave.length === 0) return;
+        const batch = pendingSave.splice(0, pendingSave.length);
+        try {
+          upsertCatalogItems(batch, false);
+        } catch {}
+      };
+
+      await Promise.all(
+        Array.from({ length: Math.min(CONCURRENCY, urlsToGrab.length) }, async () => {
+          while (!autopilotState.stopRequested && cursor < urlsToGrab.length && consecutiveBlocks < 6) {
+            const target = urlsToGrab[cursor++];
+            if (!target) break;
+            autopilotState.currentTitle = target.title;
+            try {
+              const timeoutMs = isSeries ? 45000 : 18000;
+              const { item } = await Promise.race([
+                grabSingleItem(target.url, true),
+                new Promise<never>((_, rej) => setTimeout(() => rej(new Error('Timeout')), timeoutMs)),
+              ]);
+              consecutiveBlocks = 0;
+
+              // Strict Poster Check
+              if (!hasValidPosterUrl(item?.poster)) {
+                autopilotState.skippedNoPoster++;
+                continue;
+              }
+              // Strict Playable Server Check
+              if (!hasHealthyPlayableServer(item)) {
+                autopilotState.skippedNoServers++;
+                continue;
+              }
+
+              pendingSave.push(item);
+              importedInCat++;
+              autopilotState[counterKey]++;
+              if (pendingSave.length >= 10) flush();
+            } catch (e: any) {
+              if (/429|403|503|timeout/i.test(String(e?.message || ''))) {
+                consecutiveBlocks++;
+                if (consecutiveBlocks >= 3) {
+                  autopilotState.ipGuardPauses++;
+                  await new Promise((r) => setTimeout(r, 2500));
+                }
+              }
+            }
+            await new Promise((r) => setTimeout(r, 220));
+          }
+        })
+      );
+
+      flush();
+      if (importedInCat > 0) {
+        pushAutopilotLog(`✅ [${label}] +${importedInCat} ajouté(s) avec affiche & serveurs vérifiés.`);
+      }
+      return importedInCat;
+    };
+
+    try {
+      while (!autopilotState.stopRequested && autopilotState.round <= 15) {
+        let addedThisRound = 0;
+        pushAutopilotLog(`🔄 === RONDE ${autopilotState.round} ===`);
+
+        // PHASE 1: ANIMÉS & MANGAS (catégorie animations séries sur French-Stream)
+        if (!autopilotState.stopRequested) {
+          autopilotState.currentPhase = '1/4 • Animés & Mangas';
+          addedThisRound += await scrapeFsCategoryBatch(
+            true,
+            'animation',
+            'Animés & Animation',
+            maxPerAnimeRound,
+            seriesPageCursor,
+            'animesImported'
+          );
+        }
+
+        // PHASE 2: FILMS (toutes catégories)
+        if (!autopilotState.stopRequested) {
+          autopilotState.currentPhase = '2/4 • Films (Toutes catégories)';
+          for (const cat of MOVIE_CATS) {
+            if (autopilotState.stopRequested) break;
+            addedThisRound += await scrapeFsCategoryBatch(
+              false,
+              cat.slug,
+              cat.label,
+              maxPerMovieCat,
+              moviePageCursor,
+              'moviesImported'
+            );
+          }
+        }
+
+        // PHASE 3: SÉRIES TV (toutes catégories, toutes saisons)
+        if (!autopilotState.stopRequested) {
+          autopilotState.currentPhase = '3/4 • Séries TV (Toutes saisons)';
+          for (const cat of SERIES_CATS) {
+            if (autopilotState.stopRequested) break;
+            addedThisRound += await scrapeFsCategoryBatch(
+              true,
+              cat.slug,
+              cat.label,
+              maxPerSeriesCat,
+              seriesPageCursor,
+              'seriesImported'
+            );
+          }
+        }
+
+        // PHASE 4: ADULTZONE 18+ (XVideos 4K + catégories prioritaires + Eporner HD/4K)
+        if (includeAdult && !autopilotState.stopRequested) {
+          autopilotState.currentPhase = '4/4 • AdultZone 18+ (XVideos 4K & Eporner)';
+          const existingAdult = readAdultCatalog();
+          const existingAdultIds = new Set<string>(existingAdult.map((v) => v.id));
+          const existingAdultUrls = new Set<string>(existingAdult.map((v) => v.sourceUrl));
+
+          for (const acat of ADULT_PRIORITY_CATS) {
+            if (autopilotState.stopRequested) break;
+            autopilotState.currentCategory = `AdultZone • ${acat.label}`;
+            let pNum = adultPageCursor.get(acat.slug) || 0;
+            let importedCat = 0;
+
+            for (let step = 0; step < 3 && importedCat < acat.quota && !autopilotState.stopRequested; step++) {
+              const targetXvUrl = acat.xvPath.startsWith('/?k=')
+                ? `https://www.xvideos.com${acat.xvPath}&p=${pNum}`
+                : pNum === 0
+                  ? `https://www.xvideos.com${acat.xvPath}`
+                  : `https://www.xvideos.com${acat.xvPath}/${pNum}`;
+              try {
+                const xr = await fetch(targetXvUrl, {
+                  headers: { 'User-Agent': XV_UA, 'Accept-Language': 'fr-FR,fr;q=0.9,en;q=0.8' },
+                  signal: AbortSignal.timeout(15000),
+                });
+                if (xr.status === 429 || xr.status === 403) {
+                  autopilotState.ipGuardPauses++;
+                  pushAutopilotLog(`🛡️ Garde-fou IP AdultZone (${acat.label}) : pause sécurité.`);
+                  await new Promise((r) => setTimeout(r, 4000));
+                  break;
+                }
+                if (xr.ok) {
+                  const html = await xr.text();
+                  const cards = parseXvideosCardsFromHtml(html, acat.slug, acat.label);
+                  const fresh = cards.filter((c) => {
+                    if (!hasValidPosterUrl(c.thumbnail)) {
+                      autopilotState.skippedNoPoster++;
+                      return false;
+                    }
+                    if (existingAdultIds.has(c.id) || existingAdultUrls.has(c.sourceUrl)) {
+                      autopilotState.skippedDuplicates++;
+                      return false;
+                    }
+                    return true;
+                  });
+                  if (fresh.length > 0) {
+                    const curAll = readAdultCatalog();
+                    for (const f of fresh) {
+                      existingAdultIds.add(f.id);
+                      existingAdultUrls.add(f.sourceUrl);
+                      curAll.unshift(f);
+                    }
+                    writeAdultCatalog(curAll);
+                    importedCat += fresh.length;
+                    autopilotState.adultImported += fresh.length;
+                    addedThisRound += fresh.length;
+                  }
+                }
+              } catch {}
+              pNum++;
+              await new Promise((r) => setTimeout(r, 900));
+            }
+            adultPageCursor.set(acat.slug, pNum);
+            if (importedCat > 0) {
+              pushAutopilotLog(`✅ [AdultZone • ${acat.label}] +${importedCat} vidéos XVideos ajoutées.`);
+            }
+          }
+        }
+
+        if (addedThisRound === 0) {
+          pushAutopilotLog('🏁 Plus aucun nouveau titre inédit trouvé sur cette ronde — arrêt automatique propre.');
+          break;
+        }
+        autopilotState.round++;
+      }
+
+      autopilotState.status = autopilotState.stopRequested ? 'stopped' : 'completed';
+      autopilotState.finishedAt = Date.now();
+      pushAutopilotLog(
+        `🌙 Mode Nuit ${autopilotState.status === 'stopped' ? 'arrêté' : 'terminé'} : +${autopilotState.animesImported} animés, +${autopilotState.moviesImported} films, +${autopilotState.seriesImported} séries, +${autopilotState.adultImported} AdultZone.`
+      );
+    } catch (e: any) {
+      autopilotState.status = 'error';
+      autopilotState.finishedAt = Date.now();
+      pushAutopilotLog(`❌ Erreur Mode Nuit : ${e?.message || e}`);
+    }
+  })();
+
+  return res.json({ success: true, state: autopilotState });
+});
+
 // 7. Web Radar Resolve Source Endpoint with real official covers
 app.post('/api/web-radar/resolve-source', async (req, res) => {
   try {
@@ -18898,7 +19310,26 @@ function hashAdultPin(key: string, pin: string): string {
 }
 
 function computeAdultCategoriesWithStats(): AdultCategoryRecord[] {
-  const cats = readAdultCategories();
+  const savedCats = readAdultCategories();
+  // Ensure requested priority consenting adult categories always exist & appear first
+  const PRIORITY_CATS: AdultCategoryRecord[] = [
+    { slug: '4k', label: '4K Ultra HD', path: '/?k=4k', thumbnail: '' },
+    { slug: 'anal', label: 'Anal', path: '/c/Anal-12', thumbnail: '' },
+    { slug: 'exotic', label: 'Exotique', path: '/c/Ebony-13', thumbnail: '' },
+    { slug: 'creampie', label: 'Creampie', path: '/c/Creampie-40', thumbnail: '' },
+    { slug: 'latina', label: 'Latina', path: '/c/Latina-1', thumbnail: '' },
+    { slug: 'brazilian', label: 'Brésil', path: '/?k=brazilian', thumbnail: '' },
+    { slug: 'amateur', label: 'Amateur', path: '/c/Amateur-65', thumbnail: '' },
+  ];
+  const priorityOrder = new Map<string, number>(PRIORITY_CATS.map((c, idx) => [c.slug, idx]));
+  const catMap = new Map<string, AdultCategoryRecord>();
+  for (const pc of PRIORITY_CATS) catMap.set(pc.slug, pc);
+  for (const c of savedCats) {
+    const k = c.slug.toLowerCase();
+    const existing = catMap.get(k);
+    catMap.set(k, existing ? { ...existing, ...c, label: existing.label || c.label } : c);
+  }
+  const cats = Array.from(catMap.values());
   const videos = readAdultCatalog().filter((v) => v.isPublished !== false);
   const bySlug = new Map<string, { count: number; thumb: string }>();
 
@@ -18924,7 +19355,12 @@ function computeAdultCategoriesWithStats(): AdultCategoryRecord[] {
         videoCount: stat?.count || 0,
       };
     })
-    .sort((a, b) => (b.videoCount || 0) - (a.videoCount || 0));
+    .sort((a, b) => {
+      const pa = priorityOrder.has(a.slug.toLowerCase()) ? priorityOrder.get(a.slug.toLowerCase())! : 999;
+      const pb = priorityOrder.has(b.slug.toLowerCase()) ? priorityOrder.get(b.slug.toLowerCase())! : 999;
+      if (pa !== pb) return pa - pb;
+      return (b.videoCount || 0) - (a.videoCount || 0);
+    });
 }
 
 function computePornhubCategoriesWithStats(): AdultCategoryRecord[] {
