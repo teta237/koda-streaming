@@ -5,6 +5,7 @@ import { PlatformLogoStrip, PlatformMiniBadge } from '../components/PlatformLogo
 import { MediaRow } from '../components/MediaRow';
 import { Play, Search, X } from 'lucide-react';
 import { optimizeImageUrl } from '../utils/imageOptim';
+import { getUserSettings } from '../services/userSettings';
 import {
   isAnimeSamaItem,
   isSwimmingItem,
@@ -74,22 +75,42 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
 
   // Classification Helpers already hoisted at module scope for useMemo performance
 
+  const appLang = getUserSettings().language;
+
   // 1. TENDANCES FILMS (STRICTEMENT Films réels Live-Action, AUCUNE série ni animé)
-  const { trendingMovies, trendingSeries, dramaShortsList, animes } = useMemo(() => {
+  const { trendingMovies, trendingSeries, dramaShortsList, animes, kDramas } = useMemo(() => {
     const tMovies: MediaItem[] = [];
     const tSeries: MediaItem[] = [];
     const dShorts: MediaItem[] = [];
     const animList: MediaItem[] = [];
+    const kDramaList: MediaItem[] = [];
+    const isKdrama = (m: MediaItem) => {
+      const plat = String(m.platform || '').toLowerCase();
+      const plats = (m.platforms || []).map((p) => String(p || '').toLowerCase());
+      const gStr = (m.genres || []).join(' ').toLowerCase();
+      return (
+        plat === 'kdrama' ||
+        plats.includes('kdrama') ||
+        /k-?drama|cor[eé]e|korean/i.test(gStr)
+      );
+    };
+    const isVfDubbedDrama = (m: MediaItem) => {
+      const txt = `${m.language || ''} ${(m as any).languages?.join(' ') || ''} ${m.badge || ''} ${m.title || ''} ${(m.genres || []).join(' ')}`.toLowerCase();
+      return /doubl|vf\s*doubl|\bvf\b|fran[cç]ais/.test(txt) && !/vostfr\s*uniquement|only\s*vost/.test(txt);
+    };
     for (const m of catalog) {
       const anime = isAnimeItem(m);
       const swim = isSwimmingItem(m);
       const shortD = isDramaShort(m);
       if (shortD) dShorts.push(m);
       if (anime && !swim && !shortD) animList.push(m);
+      if (!swim && !shortD && !anime && isKdrama(m)) kDramaList.push(m);
       if (isRealMovie(m)) tMovies.push(m);
       else if (isRealSeries(m)) tSeries.push(m);
     }
-    return { trendingMovies: tMovies, trendingSeries: tSeries, dramaShortsList: dShorts, animes: animList };
+    // Pousser les dramas doublés en français en tout premier !
+    dShorts.sort((a, b) => Number(isVfDubbedDrama(b)) - Number(isVfDubbedDrama(a)));
+    return { trendingMovies: tMovies, trendingSeries: tSeries, dramaShortsList: dShorts, animes: animList, kDramas: kDramaList };
   }, [catalog]);
 
   const {
@@ -377,10 +398,10 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
         </div>
       )}
 
-      {/* 4. TRENDING MOVIES (PAR LA SUITE : FILMS TENDANCES AVANT TRENDING SERIES) */}
+      {/* 4. FILMS TENDANCES (FRANÇAIS PAR DÉFAUT) */}
       {(selectedQuickFilter === 'all' || selectedQuickFilter === 'movies') && trendingMovies.length > 0 && (
         <MediaRow
-          title="Trending Movies"
+          title={appLang === 'en' ? 'Trending Movies' : 'Films Tendances'}
           items={trendingMovies}
           onSelect={onSelectMedia}
           onSeeAll={() => onSeeAllCategory('Trending Movies')}
@@ -390,10 +411,10 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
       {/* Bannière horizontale stratégique #1 (invisible si vide) */}
       <AdBannerSlot slotId="home_banner_1" adConfig={adConfig} isVip={isVip} />
 
-      {/* 5. TRENDING SERIES (SÉRIES TENDANCES APRÈS LES FILMS) */}
+      {/* 5. SÉRIES TENDANCES (FRANÇAIS PAR DÉFAUT) */}
       {(selectedQuickFilter === 'all' || selectedQuickFilter === 'series') && trendingSeries.length > 0 && (
         <MediaRow
-          title="Trending Series"
+          title={appLang === 'en' ? 'Trending Series' : 'Séries Tendances'}
           items={trendingSeries}
           onSelect={onSelectMedia}
           onSeeAll={() => onSeeAllCategory('Trending Series')}
@@ -438,10 +459,14 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                       className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
                     />
 
-                    {/* Badge Haut Droit : VF • VOSTFR ou Doublé (Aligné strictement en haut à droite) */}
+                    {/* Badge Haut Droit exact : VF Doublé, VF ou VOSTFR */}
                     <div className="absolute top-1.5 right-1.5 pointer-events-none z-10">
                       <span className="px-1.5 py-0.5 rounded bg-black/85 border border-emerald-400/80 text-emerald-300 font-black text-[8px] tracking-tight shadow">
-                        {drama.language?.includes('VOSTFR') ? 'VOSTFR' : 'VF • VOSTFR'}
+                        {/doubl|vf/i.test(String(drama.language || drama.badge || ''))
+                          ? 'VF Doublé'
+                          : /vost/i.test(String(drama.language || drama.badge || ''))
+                            ? 'VOSTFR'
+                            : 'VF'}
                       </span>
                     </div>
 
@@ -482,53 +507,79 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
       {/* 6. ANIMÉS & MANGAS (UNIQUEMENT Animés & Mangas, STRICTEMENT SÉPARÉS) */}
       {(selectedQuickFilter === 'all' || selectedQuickFilter === 'animes') && animes.length > 0 && (
         <MediaRow
-          title="Animés & Mangas"
+          title={appLang === 'en' ? 'Animes & Mangas' : 'Animés & Mangas'}
           items={animes}
           onSelect={onSelectMedia}
           onSeeAll={() => onSeeAllCategory('Animés')}
         />
       )}
 
-      {/* 8. 4K ULTRA HD (STRICTEMENT VRAIS FILMS & SÉRIES, ZÉRO ANIMÉ) */}
+      {/* 7. K-DRAMA (JUSTE APRÈS ANIMÉS & MANGAS) */}
+      {selectedQuickFilter === 'all' && kDramas.length > 0 && (
+        <MediaRow
+          title="K-Drama"
+          items={kDramas}
+          onSelect={onSelectMedia}
+          onSeeAll={() => onSelectPlatform('kdrama')}
+        />
+      )}
+
+      {/* 8. HORREUR & ÉPOUVANTE (JUSTE APRÈS K-DRAMA) */}
+      {selectedQuickFilter === 'all' &&
+        genreSections
+          .filter((sec) => sec.id === 'horror')
+          .map((sec) => (
+            <MediaRow
+              key={sec.id}
+              title={sec.title}
+              items={sec.items}
+              onSelect={onSelectMedia}
+              onSeeAll={() => onSeeAllCategory(sec.seeAllKey)}
+            />
+          ))}
+
+      {/* 9. 4K ULTRA HD (STRICTEMENT VRAIS FILMS & SÉRIES, ZÉRO ANIMÉ) */}
       {(selectedQuickFilter === 'all' || selectedQuickFilter === '4k') && ultraHd.length > 0 && (
         <MediaRow
-          title="Films & Séries 4K Ultra HD"
+          title={appLang === 'en' ? '4K Ultra HD Movies & Series' : 'Films & Séries 4K Ultra HD'}
           items={ultraHd}
           onSelect={onSelectMedia}
           onSeeAll={() => onSeeAllCategory('4K Ultra HD')}
         />
       )}
 
-      {/* 9. BOX-OFFICE (STRICTEMENT VRAIS FILMS RÉCENTS) */}
+      {/* 10. BOX-OFFICE (STRICTEMENT VRAIS FILMS RÉCENTS) */}
       {selectedQuickFilter === 'all' && boxOffice.length > 0 && (
         <MediaRow
-          title="Box-Office Films"
+          title={appLang === 'en' ? 'Box-Office Movies' : 'Box-Office Films'}
           items={boxOffice}
           onSelect={onSelectMedia}
           onSeeAll={() => onSeeAllCategory('Box-Office 2026')}
         />
       )}
 
-      {/* Bannière horizontale stratégique #3 (après 3 blocs : Animés + 4K + Box-Office) */}
+      {/* Bannière horizontale stratégique #3 */}
       {selectedQuickFilter === 'all' && (
         <AdBannerSlot slotId="home_banner_1" adConfig={adConfig} isVip={isVip} />
       )}
 
-      {/* 10+. TOUTES LES CATÉGORIES DE GENRES (CLASSEMENT STRICT + PUBS PROGRESSIVES TOUS LES 3 / 4 / 5 BLOCS) */}
+      {/* 11+. TOUTES LES AUTRES CATÉGORIES DE GENRES (HORS HORREUR DÉJÀ AFFICHÉE APRÈS K-DRAMA) */}
       {selectedQuickFilter === 'all' &&
-        genreSections.map((sec, idx) => (
-          <React.Fragment key={sec.id}>
-            <MediaRow
-              title={sec.title}
-              items={sec.items}
-              onSelect={onSelectMedia}
-              onSeeAll={() => onSeeAllCategory(sec.seeAllKey)}
-            />
-            {idx % 2 === 1 && (
-              <AdBannerSlot slotId="home_banner_1" adConfig={adConfig} isVip={isVip} />
-            )}
-          </React.Fragment>
-        ))}
+        genreSections
+          .filter((sec) => sec.id !== 'horror')
+          .map((sec, idx) => (
+            <React.Fragment key={sec.id}>
+              <MediaRow
+                title={sec.title}
+                items={sec.items}
+                onSelect={onSelectMedia}
+                onSeeAll={() => onSeeAllCategory(sec.seeAllKey)}
+              />
+              {idx % 2 === 1 && (
+                <AdBannerSlot slotId="home_banner_1" adConfig={adConfig} isVip={isVip} />
+              )}
+            </React.Fragment>
+          ))}
 
       {/* 14. MASTERCLASSES NATATION (SECTION SPORT EXCLUSIVE) */}
       {(selectedQuickFilter === 'all' || selectedQuickFilter === 'natation') && swimming.length > 0 && (

@@ -3180,14 +3180,40 @@ function buildMobileCatalogLiteCache(): { raw: Buffer; gzip: Buffer } {
       rawConfiguredServersCount,
       synopsis,
       ...rest
-    }: any) => ({
-      ...rest,
-      synopsis: typeof synopsis === 'string' && synopsis.length > 160 ? `${synopsis.slice(0, 157)}...` : synopsis,
-      seasonsCount: Array.isArray(seasons) ? seasons.length : 0,
-      episodesCount: Array.isArray(seasons)
-        ? seasons.reduce((acc: number, s: any) => acc + (Array.isArray(s?.episodes) ? s.episodes.length : 0), 0)
-        : 0,
-    }));
+    }: any) => {
+      // Compute exact languages array from actual healthy servers/seasons for accurate VF / VOSTFR / VF • VOSTFR poster badges
+      const langSet = new Set<string>();
+      const scanSrvs = (arr: any[]) => {
+        for (const s of arr || []) {
+          const tag = `${s?.language || ''} ${s?.lang || ''} ${s?.name || ''}`.toUpperCase();
+          if (/\b(VOSTFR|VOST|SUB)\b/.test(tag)) langSet.add('VOSTFR');
+          else if (/\b(VF|TRUEFRENCH|FRENCH|FR|DOUBL)/.test(tag)) langSet.add('VF');
+        }
+      };
+      if (Array.isArray(servers)) scanSrvs(servers);
+      if (Array.isArray(seasons)) {
+        for (const sea of seasons) {
+          for (const ep of (sea?.episodes || []).slice(0, 5)) scanSrvs(ep?.servers || []);
+        }
+      }
+      if (langSet.size === 0 && Array.isArray(languages)) {
+        for (const l of languages) {
+          const u = String(l || '').toUpperCase();
+          if (/VOST/.test(u)) langSet.add('VOSTFR');
+          else if (/VF|FR|DOUBL/.test(u)) langSet.add('VF');
+        }
+      }
+      const exactLanguages = langSet.size > 0 ? Array.from(langSet) : undefined;
+      return {
+        ...rest,
+        ...(exactLanguages ? { languages: exactLanguages } : {}),
+        synopsis: typeof synopsis === 'string' && synopsis.length > 160 ? `${synopsis.slice(0, 157)}...` : synopsis,
+        seasonsCount: Array.isArray(seasons) ? seasons.length : 0,
+        episodesCount: Array.isArray(seasons)
+          ? seasons.reduce((acc: number, s: any) => acc + (Array.isArray(s?.episodes) ? s.episodes.length : 0), 0)
+          : 0,
+      };
+    });
   const payload = JSON.stringify({
     success: true,
     lite: true,

@@ -217,8 +217,7 @@ export const HeroBanner: React.FC<HeroBannerProps> = ({
                   </h3>
                   <div className="flex items-center gap-1 text-[8px] text-white/80 mt-0.5 truncate">
                     <Tv className="w-2 h-2 text-white/60 flex-shrink-0" />
-                    <span className="text-white/70">2026</span>
-                    <span className="truncate text-white/70">{genre}</span>
+                    <span className="truncate text-white/75">{genre}</span>
                   </div>
                 </div>
 
@@ -253,7 +252,7 @@ export const AppHeader: React.FC<AppHeaderProps> = ({
   searchQuery,
   onSearchChange,
 }) => (
-  <div className="sticky top-0 z-40 px-2.5 pt-2.5 pb-2 bg-black/90 backdrop-blur-md border-b border-white/10">
+  <div className="sticky top-0 left-0 right-0 z-40 px-2.5 py-2 bg-black/95 backdrop-blur-md border-b border-white/10 transform-gpu">
     <div className="flex items-center justify-between gap-2">
       <div className="flex items-center gap-1.5 shrink-0">
         <button

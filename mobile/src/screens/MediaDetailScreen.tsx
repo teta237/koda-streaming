@@ -144,7 +144,9 @@ export const MediaDetailScreen: React.FC<MediaDetailScreenProps> = ({
   const [streamError, setStreamError] = useState<string | null>(null);
   const [streamHeaders, setStreamHeaders] = useState<Record<string, string> | undefined>(undefined);
   const [isResolvingStream, setIsResolvingStream] = useState<boolean>(false);
-  const [selectedLanguage, setSelectedLanguage] = useState<'VF' | 'VOSTFR'>('VF');
+  const [selectedLanguage, setSelectedLanguage] = useState<'VF' | 'VOSTFR'>(() =>
+    getUserSettings().language === 'en' ? 'VOSTFR' : 'VF'
+  );
   const [showLanguageMenu, setShowLanguageMenu] = useState<boolean>(false);
   const [selectedSeasonNumber, setSelectedSeasonNumber] = useState<number>(
     media.seasons?.[0]?.seasonNumber || 1
@@ -189,7 +191,7 @@ export const MediaDetailScreen: React.FC<MediaDetailScreenProps> = ({
   useEffect(() => {
     setHydratedMedia(media);
     scrollToPlayerTop();
-    setSelectedLanguage('VF');
+    setSelectedLanguage(getUserSettings().language === 'en' ? 'VOSTFR' : 'VF');
     setHasStarted(Boolean(autoPlay));
     setIsPlaying(false);
     setIsUserPaused(false);
@@ -507,12 +509,16 @@ export const MediaDetailScreen: React.FC<MediaDetailScreenProps> = ({
         : (vostfrSeasonEpisodes.length > 0 ? vostfrSeasonEpisodes : rawEpisodes)
       : displayEpisodes;
 
-  // Auto-sélectionne la seule langue réellement disponible (ex: animé ou film 100% VOSTFR -> VOSTFR uniquement)
+  // Auto-sélectionne la langue selon disponibilité réelle et préférence Paramètres (FR -> VF, EN -> VOSTFR/VO)
   useEffect(() => {
+    const preferVo = getUserSettings().language === 'en';
     if (hasVostfrAvailable && !hasVfAvailable && selectedLanguage !== 'VOSTFR') {
       setSelectedLanguage('VOSTFR');
     } else if (hasVfAvailable && !hasVostfrAvailable && selectedLanguage !== 'VF') {
       setSelectedLanguage('VF');
+    } else if (hasVfAvailable && hasVostfrAvailable) {
+      const targetLang = preferVo ? 'VOSTFR' : 'VF';
+      if (selectedLanguage !== targetLang) setSelectedLanguage(targetLang);
     }
   }, [hasVfAvailable, hasVostfrAvailable, selectedSeasonNumber, activeMedia.id, isHydrated]);
 

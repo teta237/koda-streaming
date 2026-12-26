@@ -29,7 +29,7 @@ import {
 } from '../services/userSettings';
 import { tr } from '../services/i18n';
 import { changeAdultPin, createAdultPin } from '../services/api';
-import { CURRENT_APK_VERSION } from '../services/otaUpdate';
+import { CURRENT_APK_VERSION, CURRENT_WEB_BUNDLE_VERSION, getNativeAppIdentity, maxSemver } from '../services/otaUpdate';
 import { AuthUser } from '../components/AccountDrawer';
 
 interface SettingsScreenProps {
@@ -79,6 +79,25 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
   const [oldPin, setOldPin] = useState<string>('');
   const [newPin, setNewPin] = useState<string>('');
   const [isSavingPin, setIsSavingPin] = useState<boolean>(false);
+  const [liveAppVersion, setLiveAppVersion] = useState<string>(() =>
+    maxSemver(CURRENT_APK_VERSION, CURRENT_WEB_BUNDLE_VERSION, localStorage.getItem('koda_ota_version'))
+  );
+
+  useEffect(() => {
+    getNativeAppIdentity()
+      .then((id) => {
+        setLiveAppVersion(
+          maxSemver(
+            CURRENT_APK_VERSION,
+            CURRENT_WEB_BUNDLE_VERSION,
+            id?.versionName,
+            id?.otaVersion,
+            localStorage.getItem('koda_ota_version')
+          )
+        );
+      })
+      .catch(() => {});
+  }, []);
 
   useEffect(() => {
     return subscribeUserSettings((next) => setSettings(next));
@@ -472,7 +491,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
             <span>{tr('settings.section.about', lang)}</span>
           </h2>
           <span className="text-[11px] font-black text-emerald-300">
-            Koda v{CURRENT_APK_VERSION}
+            Koda v{liveAppVersion}
           </span>
         </div>
 

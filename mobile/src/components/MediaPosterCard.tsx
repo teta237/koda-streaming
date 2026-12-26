@@ -9,19 +9,42 @@ interface MediaPosterCardProps {
 }
 
 export const MediaPosterCard: React.FC<MediaPosterCardProps> = React.memo(({ item, onClick }) => {
-  // Determine Audio Track: VF or VOSTFR
-  const isVostfr = (() => {
-    const orig = (item.originalTitle || '').toLowerCase();
-    const tit = (item.title || '').toLowerCase();
-    const g = (item.genres || []).map((x) => x.toLowerCase());
-    return (
-      item.badge === 'VOSTFR' ||
-      g.includes('vostfr') ||
-      (orig && orig !== tit && !g.includes('français') && (orig.includes('the ') || orig.includes('love') || orig.includes('blade') || orig.includes('dune')))
-    );
+  // Exact audio badge detection: VF only, VOSTFR only, or VF • VOSTFR
+  const audioBadge = (() => {
+    const langs: string[] = [];
+    if (Array.isArray((item as any).languages)) {
+      for (const l of (item as any).languages) langs.push(String(l || '').toUpperCase());
+    }
+    if (item.language) langs.push(String(item.language).toUpperCase());
+    if (item.badge) langs.push(String(item.badge).toUpperCase());
+    if (Array.isArray(item.servers)) {
+      for (const s of item.servers) {
+        if ((s as any)?.lang) langs.push(String((s as any).lang).toUpperCase());
+        if ((s as any)?.language) langs.push(String((s as any).language).toUpperCase());
+        if (s?.name) langs.push(String(s.name).toUpperCase());
+      }
+    }
+    if (Array.isArray(item.seasons)) {
+      for (const sea of item.seasons) {
+        if (Array.isArray(sea?.episodes)) {
+          for (const ep of sea.episodes.slice(0, 3)) {
+            for (const s of ep?.servers || []) {
+              if ((s as any)?.lang) langs.push(String((s as any).lang).toUpperCase());
+              if ((s as any)?.language) langs.push(String((s as any).language).toUpperCase());
+              if (s?.name) langs.push(String(s.name).toUpperCase());
+            }
+          }
+        }
+      }
+    }
+    const joined = langs.join(' ');
+    const hasVostfr = /\b(VOSTFR|VOST|SUB|VO)\b/.test(joined);
+    const hasVf = /\b(VF|TRUEFRENCH|FRENCH|FR|DOUBL)/.test(joined);
+    if (hasVf && hasVostfr) return 'VF • VOSTFR';
+    if (hasVostfr && !hasVf) return 'VOSTFR';
+    if (hasVf && !hasVostfr) return 'VF';
+    return 'VF';
   })();
-
-  const audioBadge = isVostfr ? 'VOSTFR' : 'VF';
 
   // Majorité absolue en 4K en or (pour pousser vers l'abonnement VIP)
   // Seules quelques vidéos spécifiques restent en HD
@@ -56,9 +79,9 @@ export const MediaPosterCard: React.FC<MediaPosterCardProps> = React.memo(({ ite
             </span>
           )}
 
-          {/* Audio Badge en haut à droite : VF • VOSTFR ou VOSTFR */}
+          {/* Audio Badge exact en haut à droite : VF, VOSTFR ou VF • VOSTFR */}
           <span className="px-1.5 py-0.5 rounded bg-black/85 border border-white/20 text-white font-black text-[8px] shadow-md backdrop-blur-xs">
-            {audioBadge === 'VOSTFR' ? 'VOSTFR' : 'VF • VOSTFR'}
+            {audioBadge}
           </span>
         </div>
 

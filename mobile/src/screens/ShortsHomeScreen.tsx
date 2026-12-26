@@ -137,13 +137,18 @@ export const ShortsHomeScreen: React.FC<ShortsHomeScreenProps> = ({
       return keywords.some((k) => g.includes(k) || t.includes(k) || s.includes(k));
     });
 
-  const newVideos = dramas.slice(0, 9);
-  const topRanked = dramas.slice(0, 10);
-  const frenchDubbed = dramas.filter((d) =>
+  const isFrenchDubbedDrama = (d: MediaItem) =>
     (d.language || '').toLowerCase().includes('vf') ||
     (d.language || '').toLowerCase().includes('doublé') ||
-    (d.badge || '').toLowerCase().includes('doublé')
+    (d.badge || '').toLowerCase().includes('doublé') ||
+    (d.badge || '').toLowerCase().includes('vf');
+
+  const prioritizedDramas = [...dramas].sort(
+    (a, b) => Number(isFrenchDubbedDrama(b)) - Number(isFrenchDubbedDrama(a))
   );
+  const newVideos = prioritizedDramas.slice(0, 9);
+  const topRanked = prioritizedDramas.slice(0, 10);
+  const frenchDubbed = dramas.filter(isFrenchDubbedDrama);
   const billionaires = filterByGenre(['milliardaire', 'billionaire', 'ceo', 'tycoon', 'patron', 'magnat', 'héritier', 'héritière']);
   const werewolfs = filterByGenre(['werewolf', 'alpha', 'loup', 'meute', 'vampire', 'fantastique']);
   const revenge = filterByGenre(['vengeance', 'trahison', 'revanche', 'payback', 'devil']);
