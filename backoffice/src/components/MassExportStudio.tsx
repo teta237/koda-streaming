@@ -37,6 +37,7 @@ import { MediaItem, Season, Episode } from '../types/streaming';
 import { safeJsonStringify } from '../utils/safeJson';
 import { AnimeSamaStudio } from './AnimeSamaStudio';
 import { FrenchMangaStudio } from './FrenchMangaStudio';
+import { TurboMassScraperCard } from './TurboMassScraperCard';
 
 export interface SourceSearchResult {
   newsId: string;
@@ -1196,6 +1197,9 @@ export const MassExportStudio: React.FC<MassExportStudioProps> = ({
         /* SECTION 1: EXPLORATION & IMPORTATION DE MASSE (FRENCH-STREAM & FRENCH-MANGA)*/
         /* ========================================================================= */
         <div className="space-y-6">
+          {/* Turbo Mass-Scraper 100 - 1000 titres en arrière-plan sur VPS */}
+          <TurboMassScraperCard showToast={showToast} />
+
           {/* Source Platform Switcher: French-Stream vs French-Manga */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 p-1.5 rounded-2xl bg-zinc-950/90 border border-zinc-800 shadow-xl">
             <button

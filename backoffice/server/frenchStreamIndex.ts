@@ -385,3 +385,49 @@ export async function enrichFrenchStreamHits(hits: FsIndexEntry[], concurrency =
   }));
   return out;
 }
+
+/**
+ * Returns up to `limit` distinct, newest French-Stream candidates from the 51k sitemap index
+ * for high-speed 500–1000 mass scraping (auto-deduplicating series by base title and skipping
+ * items already present in the catalog).
+ */
+export function getFrenchStreamMassCandidates(options: {
+  mediaType?: 'all' | 'movie' | 'series';
+  limit?: number;
+  query?: string;
+  excludeNewsIds?: Set<string>;
+  excludeNormTitles?: Set<string>;
+}): FsIndexEntry[] {
+  const mediaType = options.mediaType || 'all';
+  const limit = Math.max(1, Math.min(2000, Number(options.limit || 500)));
+  const excludeIds = options.excludeNewsIds || new Set<string>();
+  const excludeTitles = options.excludeNormTitles || new Set<string>();
+  const q = (options.query || '').trim();
+
+  const pool: FsIndexEntry[] = q
+    ? searchFrenchStreamIndex(q, { mediaType })
+    : [...entries].sort((a, b) => Number(b.id) - Number(a.id));
+
+  const seenSeriesBase = new Set<string>();
+  const selected: FsIndexEntry[] = [];
+
+  for (const e of pool) {
+    if (mediaType === 'movie' && e.isSeries) continue;
+    if (mediaType === 'series' && !e.isSeries) continue;
+    if (excludeIds.has(e.id)) continue;
+
+    const normBase = (e.base || e.compact || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+    if (!normBase) continue;
+    if (excludeTitles.has(normBase)) continue;
+
+    if (e.isSeries) {
+      if (seenSeriesBase.has(normBase)) continue;
+      seenSeriesBase.add(normBase);
+    }
+
+    selected.push(e);
+    if (selected.length >= limit) break;
+  }
+
+  return selected;
+}

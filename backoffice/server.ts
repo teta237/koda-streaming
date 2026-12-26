@@ -34,6 +34,7 @@ import {
   enrichFrenchStreamHits,
   frenchStreamIndexStatus,
   refreshFrenchStreamIndex,
+  getFrenchStreamMassCandidates,
 } from './server/frenchStreamIndex';
 import { registerAuthAndUserRoutes } from './server/routes/authAndUsers';
 
@@ -15753,7 +15754,7 @@ app.post('/api/grab-batch', async (req, res) => {
 
   logs.push(`[Batch Init] Traitement parallèle de ${uniqueItems.length} titre(s) (${items.length - uniqueItems.length} saison(s) regroupées automatiquement).`);
 
-  const CONCURRENCY = uniqueItems.some((x) => x.type === 'series') ? 3 : 5;
+  const CONCURRENCY = uniqueItems.some((x) => x.type === 'series') ? 8 : 16;
   const skipJustWatch = uniqueItems.length > 4;
   let cursor = 0;
 
@@ -15871,6 +15872,216 @@ app.get('/api/french-stream/index-status', (_req, res) => {
 app.post('/api/french-stream/index-refresh', async (_req, res) => {
   await refreshFrenchStreamIndex(true);
   res.json({ success: true, ...frenchStreamIndexStatus() });
+});
+
+// 6c. Turbo Mass-Scrape Job Engine (500 - 1000 films / séries complètes toutes saisons + vérif serveurs actifs)
+interface TurboScrapeJob {
+  id: string;
+  mediaType: 'movie' | 'series' | 'all';
+  targetCount: number;
+  query: string;
+  verifyPlayableServers: boolean;
+  publishImmediately: boolean;
+  status: 'running' | 'completed' | 'stopped' | 'error';
+  startedAt: number;
+  finishedAt?: number;
+  processed: number;
+  importedCount: number;
+  skippedNoServersCount: number;
+  skippedDuplicatesCount: number;
+  failedCount: number;
+  totalCandidates: number;
+  currentTitle: string;
+  logs: string[];
+  stopRequested: boolean;
+}
+
+const turboScrapeJobs = new Map<string, TurboScrapeJob>();
+let activeTurboJobId: string | null = null;
+
+function pushTurboLog(job: TurboScrapeJob, msg: string) {
+  job.logs.push(msg);
+  if (job.logs.length > 200) job.logs.splice(0, job.logs.length - 200);
+}
+
+app.get('/api/turbo-scrape/active', (_req, res) => {
+  const job = activeTurboJobId ? turboScrapeJobs.get(activeTurboJobId) || null : null;
+  res.json({ success: true, job });
+});
+
+app.get('/api/turbo-scrape/status/:id', (req, res) => {
+  const job = turboScrapeJobs.get(req.params.id);
+  if (!job) return res.status(404).json({ success: false, error: 'Tâche introuvable' });
+  res.json({ success: true, job });
+});
+
+app.post('/api/turbo-scrape/stop/:id', (req, res) => {
+  const job = turboScrapeJobs.get(req.params.id);
+  if (!job) return res.status(404).json({ success: false, error: 'Tâche introuvable' });
+  job.stopRequested = true;
+  pushTurboLog(job, '[Stop] Arrêt demandé par l’administrateur…');
+  res.json({ success: true, job });
+});
+
+app.post('/api/turbo-scrape/start', async (req, res) => {
+  const running = activeTurboJobId ? turboScrapeJobs.get(activeTurboJobId) : null;
+  if (running && running.status === 'running') {
+    return res.status(409).json({ success: false, error: 'Un scraping massif est déjà en cours', job: running });
+  }
+
+  const mediaType: 'movie' | 'series' | 'all' =
+    req.body?.mediaType === 'movie' || req.body?.mediaType === 'series' ? req.body.mediaType : 'all';
+  const targetCount = Math.max(10, Math.min(1000, Number(req.body?.count || 500)));
+  const query = String(req.body?.query || '').trim();
+  const verifyPlayableServers = req.body?.verifyPlayableServers !== false;
+  const publishImmediately = req.body?.publishImmediately !== false;
+
+  await ensureFrenchStreamIndex(60000);
+  const currentCatalog = readCatalogDb();
+  const excludeNewsIds = new Set<string>();
+  const excludeNormTitles = new Set<string>();
+  for (const m of currentCatalog) {
+    if (m.newsId) excludeNewsIds.add(String(m.newsId));
+    if (m.id && /^\d+$/.test(String(m.id))) excludeNewsIds.add(String(m.id));
+    const nt = normalizeMediaTitle(String(m.title || '').replace(/\s*-?\s*saison\s*\d+.*$/i, ''));
+    if (nt) excludeNormTitles.add(nt);
+  }
+
+  // Pull extra candidates (+35% buffer) so even if some lack working servers we still hit targetCount
+  const candidatePool = getFrenchStreamMassCandidates({
+    mediaType,
+    limit: Math.min(2000, Math.ceil(targetCount * 1.35)),
+    query,
+    excludeNewsIds,
+    excludeNormTitles,
+  });
+
+  if (candidatePool.length === 0) {
+    return res.status(400).json({
+      success: false,
+      error: 'Aucun nouveau titre inédit trouvé dans l’index French-Stream pour ces critères.',
+    });
+  }
+
+  const jobId = `turbo_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+  const job: TurboScrapeJob = {
+    id: jobId,
+    mediaType,
+    targetCount,
+    query,
+    verifyPlayableServers,
+    publishImmediately,
+    status: 'running',
+    startedAt: Date.now(),
+    processed: 0,
+    importedCount: 0,
+    skippedNoServersCount: 0,
+    skippedDuplicatesCount: 0,
+    failedCount: 0,
+    totalCandidates: candidatePool.length,
+    currentTitle: candidatePool[0]?.title || '',
+    logs: [
+      `[Turbo VPS] Démarrage : objectif ${targetCount} ${mediaType === 'movie' ? 'films' : mediaType === 'series' ? 'séries (toutes saisons)' : 'films & séries'} (${candidatePool.length} candidats inédits prêts).`,
+      verifyPlayableServers
+        ? `[Qualité] Vérification stricte activée : seuls les titres avec serveurs vidéo fonctionnels sont conservés.`
+        : `[Mode rapide] Vérification serveurs assouplie.`,
+    ],
+    stopRequested: false,
+  };
+
+  turboScrapeJobs.set(jobId, job);
+  activeTurboJobId = jobId;
+
+  // Run in background so HTTP responds immediately (zero timeout even for 1000 items!)
+  (async () => {
+    const CONCURRENCY = mediaType === 'series' ? 8 : 16;
+    const FLUSH_SIZE = 15;
+    let cursor = 0;
+    let pendingBatch: any[] = [];
+    const seenImportedKeys = new Set<string>(excludeNormTitles);
+
+    const flushBatch = () => {
+      if (pendingBatch.length === 0) return;
+      const toSave = pendingBatch.splice(0, pendingBatch.length);
+      try {
+        upsertCatalogItems(toSave, false);
+        pushTurboLog(job, `[Sauvegarde SQLite] +${toSave.length} titre(s) persisté(s) (Total importés : ${job.importedCount}/${job.targetCount}).`);
+      } catch (e: any) {
+        pushTurboLog(job, `[Erreur SQLite] ${e?.message || e}`);
+      }
+    };
+
+    const worker = async () => {
+      while (!job.stopRequested && job.importedCount < job.targetCount && cursor < candidatePool.length) {
+        const idx = cursor++;
+        const cand = candidatePool[idx];
+        if (!cand) break;
+        job.currentTitle = cand.title;
+
+        try {
+          const perTimeout = cand.isSeries ? 50000 : 18000;
+          const { item } = await Promise.race([
+            grabSingleItem(`https://french-stream.net${cand.path}`, publishImmediately),
+            new Promise<never>((_, rej) =>
+              setTimeout(() => rej(new Error(`Timeout (${Math.round(perTimeout / 1000)}s)`)), perTimeout)
+            ),
+          ]);
+
+          job.processed++;
+
+          // Verify real playable video servers exist
+          if (verifyPlayableServers && !hasHealthyPlayableServer(item)) {
+            job.skippedNoServersCount++;
+            pushTurboLog(job, `⏭️ "${item.title}" ignoré (aucun serveur vidéo fonctionnel).`);
+            continue;
+          }
+
+          const normKey = normalizeMediaTitle(String(item.title || '').replace(/\s*-?\s*saison\s*\d+.*$/i, ''));
+          if (normKey && seenImportedKeys.has(normKey) && item.type !== 'series') {
+            job.skippedDuplicatesCount++;
+            continue;
+          }
+          if (normKey) seenImportedKeys.add(normKey);
+
+          pendingBatch.push(item);
+          job.importedCount++;
+
+          const details =
+            item.type === 'series' && Array.isArray(item.seasons)
+              ? `${item.seasons.length}S / ${item.seasons.reduce((a: number, s: any) => a + (s.episodes?.length || 0), 0)} ép.`
+              : `${item.servers?.length || 0} serveur(s)`;
+          pushTurboLog(job, `✅ [${job.importedCount}/${job.targetCount}] "${item.title}" (${details})`);
+
+          if (pendingBatch.length >= FLUSH_SIZE) {
+            flushBatch();
+          }
+        } catch (err: any) {
+          job.processed++;
+          job.failedCount++;
+          pushTurboLog(job, `⚠️ "${cand.title}" : ${err?.message || 'Erreur extraction'}`);
+        }
+      }
+    };
+
+    try {
+      await Promise.all(Array.from({ length: Math.min(CONCURRENCY, candidatePool.length) }, () => worker()));
+      flushBatch();
+      job.status = job.stopRequested ? 'stopped' : 'completed';
+      job.finishedAt = Date.now();
+      const elapsedSec = Math.max(1, Math.round((job.finishedAt - job.startedAt) / 1000));
+      pushTurboLog(
+        job,
+        `🏁 ${job.status === 'stopped' ? 'Arrêté' : 'Terminé'} en ${elapsedSec}s — ${job.importedCount} importé(s), ${job.skippedNoServersCount} sans serveur actif, ${job.failedCount} erreur(s).`
+      );
+    } catch (e: any) {
+      flushBatch();
+      job.status = 'error';
+      job.finishedAt = Date.now();
+      pushTurboLog(job, `[Erreur fatale] ${e?.message || e}`);
+    }
+  })();
+
+  return res.json({ success: true, job });
 });
 
 // 7. Web Radar Resolve Source Endpoint with real official covers
