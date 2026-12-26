@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useMemo } from 'react';
 import Hls from 'hls.js';
 import { Capacitor } from '@capacitor/core';
 import { AdBannerSlot } from '../components/AdBannerSlot';
