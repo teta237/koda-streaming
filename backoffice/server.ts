@@ -18926,15 +18926,15 @@ function parseXvideosCardsFromHtml(
   categorySlug: string,
   categoryLabel: string
 ): AdultVideoRecord[] {
-  const blocks = html.split(/<div\s+id="video_/i).slice(1);
+  const blocks = html.split(/<div\s+id=["']video_/i).slice(1);
   const seenUrls = new Set<string>();
   const results: AdultVideoRecord[] = [];
   const nowIso = new Date().toISOString();
 
   for (const rawBlock of blocks) {
     const block = rawBlock.slice(0, 3500);
-    const idAttr = rawBlock.match(/^(\d+)/)?.[1] || block.match(/data-id=["'](\d+)["']/i)?.[1] || '';
-    const eidAttr = block.match(/data-eid=["']([a-z0-9]+)["']/i)?.[1] || '';
+    const idAttr = block.match(/data-id=["'](\d+)["']/i)?.[1] || rawBlock.match(/^(\d+)/)?.[1] || '';
+    const eidAttr = block.match(/data-eid=["']([a-z0-9]+)["']/i)?.[1] || rawBlock.match(/^([a-z0-9]+)/i)?.[1] || '';
     const linkMatch =
       block.match(/href=["'](\/video\.[a-z0-9]+\/[^"'#?]+)["']/i) ||
       block.match(/href=["'](\/video\d+\/[^"'#?]+)["']/i);
@@ -20525,7 +20525,21 @@ app.post('/api/adult/admin/scrape-videos', async (req, res) => {
             lastErr = `HTTP ${r.status} sur ${target}`;
             continue;
           }
+          // Guard against Pornhub silently redirecting French VPS IPs to its SFW-only homepage
+          if (cleanSource === 'pornhub' && /^https?:\/\/[^/]+\/?$/i.test(r.url || '')) {
+            lastErr =
+              'Pornhub restreint les IP situées en France (VPS Paris) au mode SFW (interviews/podcasts). Utilisez la source XVideos qui fonctionne à 100 % sur toutes les catégories sur ce serveur.';
+            break;
+          }
           const html = await r.text();
+          if (
+            cleanSource === 'pornhub' &&
+            /Turned ExtremeScenes Into a Brand|Turning Tech Careers Into an Adult Industry|sfw-banner|france.*age/i.test(html)
+          ) {
+            lastErr =
+              'Pornhub sert uniquement son mode SFW (interviews/podcasts) sur l’IP française de ce VPS. Utilisez la source XVideos qui fonctionne à 100 % sur toutes les catégories.';
+            break;
+          }
           const cards =
             cleanSource === 'pornhub'
               ? parsePornhubCardsFromHtml(html, categorySlug, categoryLabel)
@@ -20539,8 +20553,8 @@ app.post('/api/adult/admin/scrape-videos', async (req, res) => {
         }
       }
 
-      // Fallback Webmasters JSON search API if Pornhub HTML scrape failed/empty
-      if (cleanSource === 'pornhub' && parsed.length === 0) {
+      // Fallback Webmasters JSON search API if Pornhub HTML scrape failed/empty (skip if SFW geo-restricted)
+      if (cleanSource === 'pornhub' && parsed.length === 0 && !/mode SFW/i.test(lastErr)) {
         const phPage = pageNum + 1;
         const wmUrl = cleanQuery
           ? `https://www.pornhub.com/webmasters/search?search=${encodeURIComponent(cleanQuery)}&page=${phPage}&thumbsize=medium`
