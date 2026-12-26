@@ -24,6 +24,7 @@ interface NativeDownloaderPluginInterface {
     downloadId: string;
     url: string;
     fileName: string;
+    subFolder?: string;
     referer?: string;
     userAgent?: string;
   }): Promise<NativeDownloadResult>;
@@ -84,10 +85,20 @@ export async function resolveDownloadableStream(
         : rawCandidate;
       const isDirectAlready = /\.(mp4|m3u8|ts|webm)(\?|$)/i.test(cleanTarget);
       if (isDirectAlready && !cleanTarget.includes('/sample.mp4')) {
-        return unwrapProxyStreamUrl(cleanTarget);
+        const defaultRef = /phncdn\.com|pornhub\.com/i.test(cleanTarget)
+          ? 'https://www.pornhub.com/'
+          : /xvideos\.com|xvideos-cdn\.com/i.test(cleanTarget)
+            ? 'https://www.xvideos.com/'
+            : undefined;
+        return unwrapProxyStreamUrl(cleanTarget, defaultRef ? { Referer: defaultRef } : undefined);
       }
 
-      const resp = await fetch(`${apiBaseUrl}/api/stream-url?url=${encodeURIComponent(cleanTarget)}`);
+      // Pornhub / XVideos : utiliser le résolveur adulte dédié qui retourne un token frais + mp4Url
+      const isAdultSource = /pornhub\.com|xvideos\.com/i.test(cleanTarget);
+      const endpoint = isAdultSource
+        ? `${apiBaseUrl}/api/adult/resolve?url=${encodeURIComponent(cleanTarget)}`
+        : `${apiBaseUrl}/api/stream-url?url=${encodeURIComponent(cleanTarget)}`;
+      const resp = await fetch(endpoint);
       const data = await resp.json();
       const chosenApiUrl = data?.mp4Url || data?.streamUrl;
       if (
@@ -96,7 +107,11 @@ export async function resolveDownloadableStream(
         !chosenApiUrl.includes('/sample.mp4') &&
         !chosenApiUrl.includes('BigBuckBunny')
       ) {
-        return unwrapProxyStreamUrl(chosenApiUrl, data?.headers);
+        const mergedHeaders = {
+          ...(isAdultSource && /pornhub/i.test(cleanTarget) ? { Referer: 'https://www.pornhub.com/' } : {}),
+          ...(data?.headers || {}),
+        };
+        return unwrapProxyStreamUrl(chosenApiUrl, Object.keys(mergedHeaders).length ? mergedHeaders : undefined);
       }
     } catch {
       // try next server
@@ -109,12 +124,19 @@ export async function startVideoDownload(options: {
   downloadId: string;
   streamUrl: string;
   fileName: string;
+  subFolder?: string;
   headers?: Record<string, string>;
   apiBaseUrl?: string;
   onProgress?: (pct: number) => void;
 }): Promise<NativeDownloadResult> {
   const { url, headers } = unwrapProxyStreamUrl(options.streamUrl, options.headers);
-  const referer = headers?.Referer || headers?.referer || '';
+  const autoRef =
+    /phncdn\.com|pornhub\.com/i.test(url)
+      ? 'https://www.pornhub.com/'
+      : /xvideos\.com|xvideos-cdn\.com/i.test(url)
+        ? 'https://www.xvideos.com/'
+        : '';
+  const referer = headers?.Referer || headers?.referer || autoRef;
   const userAgent = headers?.['User-Agent'] || headers?.['user-agent'] || '';
 
   if (Capacitor.isNativePlatform()) {
@@ -129,6 +151,7 @@ export async function startVideoDownload(options: {
         downloadId: options.downloadId,
         url,
         fileName: options.fileName,
+        subFolder: options.subFolder || '',
         referer,
         userAgent,
       });
@@ -235,6 +258,7 @@ export async function enqueueVideoDownload(params: {
   poster: string;
   backdrop?: string;
   fileName: string;
+  subFolder?: string;
   resolvedStreamUrl?: string | null;
   streamHeaders?: Record<string, string>;
   candidateUrls: string[];
@@ -261,12 +285,14 @@ export async function enqueueVideoDownload(params: {
 
   try {
     let target: { url: string; headers?: Record<string, string> } | null = null;
+    let usedInitialResolved = false;
     if (
       params.resolvedStreamUrl &&
       !params.resolvedStreamUrl.includes('/sample.mp4') &&
       !params.resolvedStreamUrl.includes('BigBuckBunny')
     ) {
       target = unwrapProxyStreamUrl(params.resolvedStreamUrl, params.streamHeaders);
+      usedInitialResolved = true;
     } else {
       target = await resolveDownloadableStream(params.candidateUrls, params.apiBaseUrl);
     }
@@ -280,20 +306,39 @@ export async function enqueueVideoDownload(params: {
     activeDownloadsMap.set(params.id, { ...current, status: 'downloading', progress: 1 });
     notifyActiveDownloads();
 
-    const dlResult = await startVideoDownload({
-      downloadId: params.id,
-      streamUrl: target.url,
-      fileName: params.fileName,
-      headers: target.headers,
-      apiBaseUrl: params.apiBaseUrl,
-      onProgress: (pct) => {
-        const entry = activeDownloadsMap.get(params.id);
-        if (entry) {
-          activeDownloadsMap.set(params.id, { ...entry, status: 'downloading', progress: pct });
-          notifyActiveDownloads();
-        }
-      },
-    });
+    const runDl = (dlTarget: { url: string; headers?: Record<string, string> }) =>
+      startVideoDownload({
+        downloadId: params.id,
+        streamUrl: dlTarget.url,
+        fileName: params.fileName,
+        subFolder: params.subFolder,
+        headers: dlTarget.headers,
+        apiBaseUrl: params.apiBaseUrl,
+        onProgress: (pct) => {
+          const entry = activeDownloadsMap.get(params.id);
+          if (entry) {
+            activeDownloadsMap.set(params.id, { ...entry, status: 'downloading', progress: pct });
+            notifyActiveDownloads();
+          }
+        },
+      });
+
+    let dlResult: NativeDownloadResult;
+    try {
+      dlResult = await runDl(target);
+    } catch (firstErr) {
+      // Fallback automatique (ex: token Pornhub expiré ou serveur HLS coupé) : re-résout une source fraîche !
+      const remaining = usedInitialResolved
+        ? params.candidateUrls.filter((u) => u && u !== target!.url)
+        : params.candidateUrls.slice(1);
+      const freshTarget = remaining.length > 0
+        ? await resolveDownloadableStream(remaining, params.apiBaseUrl)
+        : null;
+      if (!freshTarget || !freshTarget.url) {
+        throw firstErr;
+      }
+      dlResult = await runDl(freshTarget);
+    }
 
     saveOfflineDownload({
       id: params.id,
@@ -322,4 +367,75 @@ export async function enqueueVideoDownload(params: {
     notifyActiveDownloads();
     params.onError?.(msg);
   }
+}
+
+/**
+ * Téléchargement en masse d'une saison complète (file intelligente : 2 épisodes simultanés en arrière-plan,
+ * rangés proprement dans Downloads/Koda/<Série>_Saison_<N>/ sans avoir besoin de compresser un ZIP de plusieurs Go).
+ */
+export async function enqueueSeasonDownload(options: {
+  items: Array<{
+    id: string;
+    mediaId: string;
+    title: string;
+    episodeTitle: string;
+    seasonNumber: number;
+    episodeNumber: number;
+    poster: string;
+    backdrop?: string;
+    fileName: string;
+    subFolder: string;
+    candidateUrls: string[];
+  }>;
+  apiBaseUrl: string;
+  concurrency?: number;
+  onEpisodeComplete?: (done: number, total: number, epNum: number) => void;
+  onAllComplete?: (succeeded: number, failed: number) => void;
+}): Promise<void> {
+  const queue = options.items.filter((it) => !activeDownloadsMap.has(it.id));
+  if (queue.length === 0) {
+    options.onAllComplete?.(0, 0);
+    return;
+  }
+
+  const concurrency = Math.max(1, Math.min(2, options.concurrency || 2));
+  let cursor = 0;
+  let succeeded = 0;
+  let failed = 0;
+  let completed = 0;
+
+  const worker = async () => {
+    while (cursor < queue.length) {
+      const idx = cursor++;
+      const item = queue[idx];
+      await enqueueVideoDownload({
+        id: item.id,
+        mediaId: item.mediaId,
+        title: item.title,
+        episodeTitle: item.episodeTitle,
+        seasonNumber: item.seasonNumber,
+        episodeNumber: item.episodeNumber,
+        type: 'series',
+        poster: item.poster,
+        backdrop: item.backdrop,
+        fileName: item.fileName,
+        subFolder: item.subFolder,
+        candidateUrls: item.candidateUrls,
+        apiBaseUrl: options.apiBaseUrl,
+        onSuccess: () => {
+          succeeded++;
+          completed++;
+          options.onEpisodeComplete?.(completed, queue.length, item.episodeNumber);
+        },
+        onError: () => {
+          failed++;
+          completed++;
+          options.onEpisodeComplete?.(completed, queue.length, item.episodeNumber);
+        },
+      });
+    }
+  };
+
+  await Promise.all(Array.from({ length: Math.min(concurrency, queue.length) }, () => worker()));
+  options.onAllComplete?.(succeeded, failed);
 }

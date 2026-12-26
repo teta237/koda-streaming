@@ -29,6 +29,8 @@ import java.util.List;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import javax.crypto.Cipher;
@@ -42,12 +44,14 @@ public class NativeDownloaderPlugin extends Plugin {
 
     private final ExecutorService executor = Executors.newFixedThreadPool(2);
     private final ConcurrentHashMap<String, Boolean> cancelledDownloads = new ConcurrentHashMap<>();
+    private final AtomicInteger activeDownloadCount = new AtomicInteger(0);
 
     @PluginMethod
     public void downloadVideo(PluginCall call) {
         String downloadId = call.getString("downloadId", String.valueOf(System.currentTimeMillis()));
         String streamUrl = call.getString("url", "");
         String rawFileName = call.getString("fileName", "koda_video_" + downloadId);
+        String rawSubFolder = call.getString("subFolder", "");
         String referer = call.getString("referer", "");
         String userAgent = call.getString("userAgent", DEFAULT_UA);
         if (userAgent == null || userAgent.trim().isEmpty()) {
@@ -59,15 +63,28 @@ public class NativeDownloaderPlugin extends Plugin {
             return;
         }
 
+        // Auto-Referer Pornhub / XVideos si absent (évite les HTTP 403 phncdn.com)
+        String lowerUrl = streamUrl.toLowerCase();
+        if ((referer == null || referer.trim().isEmpty()) && (lowerUrl.contains("phncdn.com") || lowerUrl.contains("pornhub.com"))) {
+            referer = "https://www.pornhub.com/";
+        } else if ((referer == null || referer.trim().isEmpty()) && (lowerUrl.contains("xvideos.com") || lowerUrl.contains("xvideos-cdn.com"))) {
+            referer = "https://www.xvideos.com/";
+        }
+
         cancelledDownloads.remove(downloadId);
         final String finalUa = userAgent;
         final String finalReferer = referer != null ? referer : "";
         final String safeBaseName = sanitizeFileName(rawFileName);
+        final String safeSubFolder = (rawSubFolder != null && !rawSubFolder.trim().isEmpty())
+            ? sanitizeFileName(rawSubFolder)
+            : "";
 
         executor.execute(() -> {
             File outFile = null;
+            Context ctx = getContext();
+            int currentActive = activeDownloadCount.incrementAndGet();
+            DownloadForegroundService.notifyProgress(ctx, safeBaseName, 0, currentActive);
             try {
-                Context ctx = getContext();
                 File baseDir = new File(ctx.getFilesDir(), "koda_downloads");
                 if (!baseDir.exists()) {
                     baseDir.mkdirs();
@@ -92,9 +109,9 @@ public class NativeDownloaderPlugin extends Plugin {
                 }
 
                 if (isHls) {
-                    downloadHlsStream(downloadId, streamUrl, finalReferer, finalUa, outFile);
+                    downloadHlsStream(ctx, downloadId, safeBaseName, streamUrl, finalReferer, finalUa, outFile);
                 } else {
-                    downloadDirectFile(downloadId, streamUrl, finalReferer, finalUa, outFile);
+                    downloadDirectFile(ctx, downloadId, safeBaseName, streamUrl, finalReferer, finalUa, outFile);
                 }
 
                 if (Boolean.TRUE.equals(cancelledDownloads.get(downloadId))) {
@@ -113,7 +130,8 @@ public class NativeDownloaderPlugin extends Plugin {
                     ctx,
                     outFile,
                     finalFileName,
-                    isHls ? "video/mp2t" : "video/mp4"
+                    isHls ? "video/mp2t" : "video/mp4",
+                    safeSubFolder
                 );
 
                 JSObject res = new JSObject();
@@ -133,6 +151,8 @@ public class NativeDownloaderPlugin extends Plugin {
                 call.reject("Erreur téléchargement: " + e.getMessage());
             } finally {
                 cancelledDownloads.remove(downloadId);
+                int remaining = Math.max(0, activeDownloadCount.decrementAndGet());
+                DownloadForegroundService.notifyProgress(ctx, safeBaseName, 100, remaining);
             }
         });
     }
@@ -258,40 +278,95 @@ public class NativeDownloaderPlugin extends Plugin {
         }
     }
 
-    private void downloadDirectFile(String downloadId, String urlStr, String referer, String userAgent, File outFile) throws Exception {
-        HttpURLConnection conn = openConnectionWithRedirects(urlStr, referer, userAgent);
-        long totalBytes = conn.getContentLengthLong();
+    private void downloadDirectFile(Context ctx, String downloadId, String label, String urlStr, String referer, String userAgent, File outFile) throws Exception {
         long downloaded = 0;
+        long totalBytes = -1;
         int lastPct = -1;
-        try (InputStream in = new BufferedInputStream(conn.getInputStream());
-             FileOutputStream out = new FileOutputStream(outFile)) {
-            byte[] buf = new byte[32768];
-            int n;
-            while ((n = in.read(buf)) != -1) {
-                if (Boolean.TRUE.equals(cancelledDownloads.get(downloadId))) {
-                    return;
+        int maxRetries = 4;
+
+        for (int attempt = 0; attempt < maxRetries; attempt++) {
+            HttpURLConnection conn = null;
+            try {
+                String current = urlStr;
+                for (int hops = 0; hops < 6; hops++) {
+                    HttpURLConnection c = (HttpURLConnection) new URL(current).openConnection();
+                    c.setInstanceFollowRedirects(false);
+                    c.setConnectTimeout(15000);
+                    c.setReadTimeout(25000);
+                    c.setRequestProperty("User-Agent", userAgent);
+                    c.setRequestProperty("Accept", "*/*");
+                    if (downloaded > 0) {
+                        c.setRequestProperty("Range", "bytes=" + downloaded + "-");
+                    }
+                    if (referer != null && !referer.isEmpty()) {
+                        c.setRequestProperty("Referer", referer);
+                        try {
+                            URL refUrl = new URL(referer);
+                            c.setRequestProperty("Origin", refUrl.getProtocol() + "://" + refUrl.getHost());
+                        } catch (Exception ignored) {}
+                    }
+                    int code = c.getResponseCode();
+                    if (code == 301 || code == 302 || code == 303 || code == 307 || code == 308) {
+                        String loc = c.getHeaderField("Location");
+                        c.disconnect();
+                        if (loc == null || loc.isEmpty()) throw new Exception("Redirection vide");
+                        current = new URL(new URL(current), loc).toString();
+                        continue;
+                    }
+                    if (code >= 400) {
+                        c.disconnect();
+                        throw new Exception("HTTP " + code);
+                    }
+                    conn = c;
+                    if (code == 200 && downloaded > 0) {
+                        // Server doesn't support Range resume; restart cleanly
+                        downloaded = 0;
+                    }
+                    long cl = c.getContentLengthLong();
+                    if (cl > 0) {
+                        totalBytes = (code == 206) ? (downloaded + cl) : cl;
+                    }
+                    break;
                 }
-                out.write(buf, 0, n);
-                downloaded += n;
-                int pct = totalBytes > 0
-                    ? (int) ((downloaded * 99L) / totalBytes)
-                    : Math.min(95, Math.max(5, (int) ((downloaded * 4L) / (1024L * 1024L))));
-                if (pct != lastPct) {
-                    lastPct = pct;
-                    emitProgress(downloadId, pct, downloaded, totalBytes, "downloading");
+                if (conn == null) throw new Exception("Trop de redirections");
+
+                try (InputStream in = new BufferedInputStream(conn.getInputStream());
+                     FileOutputStream out = new FileOutputStream(outFile, downloaded > 0)) {
+                    byte[] buf = new byte[65536];
+                    int n;
+                    while ((n = in.read(buf)) != -1) {
+                        if (Boolean.TRUE.equals(cancelledDownloads.get(downloadId))) {
+                            return;
+                        }
+                        out.write(buf, 0, n);
+                        downloaded += n;
+                        int pct = totalBytes > 0
+                            ? (int) ((downloaded * 99L) / totalBytes)
+                            : Math.min(95, Math.max(5, (int) ((downloaded * 4L) / (1024L * 1024L))));
+                        if (pct != lastPct) {
+                            lastPct = pct;
+                            emitProgress(downloadId, pct, downloaded, totalBytes, "downloading");
+                            DownloadForegroundService.notifyProgress(ctx, label, pct, Math.max(1, activeDownloadCount.get()));
+                        }
+                    }
+                    out.flush();
                 }
+                return; // Completed cleanly!
+            } catch (Exception e) {
+                if (Boolean.TRUE.equals(cancelledDownloads.get(downloadId))) return;
+                if (attempt >= maxRetries - 1) throw e;
+                try { Thread.sleep(1000L * (attempt + 1)); } catch (InterruptedException ignored) {}
+            } finally {
+                if (conn != null) conn.disconnect();
             }
-            out.flush();
-        } finally {
-            conn.disconnect();
         }
     }
 
-    private void downloadHlsStream(String downloadId, String playlistUrl, String referer, String userAgent, File outFile) throws Exception {
+    private void downloadHlsStream(Context ctx, String downloadId, String label, String playlistUrl, String referer, String userAgent, File outFile) throws Exception {
         String activeUrl = playlistUrl;
         String playlistText = new String(fetchBytes(activeUrl, referer, userAgent), StandardCharsets.UTF_8);
 
-        // If master playlist, pick highest bandwidth variant
+        // If master playlist, pick highest bandwidth variant (capped at <= 4Mbps for fast reliable mobile downloads)
         if (playlistText.contains("#EXT-X-STREAM-INF")) {
             String bestVariant = null;
             long bestBandwidth = -1;
@@ -328,6 +403,12 @@ public class NativeDownloaderPlugin extends Plugin {
         byte[] aesIv = null;
         int mediaSequence = 0;
 
+        // Preserve query string from playlist URL if segment URLs lack query tokens (e.g. Pornhub/signed CDN)
+        String playlistQuery = null;
+        try {
+            playlistQuery = new URL(activeUrl).getQuery();
+        } catch (Exception ignored) {}
+
         String[] lines = playlistText.split("\\r?\\n");
         for (String rawLine : lines) {
             String line = rawLine.trim();
@@ -355,7 +436,11 @@ public class NativeDownloaderPlugin extends Plugin {
                     }
                 }
             } else if (!line.startsWith("#")) {
-                segmentUrls.add(new URL(new URL(activeUrl), line).toString());
+                String resolvedSeg = new URL(new URL(activeUrl), line).toString();
+                if (playlistQuery != null && !playlistQuery.isEmpty() && !resolvedSeg.contains("?")) {
+                    resolvedSeg = resolvedSeg + "?" + playlistQuery;
+                }
+                segmentUrls.add(resolvedSeg);
             }
         }
 
@@ -366,7 +451,15 @@ public class NativeDownloaderPlugin extends Plugin {
         long totalBytes = 0;
         int totalSegs = segmentUrls.size();
         int lastPct = -1;
+        int failedSegs = 0;
+        int maxAllowedFailed = Math.max(3, (int) (totalSegs * 0.03)); // tolère jusqu'à 3% de segments corrompus sans tout supprimer
 
+        final byte[] finalAesKey = aesKey;
+        final byte[] finalAesIv = aesIv;
+        final int finalMediaSeq = mediaSequence;
+
+        // Téléchargement parallèle 6x plus rapide (6 segments simultanés, écriture dans l'ordre exact)
+        ExecutorService hlsPool = Executors.newFixedThreadPool(6);
         try (FileOutputStream out = new FileOutputStream(outFile)) {
             if (initSegmentUrl != null) {
                 byte[] initData = fetchBytes(initSegmentUrl, referer, userAgent);
@@ -374,43 +467,63 @@ public class NativeDownloaderPlugin extends Plugin {
                 totalBytes += initData.length;
             }
 
-            for (int i = 0; i < totalSegs; i++) {
+            final int BATCH = 6;
+            for (int base = 0; base < totalSegs; base += BATCH) {
                 if (Boolean.TRUE.equals(cancelledDownloads.get(downloadId))) {
                     return;
                 }
-                byte[] segBytes = null;
-                Exception lastSegErr = null;
-                for (int attempt = 0; attempt < 2; attempt++) {
-                    try {
-                        segBytes = fetchBytes(segmentUrls.get(i), referer, userAgent);
-                        lastSegErr = null;
-                        break;
-                    } catch (Exception segErr) {
-                        lastSegErr = segErr;
-                        if (attempt == 0) {
-                            try { Thread.sleep(450); } catch (InterruptedException ignored) {}
+                int end = Math.min(totalSegs, base + BATCH);
+                List<Future<byte[]>> futures = new ArrayList<>();
+                for (int idx = base; idx < end; idx++) {
+                    final int segIdx = idx;
+                    final String segUrl = segmentUrls.get(segIdx);
+                    futures.add(hlsPool.submit(() -> {
+                        for (int attempt = 0; attempt < 4; attempt++) {
+                            if (Boolean.TRUE.equals(cancelledDownloads.get(downloadId))) return null;
+                            try {
+                                byte[] data = fetchBytes(segUrl, referer, userAgent);
+                                if (finalAesKey != null && finalAesKey.length == 16) {
+                                    byte[] iv = finalAesIv != null ? finalAesIv : sequenceIv(finalMediaSeq + segIdx);
+                                    Cipher cipher = Cipher.getInstance("AES/CBC/PKCS5Padding");
+                                    cipher.init(Cipher.DECRYPT_MODE, new SecretKeySpec(finalAesKey, "AES"), new IvParameterSpec(iv));
+                                    data = cipher.doFinal(data);
+                                }
+                                return data;
+                            } catch (Exception ignored) {
+                                if (attempt < 3) {
+                                    try { Thread.sleep(350L * (attempt + 1)); } catch (InterruptedException ie) {}
+                                }
+                            }
                         }
-                    }
+                        return null;
+                    }));
                 }
-                if (segBytes == null) {
-                    throw lastSegErr != null ? lastSegErr : new Exception("Échec téléchargement segment HLS " + i);
-                }
-                if (aesKey != null && aesKey.length == 16) {
-                    byte[] iv = aesIv != null ? aesIv : sequenceIv(mediaSequence + i);
-                    Cipher cipher = Cipher.getInstance("AES/CBC/PKCS5Padding");
-                    cipher.init(Cipher.DECRYPT_MODE, new SecretKeySpec(aesKey, "AES"), new IvParameterSpec(iv));
-                    segBytes = cipher.doFinal(segBytes);
-                }
-                out.write(segBytes);
-                totalBytes += segBytes.length;
 
-                int pct = (int) (((i + 1) * 99L) / totalSegs);
-                if (pct != lastPct) {
-                    lastPct = pct;
-                    emitProgress(downloadId, pct, totalBytes, 0, "downloading");
+                for (int k = 0; k < futures.size(); k++) {
+                    byte[] segBytes = futures.get(k).get();
+                    if (Boolean.TRUE.equals(cancelledDownloads.get(downloadId))) return;
+                    if (segBytes == null || segBytes.length == 0) {
+                        failedSegs++;
+                        if (failedSegs > maxAllowedFailed) {
+                            throw new Exception("Trop de segments HLS inaccessibles (" + failedSegs + "/" + totalSegs + ")");
+                        }
+                        continue;
+                    }
+                    out.write(segBytes);
+                    totalBytes += segBytes.length;
+
+                    int doneCount = base + k + 1;
+                    int pct = (int) ((doneCount * 99L) / totalSegs);
+                    if (pct != lastPct) {
+                        lastPct = pct;
+                        emitProgress(downloadId, pct, totalBytes, 0, "downloading");
+                        DownloadForegroundService.notifyProgress(ctx, label, pct, Math.max(1, activeDownloadCount.get()));
+                    }
                 }
             }
             out.flush();
+        } finally {
+            hlsPool.shutdownNow();
         }
     }
 
@@ -433,13 +546,16 @@ public class NativeDownloaderPlugin extends Plugin {
         return iv;
     }
 
-    private String exportToPublicDownloads(Context ctx, File sourceFile, String fileName, String mimeType) {
+    private String exportToPublicDownloads(Context ctx, File sourceFile, String fileName, String mimeType, String subFolder) {
         try {
+            String relSub = (subFolder != null && !subFolder.isEmpty())
+                ? Environment.DIRECTORY_DOWNLOADS + "/Koda/" + subFolder
+                : Environment.DIRECTORY_DOWNLOADS + "/Koda";
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                 ContentValues values = new ContentValues();
                 values.put(MediaStore.Downloads.DISPLAY_NAME, fileName);
                 values.put(MediaStore.Downloads.MIME_TYPE, mimeType);
-                values.put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/Koda");
+                values.put(MediaStore.Downloads.RELATIVE_PATH, relSub);
                 values.put(MediaStore.Downloads.IS_PENDING, 1);
 
                 ContentResolver resolver = ctx.getContentResolver();

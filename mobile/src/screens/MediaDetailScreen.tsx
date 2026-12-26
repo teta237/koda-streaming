@@ -38,6 +38,7 @@ import {
 import {
   subscribeActiveDownloads,
   enqueueVideoDownload,
+  enqueueSeasonDownload,
   getActiveDownloads,
 } from '../services/videoDownloader';
 import {
@@ -1638,6 +1639,7 @@ export const MediaDetailScreen: React.FC<MediaDetailScreenProps> = ({
       poster: media.poster,
       backdrop: media.backdrop,
       fileName: baseFileName,
+      subFolder: isSeriesItem ? `${media.title}_Saison_${selectedSeasonNumber}` : undefined,
       resolvedStreamUrl,
       streamHeaders,
       candidateUrls: candidateUrlsRef.current,
@@ -1647,6 +1649,61 @@ export const MediaDetailScreen: React.FC<MediaDetailScreenProps> = ({
       },
       onError: (msg) => {
         showToast(`Échec du téléchargement : ${msg}`);
+      },
+    });
+  };
+
+  // Téléchargement en masse de toute la saison courante (calibrée sur la langue active VF/VOSTFR)
+  const handleDownloadFullSeason = () => {
+    if (!currentUsername) {
+      setShowDownloadAuthModal(true);
+      return;
+    }
+    const epsToDownload = calibratedEpisodes.filter((ep) => {
+      const key = buildDownloadKey(media.id, selectedSeasonNumber, ep.episodeNumber);
+      return !getOfflineDownloadById(key);
+    });
+    if (epsToDownload.length === 0) {
+      showToast(`Tous les épisodes de la Saison ${selectedSeasonNumber} sont déjà téléchargés !`);
+      onOpenDownloads?.();
+      return;
+    }
+    const folderName = `${media.title}_Saison_${selectedSeasonNumber}`;
+    const items = epsToDownload.map((ep) => {
+      const epSrvs = (ep.servers || []).filter((s) => detectServerLangGlobal(s) === selectedLanguage);
+      const fallbackSrvs = epSrvs.length > 0 ? epSrvs : (ep.servers || []);
+      const urls = [
+        ...fallbackSrvs.map((s) => (s as any).directUrl || s.embedUrl || ''),
+        ep.directVideoUrl || '',
+        ep.embedUrl || '',
+      ].filter((u) => typeof u === 'string' && u.startsWith('http'));
+      return {
+        id: buildDownloadKey(media.id, selectedSeasonNumber, ep.episodeNumber),
+        mediaId: media.id,
+        title: media.title,
+        episodeTitle: `S${selectedSeasonNumber} Épisode ${ep.episodeNumber}${ep.title ? ` • ${ep.title}` : ''}`,
+        seasonNumber: selectedSeasonNumber,
+        episodeNumber: ep.episodeNumber,
+        poster: media.poster,
+        backdrop: media.backdrop,
+        fileName: `${media.title}_S${selectedSeasonNumber}E${ep.episodeNumber}`,
+        subFolder: folderName,
+        candidateUrls: [...new Set(urls)],
+      };
+    });
+    showToast(`⬇️ Saison ${selectedSeasonNumber} (${items.length} ép.) lancée en arrière-plan !`);
+    enqueueSeasonDownload({
+      items,
+      apiBaseUrl: getBaseApiUrl(),
+      concurrency: 2,
+      onAllComplete: (ok, fail) => {
+        if (ok > 0 && fail === 0) {
+          showToast(`✅ Saison ${selectedSeasonNumber} téléchargée (${ok} ép.) dans Koda/${folderName} !`);
+        } else if (ok > 0) {
+          showToast(`✅ ${ok}/${items.length} épisodes téléchargés (${fail} indisponibles).`);
+        } else {
+          showToast(`Échec du téléchargement de la saison.`);
+        }
       },
     });
   };
@@ -2513,9 +2570,22 @@ export const MediaDetailScreen: React.FC<MediaDetailScreenProps> = ({
                   </button>
                 )}
               </div>
-              <span className="text-[10px] font-semibold text-emerald-400">
-                Ép. {selectedEpisode?.episodeNumber || 1}
-              </span>
+              <div className="flex items-center gap-1.5 shrink-0">
+                {calibratedEpisodes.length > 1 && (
+                  <button
+                    type="button"
+                    onClick={handleDownloadFullSeason}
+                    className="flex items-center gap-1 px-2.5 py-1 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-400/40 text-emerald-300 text-[10px] font-black active:scale-95 transition-all cursor-pointer"
+                    title="Télécharger toute la saison en arrière-plan"
+                  >
+                    <Download className="w-3 h-3" />
+                    <span>Tout ({calibratedEpisodes.length})</span>
+                  </button>
+                )}
+                <span className="text-[10px] font-semibold text-emerald-400">
+                  Ép. {selectedEpisode?.episodeNumber || 1}
+                </span>
+              </div>
             </div>
 
             {/* Rangée horizontale scrollable d'épisodes (calibrée sur la langue sélectionnée) */}
