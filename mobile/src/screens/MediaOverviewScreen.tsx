@@ -291,8 +291,6 @@ export const MediaOverviewScreen: React.FC<MediaOverviewScreenProps> = ({
             {ageLabel}
           </span>
           <span>•</span>
-          <span>{media.year || 2025}</span>
-          <span>•</span>
           <span>{runtimeLabel}</span>
           {(media.genres || []).length > 0 && (
             <>
@@ -486,7 +484,10 @@ export const MediaOverviewScreen: React.FC<MediaOverviewScreenProps> = ({
                   <p className="text-[11px] font-bold text-white line-clamp-1 mt-1 leading-tight">
                     {sim.title}
                   </p>
-                  <p className="text-[9.5px] text-white/60 leading-tight">{sim.year || 2025}</p>
+                  <p className="text-[9.5px] text-white/60 line-clamp-1 leading-tight">
+                    {sim.genres?.find((g) => g && !/^(vf|vostfr|hd|4k|streaming)$/i.test(g.trim())) ||
+                      (sim.category === 'anime' ? 'Animé' : sim.type === 'series' ? 'Série' : 'Film')}
+                  </p>
                 </div>
               ))}
             </div>

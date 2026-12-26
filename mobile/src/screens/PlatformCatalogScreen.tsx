@@ -141,8 +141,9 @@ export const PlatformCatalogScreen: React.FC<PlatformCatalogScreenProps> = ({
       <p className="text-[11px] font-bold text-white line-clamp-1 mt-1 leading-tight">
         {item.title}
       </p>
-      <p className="text-[9.5px] text-slate-400 leading-tight">
-        {item.year || '2025'}
+      <p className="text-[9.5px] text-slate-400 line-clamp-1 leading-tight">
+        {item.genres?.find((g) => g && !/^(vf|vostfr|hd|4k|streaming)$/i.test(g.trim())) ||
+          (item.category === 'anime' ? 'Animé' : item.type === 'series' ? 'Série' : 'Film')}
       </p>
     </div>
   );

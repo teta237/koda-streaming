@@ -296,6 +296,7 @@ export const MediaDetailScreen: React.FC<MediaDetailScreenProps> = ({
   const [currentAdType, setCurrentAdType] = useState<'preroll' | 'midroll' | 'postroll'>('preroll');
   const [showEndScreen, setShowEndScreen] = useState<boolean>(false);
   const [nextEpCountdown, setNextEpCountdown] = useState<number | null>(null);
+  const [playbackRate, setPlaybackRate] = useState<number>(1);
   const [tickerDismissed, setTickerDismissed] = useState<boolean>(false);
   const [showTopOverlayAd, setShowTopOverlayAd] = useState<boolean>(false);
 
@@ -1868,42 +1869,47 @@ export const MediaDetailScreen: React.FC<MediaDetailScreenProps> = ({
           </div>
         )}
 
-        {/* EN-TÊTE DU LECTEUR : BOUTON RETOUR + TITRE EN MAJUSCULES + BADGE HD/4K */}
+        {/* EN-TÊTE DU LECTEUR STYLE NETFLIX : RETOUR + TITRE / ÉPISODE + CAST & QUALITÉ */}
         <div
-          className={`absolute top-2 inset-x-3 flex items-center justify-between z-30 transition-opacity duration-300 ${
+          className={`absolute top-0 inset-x-0 px-3 pt-2.5 pb-6 bg-gradient-to-b from-black/85 via-black/40 to-transparent flex items-center justify-between z-30 transition-opacity duration-300 ${
             showControls || !hasStarted ? 'opacity-100 pointer-events-auto' : 'opacity-0 pointer-events-none'
           }`}
         >
-          {/* Bouton Retour avec pastille et titre */}
           <button
             onClick={isFullscreen ? toggleFullscreen : onBack}
-            className="flex items-center gap-2 px-2.5 py-1 rounded-full bg-black/60 backdrop-blur-md text-white font-black text-xs uppercase tracking-wider border border-white/10 active:scale-95 transition-transform"
+            className="flex items-center gap-2.5 text-white active:scale-95 transition-transform min-w-0 cursor-pointer"
           >
-            <ArrowLeft className="w-4 h-4" />
-            <span className="truncate max-w-[180px] sm:max-w-[260px] drop-shadow">
-              {media.title}
-            </span>
+            <ArrowLeft className="w-5 h-5 shrink-0 drop-shadow" />
+            <div className="min-w-0 text-left">
+              <div className="text-xs sm:text-sm font-bold text-white tracking-tight truncate max-w-[190px] sm:max-w-[300px] drop-shadow">
+                {media.title}
+              </div>
+              {isSeries && selectedEpisode && (
+                <div className="text-[10px] font-medium text-white/75 truncate">
+                  S{selectedSeasonNumber} • Épisode {selectedEpisode.episodeNumber}
+                </div>
+              )}
+            </div>
           </button>
 
-          {/* Bouton Cast TV + Badge HD/4K à l'extrême droite */}
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 shrink-0">
             <button
               type="button"
               onClick={(e) => {
                 e.stopPropagation();
                 setIsCastModalOpen(true);
               }}
-              className="flex items-center gap-1 px-2.5 py-1 rounded-full bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-400/50 text-emerald-300 text-[11px] font-bold active:scale-95 transition-all cursor-pointer"
+              className="flex items-center gap-1 px-2.5 py-1 rounded-md bg-white/10 hover:bg-white/20 backdrop-blur-sm text-white text-[11px] font-semibold active:scale-95 transition-all cursor-pointer"
               title="Caster sur votre TV"
             >
               <Cast className="w-3.5 h-3.5" />
               <span>TV</span>
             </button>
             <div
-              className={`px-2 py-0.5 rounded bg-black/70 font-black text-[11px] shadow-md transition-colors ${
+              className={`px-1.5 py-0.5 rounded text-[10px] font-black tracking-wider ${
                 isVip
-                  ? 'border border-amber-400/90 text-amber-300 shadow-amber-500/25'
-                  : 'border border-emerald-500/80 text-emerald-400 shadow-emerald-500/20'
+                  ? 'bg-amber-400/20 border border-amber-400/80 text-amber-300'
+                  : 'bg-white/10 border border-white/25 text-white/90'
               }`}
             >
               {isVip ? '4K' : 'HD'}
@@ -1911,33 +1917,32 @@ export const MediaDetailScreen: React.FC<MediaDetailScreenProps> = ({
           </div>
         </div>
 
-        {/* CONTRÔLES CENTRAUX : -10s | PLAY / PAUSE | +10s (SEUL LE BOUTON CENTRAL MET EN PAUSE) */}
+        {/* CONTRÔLES CENTRAUX STYLE NETFLIX : -10s | PLAY / PAUSE | +10s */}
         {!isAdActive && (
           <div
             className={`absolute inset-0 flex items-center justify-center z-25 pointer-events-none transition-opacity duration-200 ${
               !hasStarted || isUserPaused || isResolvingStream || isBuffering || !isPlaying || showControls
-                ? 'opacity-100'
+                ? 'opacity-100 bg-black/30'
                 : 'opacity-0'
             }`}
           >
             {hasStarted && !isUserPaused && (isResolvingStream || isBuffering) ? (
               <div className="flex flex-col items-center gap-2">
-                <div className="w-12 h-12 rounded-full border-4 border-cyan-500/20 border-t-cyan-400 animate-spin" />
-                <span className="text-xs text-cyan-300 font-semibold animate-pulse">Chargement de la vidéo...</span>
+                <div className="w-11 h-11 rounded-full border-[3px] border-white/15 border-t-[#E50914] animate-spin" />
               </div>
             ) : (
-              <div className="flex items-center gap-6 pointer-events-auto">
+              <div className="flex items-center gap-8 sm:gap-12 pointer-events-auto">
                 {hasStarted && (
                   <button
                     onClick={(e) => {
                       e.stopPropagation();
                       handleSkipSeconds(-10);
                     }}
-                    className="flex flex-col items-center justify-center w-11 h-11 rounded-full bg-black/60 backdrop-blur-sm text-white border border-white/15 hover:bg-black/80 active:scale-90 transition-transform"
+                    className="flex flex-col items-center justify-center w-12 h-12 rounded-full bg-black/35 hover:bg-black/55 backdrop-blur-xs text-white active:scale-90 transition-transform cursor-pointer"
                     title="Reculer de 10s"
                   >
-                    <RotateCcw className="w-4 h-4" />
-                    <span className="text-[9px] font-black leading-none mt-0.5">-10s</span>
+                    <RotateCcw className="w-5 h-5" />
+                    <span className="text-[9px] font-bold leading-none mt-0.5">10</span>
                   </button>
                 )}
 
@@ -1946,13 +1951,13 @@ export const MediaDetailScreen: React.FC<MediaDetailScreenProps> = ({
                     e.stopPropagation();
                     togglePlayPause();
                   }}
-                  className="w-14 h-14 sm:w-16 sm:h-16 rounded-full bg-gradient-to-tr from-[#00d2ff] via-[#00f2fe] to-[#10b981] hover:brightness-110 text-black flex items-center justify-center shadow-[0_0_25px_rgba(0,210,255,0.6)] active:scale-90 transition-transform cursor-pointer border-none"
+                  className="w-16 h-16 sm:w-[70px] sm:h-[70px] rounded-full bg-white/18 hover:bg-white/28 backdrop-blur-md border border-white/30 text-white flex items-center justify-center shadow-2xl active:scale-90 transition-all cursor-pointer"
                   title={isPlaying ? 'Mettre en pause' : 'Lancer la lecture'}
                 >
                   {hasStarted && isPlaying && !isUserPaused ? (
-                    <Pause className="w-7 h-7 sm:w-8 sm:h-8 fill-current" />
+                    <Pause className="w-8 h-8 fill-current" />
                   ) : (
-                    <Play className="w-7 h-7 sm:w-8 sm:h-8 fill-current ml-1" />
+                    <Play className="w-8 h-8 fill-current ml-1" />
                   )}
                 </button>
 
@@ -1962,11 +1967,11 @@ export const MediaDetailScreen: React.FC<MediaDetailScreenProps> = ({
                       e.stopPropagation();
                       handleSkipSeconds(10);
                     }}
-                    className="flex flex-col items-center justify-center w-11 h-11 rounded-full bg-black/60 backdrop-blur-sm text-white border border-white/15 hover:bg-black/80 active:scale-90 transition-transform"
+                    className="flex flex-col items-center justify-center w-12 h-12 rounded-full bg-black/35 hover:bg-black/55 backdrop-blur-xs text-white active:scale-90 transition-transform cursor-pointer"
                     title="Avancer de 10s"
                   >
-                    <RotateCw className="w-4 h-4" />
-                    <span className="text-[9px] font-black leading-none mt-0.5">+10s</span>
+                    <RotateCw className="w-5 h-5" />
+                    <span className="text-[9px] font-bold leading-none mt-0.5">10</span>
                   </button>
                 )}
               </div>
@@ -1974,42 +1979,83 @@ export const MediaDetailScreen: React.FC<MediaDetailScreenProps> = ({
           </div>
         )}
 
-        {/* BANDE INFÉRIEURE DU LECTEUR : TIMER + TIMELINE + BOUTON PLEIN ÉCRAN AGRANDIR */}
+        {/* BANDE INFÉRIEURE STYLE NETFLIX : TIMELINE ROUGE + VITESSE + ÉPISODE SUIVANT + PLEIN ÉCRAN */}
         <div
-          className={`absolute bottom-0 inset-x-0 p-2.5 sm:p-3 bg-gradient-to-t from-black via-black/80 to-transparent z-30 flex items-center gap-2.5 transition-opacity duration-300 ${
+          className={`absolute bottom-0 inset-x-0 px-3 pt-6 pb-2.5 bg-gradient-to-t from-black/95 via-black/65 to-transparent z-30 space-y-1.5 transition-opacity duration-300 ${
             showControls || !hasStarted ? 'opacity-100 pointer-events-auto' : 'opacity-0 pointer-events-none'
           }`}
         >
-          {/* Timer: 00:00 / 00:01 */}
-          <span className="text-[11px] font-mono font-bold text-slate-200 tracking-tight shrink-0 drop-shadow">
-            {formatTime(currentTime)} / {formatTime(duration || 60)}
-          </span>
-
-          {/* Progress Timeline */}
-          <div className="relative flex-1 flex items-center">
-            <input
-              type="range"
-              min={0}
-              max={duration || 60}
-              step={0.1}
-              value={currentTime}
-              onChange={handleSeek}
-              className="w-full h-1 bg-white/25 rounded-lg appearance-none cursor-pointer accent-[#00d2ff]"
-            />
+          {/* Timeline Netflix */}
+          <div className="flex items-center gap-2.5">
+            <span className="text-[10.5px] font-mono font-semibold text-white/90 shrink-0 tabular-nums">
+              {formatTime(currentTime)}
+            </span>
+            <div className="relative flex-1 h-4 flex items-center group">
+              <div className="w-full h-[3px] group-hover:h-[5px] transition-all rounded-full bg-white/25 overflow-hidden">
+                <div
+                  className="h-full bg-[#E50914] rounded-full"
+                  style={{ width: `${Math.min(100, (currentTime / Math.max(1, duration || 60)) * 100)}%` }}
+                />
+              </div>
+              <input
+                type="range"
+                min={0}
+                max={duration || 60}
+                step={0.1}
+                value={currentTime}
+                onChange={handleSeek}
+                className="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
+              />
+            </div>
+            <span className="text-[10.5px] font-mono font-semibold text-white/75 shrink-0 tabular-nums">
+              -{formatTime(Math.max(0, (duration || 60) - currentTime))}
+            </span>
           </div>
 
-          {/* Bouton Agrandir / Plein Écran (Bascule en format paysage TV) */}
-          <button
-            onClick={toggleFullscreen}
-            className="p-1 rounded text-white/90 hover:text-white active:scale-90 transition-transform shrink-0"
-            title={isFullscreen ? 'Réduire' : 'Agrandir en plein écran paysage'}
-          >
-            {isFullscreen ? (
-              <Minimize className="w-4 h-4 drop-shadow" />
-            ) : (
-              <Maximize className="w-4 h-4 drop-shadow" />
-            )}
-          </button>
+          {/* Barre d'actions rapide Netflix */}
+          <div className="flex items-center justify-between pt-0.5">
+            <div className="flex items-center gap-3">
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  const speeds = [1, 1.25, 1.5, 2];
+                  const nextSpeed = speeds[(speeds.indexOf(playbackRate) + 1) % speeds.length];
+                  setPlaybackRate(nextSpeed);
+                  if (videoRef.current) videoRef.current.playbackRate = nextSpeed;
+                }}
+                className="px-2 py-0.5 rounded bg-white/10 hover:bg-white/20 text-[10.5px] font-bold text-white/90 cursor-pointer active:scale-95 transition-all"
+              >
+                Vitesse {playbackRate}x
+              </button>
+
+              {nextEpisodeTarget && (
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    playNextEpisodeNow();
+                  }}
+                  className="flex items-center gap-1 px-2 py-0.5 rounded bg-white/10 hover:bg-white/20 text-[10.5px] font-bold text-white/95 cursor-pointer active:scale-95 transition-all"
+                >
+                  <span>Ép. suivant</span>
+                  <ChevronRight className="w-3 h-3" />
+                </button>
+              )}
+            </div>
+
+            <button
+              onClick={toggleFullscreen}
+              className="p-1 rounded text-white/90 hover:text-white active:scale-90 transition-transform shrink-0 cursor-pointer"
+              title={isFullscreen ? 'Réduire' : 'Plein écran paysage'}
+            >
+              {isFullscreen ? (
+                <Minimize className="w-4 h-4 drop-shadow" />
+              ) : (
+                <Maximize className="w-4 h-4 drop-shadow" />
+              )}
+            </button>
+          </div>
         </div>
 
         {/* VAST PRE-ROLL / MID-ROLL / POST-ROLL VIDEO (HILLTOPADS MAINSTREAM) */}
@@ -2446,8 +2492,6 @@ export const MediaDetailScreen: React.FC<MediaDetailScreenProps> = ({
             <span>{media.rating ? media.rating.toString().replace('.', ',') : '8,5'}</span>
           </div>
           <span className="text-slate-600">|</span>
-          <span className="text-slate-300">{media.year || 2026}</span>
-          <span className="text-slate-600">|</span>
           <span className="text-slate-300">{media.genres?.[0] || 'Action'}</span>
           <span className="text-slate-600">|</span>
           <span className="text-slate-300">
@@ -2793,7 +2837,8 @@ export const MediaDetailScreen: React.FC<MediaDetailScreenProps> = ({
                             {item.title}
                           </h4>
                           <p className="text-[9.5px] text-slate-400 line-clamp-1 mt-0.5">
-                            {item.year || 2024} • {item.genres?.[0] || 'Film'}
+                            {item.genres?.find((g) => g && !/^(vf|vostfr|hd|4k|streaming)$/i.test(g.trim())) ||
+                        (item.category === 'anime' ? 'Animé' : item.type === 'series' ? 'Série' : 'Film')}
                           </p>
                         </div>
                       </div>

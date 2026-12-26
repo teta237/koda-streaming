@@ -71,11 +71,15 @@ export const MediaPosterCard: React.FC<MediaPosterCardProps> = React.memo(({ ite
         )}
       </div>
 
-      {/* Title Below Poster */}
-      <div className="mt-1.5 px-0.5">
+      {/* Title & Category Below Poster (Release year hidden) */}
+      <div className="mt-1.5 px-0.5 space-y-0.5">
         <h4 className="text-[11px] font-semibold text-slate-100 line-clamp-1 group-hover:text-cyan-400 transition-colors">
           {item.title}
         </h4>
+        <p className="text-[9.5px] font-medium text-slate-400 line-clamp-1">
+          {item.genres?.find((g) => g && !/^(vf|vostfr|hd|4k|streaming)$/i.test(g.trim())) ||
+            (item.category === 'anime' ? 'Animé' : item.type === 'series' ? 'Série' : 'Film')}
+        </p>
       </div>
     </div>
   );
