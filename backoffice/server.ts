@@ -15305,71 +15305,91 @@ app.post('/api/search-source', async (req, res) => {
 
       const fetchCategoryPage = async (pNum: number): Promise<number> => {
         let foundInPage = 0;
+        const extractShortBlocks = (htmlStr: string) =>
+          htmlStr.split(/<div\s+class=["']short["'][^>]*>/i).slice(1).map((b) => b.slice(0, 3500));
+
         try {
           if (isExplicitSeries) {
-            const seriesGenreUrl = cleanSlug === 'series'
-              ? `https://french-stream.net/series/page/${pNum}/`
+            const altSlug = cleanSlug.endsWith('s') ? cleanSlug.slice(0, -1) : cleanSlug;
+            const seriesUrls = cleanSlug === 'series'
+              ? [`https://french-stream.net/s-tv/page/${pNum}/`, `https://french-stream.net/series/page/${pNum}/`]
               : (cleanSlug === 'vf' || cleanSlug === 'series-vf'
-                ? `https://french-stream.net/series/series-vf/page/${pNum}/`
+                ? [`https://french-stream.net/s-tv/series-vf/page/${pNum}/`, `https://french-stream.net/series/series-vf/page/${pNum}/`]
                 : (cleanSlug === 'vostfr' || cleanSlug === 'series-vostfr'
-                  ? `https://french-stream.net/series/series-vostfr/page/${pNum}/`
-                  : `https://french-stream.net/series/${cleanSlug}/page/${pNum}/`));
+                  ? [`https://french-stream.net/s-tv/series-vostfr/page/${pNum}/`, `https://french-stream.net/series/series-vostfr/page/${pNum}/`]
+                  : [
+                      `https://french-stream.net/s-tv/${altSlug}/page/${pNum}/`,
+                      `https://french-stream.net/s-tv/${cleanSlug}/page/${pNum}/`,
+                      `https://french-stream.net/series/${cleanSlug}/page/${pNum}/`,
+                    ]));
 
-            let html = await fetchFromFS(seriesGenreUrl).catch(() => '');
-            if ((!html || html.length < 500) && pNum <= 3) {
-              const altSlug = cleanSlug.endsWith('s') ? cleanSlug.slice(0, -1) : `${cleanSlug}s`;
-              html = await fetchFromFS(`https://french-stream.net/series/${altSlug}/page/${pNum}/`).catch(() => '');
+            let html = '';
+            for (const u of seriesUrls) {
+              const candHtml = await fetchFromFS(u).catch(() => '');
+              if (candHtml && candHtml.length > 500 && /class=["']short["']/i.test(candHtml)) {
+                html = candHtml;
+                break;
+              }
             }
-            if ((!html || html.length < 500) && pNum <= 3) {
-              html = await fetchFromFS(`https://french-stream.net/series/series-${cleanSlug}/page/${pNum}/`).catch(() => '');
-            }
-            if (html && html.length > 500) {
-              const shorts = [...html.matchAll(/<div class=["']short["']>([\s\S]*?)<\/div>\s*<\/div>\s*<\/div>/gi)];
+            if (html) {
+              const shorts = extractShortBlocks(html);
               foundInPage += shorts.length;
               for (const s of shorts) {
                 if (results.length >= maxResults) break;
-                addCandidate(s[1], 'series', true);
+                addCandidate(s, 'series', true);
               }
             }
           } else if (isExplicitMovie) {
-            const movieGenreUrl = cleanSlug === 'films'
-              ? `https://french-stream.net/films/page/${pNum}/`
-              : `https://french-stream.net/films/${cleanSlug}/page/${pNum}/`;
+            const altSlug = cleanSlug.endsWith('s') ? cleanSlug.slice(0, -1) : cleanSlug;
+            const movieUrls = cleanSlug === 'films'
+              ? [`https://french-stream.net/films/page/${pNum}/`]
+              : [
+                  `https://french-stream.net/films/${cleanSlug}/page/${pNum}/`,
+                  `https://french-stream.net/films/${altSlug}/page/${pNum}/`,
+                ];
 
-            let html = await fetchFromFS(movieGenreUrl).catch(() => '');
-            if ((!html || html.length < 500) && pNum <= 3) {
-              const altSlug = cleanSlug.endsWith('s') ? cleanSlug.slice(0, -1) : `${cleanSlug}s`;
-              html = await fetchFromFS(`https://french-stream.net/films/${altSlug}/page/${pNum}/`).catch(() => '');
+            let html = '';
+            for (const u of movieUrls) {
+              const candHtml = await fetchFromFS(u).catch(() => '');
+              if (candHtml && candHtml.length > 500 && /class=["']short["']/i.test(candHtml)) {
+                html = candHtml;
+                break;
+              }
             }
-            if (html && html.length > 500) {
-              const shorts = [...html.matchAll(/<div class=["']short["']>([\s\S]*?)<\/div>\s*<\/div>\s*<\/div>/gi)];
+            if (html) {
+              const shorts = extractShortBlocks(html);
               foundInPage += shorts.length;
               for (const s of shorts) {
                 if (results.length >= maxResults) break;
-                addCandidate(s[1], 'films', false);
+                addCandidate(s, 'films', false);
               }
             }
           } else {
-            const movieUrl = `https://french-stream.net/films/${cleanSlug}/page/${pNum}/`;
-            const seriesUrl = `https://french-stream.net/series/${cleanSlug}/page/${pNum}/`;
+            const altSlug = cleanSlug.endsWith('s') ? cleanSlug.slice(0, -1) : cleanSlug;
+            const movieUrl = cleanSlug === 'films'
+              ? `https://french-stream.net/films/page/${pNum}/`
+              : `https://french-stream.net/films/${cleanSlug}/page/${pNum}/`;
+            const seriesUrl = cleanSlug === 'series'
+              ? `https://french-stream.net/s-tv/page/${pNum}/`
+              : `https://french-stream.net/s-tv/${altSlug}/page/${pNum}/`;
             const [mHtml, sHtml] = await Promise.all([
               fetchFromFS(movieUrl).catch(() => ''),
               fetchFromFS(seriesUrl).catch(() => '')
             ]);
             if (mHtml && mHtml.length > 500) {
-              const shorts = [...mHtml.matchAll(/<div class=["']short["']>([\s\S]*?)<\/div>\s*<\/div>\s*<\/div>/gi)];
+              const shorts = extractShortBlocks(mHtml);
               foundInPage += shorts.length;
               for (const s of shorts) {
                 if (results.length >= maxResults) break;
-                addCandidate(s[1], 'films', false);
+                addCandidate(s, 'films', false);
               }
             }
             if (sHtml && sHtml.length > 500) {
-              const shorts = [...sHtml.matchAll(/<div class=["']short["']>([\s\S]*?)<\/div>\s*<\/div>\s*<\/div>/gi)];
+              const shorts = extractShortBlocks(sHtml);
               foundInPage += shorts.length;
               for (const s of shorts) {
                 if (results.length >= maxResults) break;
-                addCandidate(s[1], 'series', true);
+                addCandidate(s, 'series', true);
               }
             }
           }
