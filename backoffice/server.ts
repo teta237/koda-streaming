@@ -13623,6 +13623,23 @@ async function resolveStreamFromEmbed(rawEmbedUrl: string): Promise<{ streamUrl:
     }
   }
 
+  // ✅ EPORNER → extract direct MP4 (1080p/720p/480p) via official embed XHR
+  if (host.includes('eporner.com') || /eporner\.com\/(?:embed\/|video-|hd-porn\/)/i.test(embedUrl)) {
+    const epRes = await extractEpornerDirectStream(embedUrl).catch(() => null);
+    if (epRes?.streamUrl) {
+      const resolved: any = {
+        streamUrl: epRes.streamUrl,
+        mp4Url: epRes.mp4Url || epRes.streamUrl,
+        proxyUrl: epRes.proxyUrl,
+        type: 'mp4',
+        host: 'eporner',
+        headers: epRes.headers,
+      };
+      streamResolutionCache.set(embedUrl, { ...resolved, expiresAt: now + 1800000 });
+      return resolved;
+    }
+  }
+
   // ✅ PORNHUB → extract direct HLS (.m3u8) / MP4 from embed or view_video page
   if (host.includes('pornhub.com') || /pornhub\.com\/(?:embed\/|view_video\.php)/i.test(embedUrl)) {
     const phRes = await extractPornhubDirectStream(embedUrl).catch(() => null);
@@ -19947,14 +19964,116 @@ app.get('/api/adult/similar/:id', (req, res) => {
   });
 });
 
+const EPORNER_DEFAULT_CATEGORIES: AdultCategoryRecord[] = [
+  { slug: 'amateur', label: 'Amateur', path: 'amateur', thumbnail: '' },
+  { slug: 'milf', label: 'MILF', path: 'milf', thumbnail: '' },
+  { slug: 'latina', label: 'Latina', path: 'latina', thumbnail: '' },
+  { slug: 'ebony', label: 'Ébène / Ebony', path: 'ebony', thumbnail: '' },
+  { slug: 'asian', label: 'Asiatique', path: 'asian', thumbnail: '' },
+  { slug: 'anal', label: 'Anal', path: 'anal', thumbnail: '' },
+  { slug: 'big_tits', label: 'Gros Seins', path: 'big tits', thumbnail: '' },
+  { slug: 'big_ass', label: 'Gros Cul', path: 'big ass', thumbnail: '' },
+  { slug: 'blonde', label: 'Blonde', path: 'blonde', thumbnail: '' },
+  { slug: 'brunette', label: 'Brune', path: 'brunette', thumbnail: '' },
+  { slug: 'french', label: 'Français', path: 'french', thumbnail: '' },
+  { slug: 'arab', label: 'Arabe / Beurette', path: 'arab', thumbnail: '' },
+  { slug: 'threesome', label: 'Plan à 3', path: 'threesome', thumbnail: '' },
+  { slug: 'lesbian', label: 'Lesbienne', path: 'lesbian', thumbnail: '' },
+  { slug: 'creampie', label: 'Creampie', path: 'creampie', thumbnail: '' },
+  { slug: 'blowjob', label: 'Fellation', path: 'blowjob', thumbnail: '' },
+  { slug: 'hardcore', label: 'Hardcore', path: 'hardcore', thumbnail: '' },
+  { slug: 'pov', label: 'POV', path: 'pov', thumbnail: '' },
+  { slug: 'mature', label: 'Mature', path: 'mature', thumbnail: '' },
+  { slug: 'interracial', label: 'Interracial', path: 'interracial', thumbnail: '' },
+  { slug: 'massage', label: 'Massage', path: 'massage', thumbnail: '' },
+  { slug: 'bbw', label: 'Ronde / BBW', path: 'bbw', thumbnail: '' },
+  { slug: 'lingerie', label: 'Lingerie', path: 'lingerie', thumbnail: '' },
+  { slug: '4k', label: '4K Ultra HD', path: '4k', thumbnail: '' },
+  { slug: '60fps', label: '60 FPS HD', path: '60fps', thumbnail: '' },
+  { slug: 'homemade', label: 'Fait Maison', path: 'homemade', thumbnail: '' },
+  { slug: 'public', label: 'Public / Extérieur', path: 'public', thumbnail: '' },
+  { slug: 'squirt', label: 'Squirt', path: 'squirt', thumbnail: '' },
+];
+
+function computeEpornerCategoriesWithStats(): Array<AdultCategoryRecord & { videoCount: number }> {
+  const catalog = readAdultCatalog().filter((v) => v.source === 'eporner' || v.id.startsWith('ep-') || /eporner\.com/i.test(v.sourceUrl || ''));
+  return EPORNER_DEFAULT_CATEGORIES.map((c) => {
+    const matching = catalog.filter(
+      (v) => v.categorySlug === c.slug || (Array.isArray(v.categories) && v.categories.includes(c.slug))
+    );
+    return {
+      ...c,
+      thumbnail: matching[0]?.thumbnail || c.thumbnail || '',
+      videoCount: matching.length,
+    };
+  });
+}
+
+async function extractEpornerDirectStream(videoUrl: string) {
+  const idMatch =
+    videoUrl.match(/eporner\.com\/embed\/([a-zA-Z0-9]+)/i) ||
+    videoUrl.match(/eporner\.com\/(?:video|hd-porn)[-/]([a-zA-Z0-9]+)/i);
+  const vidId = idMatch?.[1] || '';
+  if (!vidId) throw new Error('ID vidéo Eporner introuvable');
+  const embedUrl = `https://www.eporner.com/embed/${vidId}/`;
+  const resp = await fetch(embedUrl, {
+    headers: { 'User-Agent': XV_UA, Referer: 'https://www.eporner.com/' },
+    signal: AbortSignal.timeout(15000),
+  });
+  if (!resp.ok) throw new Error(`Eporner embed HTTP ${resp.status}`);
+  const html = await resp.text();
+  const vid = html.match(/EP\.video\.player\.vid\s*=\s*['"]([^'"]+)['"]/)?.[1] || vidId;
+  const hash = html.match(/EP\.video\.player\.hash\s*=\s*['"]([^'"]+)['"]/)?.[1] || '';
+  if (!hash || hash.length < 32) throw new Error('Hash vidéo Eporner introuvable');
+  const b36 = [0, 8, 16, 24].map((i) => parseInt(hash.slice(i, i + 8), 16).toString(36)).join('');
+  const xhrUrl = `https://www.eporner.com/xhr/video/${vid}?hash=${b36}&domain=www.eporner.com&fallback=false&embed=true&supportedFormats=mp4`;
+  const xr = await fetch(xhrUrl, {
+    headers: { 'User-Agent': XV_UA, Referer: embedUrl },
+    signal: AbortSignal.timeout(15000),
+  });
+  if (!xr.ok) throw new Error(`Eporner XHR HTTP ${xr.status}`);
+  const xd: any = await xr.json();
+  const mp4Map = xd?.sources?.mp4 || {};
+  const entries = Object.entries(mp4Map) as Array<[string, any]>;
+  if (entries.length === 0) throw new Error('Aucun flux MP4 Eporner disponible');
+  // Prefer 720p HD or 1080p HD for fast smooth streaming
+  const preferred =
+    entries.find(([k]) => /720p/i.test(k)) ||
+    entries.find(([k]) => /1080p/i.test(k)) ||
+    entries.find(([k]) => /480p/i.test(k)) ||
+    entries[0];
+  const mp4Url = String(preferred[1]?.src || '').trim();
+  if (!mp4Url) throw new Error('URL MP4 Eporner vide');
+  return {
+    streamUrl: mp4Url,
+    mp4Url,
+    type: 'mp4' as const,
+    headers: { Referer: 'https://www.eporner.com/' },
+    proxyUrl: `/api/proxy-stream?url=${encodeURIComponent(mp4Url)}&referer=${encodeURIComponent('https://www.eporner.com/')}`,
+  };
+}
+
 app.get('/api/adult/stream-url', async (req, res) => {
   const targetUrl = String(req.query.url || '').trim();
   const isPh = /pornhub\.com\/(?:embed\/|view_video\.php)/i.test(targetUrl);
   const isXv = /xvideos\.com\/(?:embedframe|video)/i.test(targetUrl);
-  if (!targetUrl || (!isPh && !isXv)) {
-    return res.status(400).json({ success: false, error: 'URL iFrame / vidéo XVideos ou Pornhub invalide' });
+  const isEp = /eporner\.com\/(?:embed\/|video-|hd-porn\/)/i.test(targetUrl);
+  if (!targetUrl || (!isPh && !isXv && !isEp)) {
+    return res.status(400).json({ success: false, error: 'URL vidéo XVideos, Eporner ou Pornhub invalide' });
   }
   try {
+    if (isEp) {
+      const info = await extractEpornerDirectStream(targetUrl);
+      return res.json({
+        success: true,
+        streamUrl: info.streamUrl,
+        mp4Url: info.mp4Url,
+        type: info.type,
+        host: 'eporner',
+        headers: info.headers,
+        proxyUrl: info.proxyUrl,
+      });
+    }
     if (isPh) {
       const info = await extractPornhubDirectStream(targetUrl);
       return res.json({
@@ -20159,18 +20278,22 @@ app.get('/api/adult/admin/overview', (_req, res) => {
   const config = readAdultConfig();
   const categories = computeAdultCategoriesWithStats();
   const pornhubCategories = computePornhubCategoriesWithStats();
+  const epornerCategories = computeEpornerCategoriesWithStats();
   const videos = readAdultCatalog();
   const pornhubCount = videos.filter((v) => v.source === 'pornhub' || /pornhub\.com/i.test(v.sourceUrl || '')).length;
-  const xvideosCount = videos.length - pornhubCount;
+  const epornerCount = videos.filter((v) => v.source === 'eporner' || v.id.startsWith('ep-') || /eporner\.com/i.test(v.sourceUrl || '')).length;
+  const xvideosCount = Math.max(0, videos.length - pornhubCount - epornerCount);
   res.json({
     success: true,
     config,
     categories,
     pornhubCategories,
+    epornerCategories,
     videos,
     stats: {
       totalVideos: videos.length,
       xvideosCount,
+      epornerCount,
       pornhubCount,
       totalCategories: categories.length,
       populatedCategories: categories.filter((c) => (c.videoCount || 0) > 0).length,
@@ -20483,7 +20606,8 @@ app.post('/api/adult/admin/scrape-videos', async (req, res) => {
       page = 0,
     } = req.body || {};
 
-    const cleanSource: 'xvideos' | 'pornhub' = source === 'pornhub' ? 'pornhub' : 'xvideos';
+    const cleanSource: 'xvideos' | 'pornhub' | 'eporner' =
+      source === 'pornhub' ? 'pornhub' : source === 'eporner' ? 'eporner' : 'xvideos';
     const cleanQuery = String(query || '').trim();
     const pageNum = Math.max(0, Number(page) || 0);
     if (cleanQuery && !isSafeAdultText(cleanQuery)) {
@@ -20497,6 +20621,46 @@ app.post('/api/adult/admin/scrape-videos', async (req, res) => {
     let lastErr = '';
     const phCacheKey = `${cleanQuery || categoryPath}:p${pageNum}`;
 
+    if (cleanSource === 'eporner') {
+      const epPage = pageNum + 1;
+      const searchQ = cleanQuery || String(categoryPath || categorySlug || 'amateur').replace(/^\/+/, '').replace(/[-_]+/g, ' ').trim();
+      const epUrl = `https://www.eporner.com/api/v2/video/search/?query=${encodeURIComponent(searchQ)}&per_page=30&page=${epPage}&thumbsize=big&order=top-weekly&format=json`;
+      try {
+        const er = await fetch(epUrl, {
+          headers: { 'User-Agent': XV_UA, Accept: 'application/json' },
+          signal: AbortSignal.timeout(20000),
+        });
+        if (!er.ok) {
+          lastErr = `Eporner API HTTP ${er.status}`;
+        } else {
+          const ed: any = await er.json();
+          const rawVids: any[] = Array.isArray(ed?.videos) ? ed.videos : [];
+          const nowIso = new Date().toISOString();
+          parsed = rawVids
+            .filter((v) => v && v.id && v.title && isSafeAdultText(`${v.title} ${v.keywords || ''}`))
+            .map((v) => ({
+              id: `ep-${v.id}`,
+              sourceId: String(v.id),
+              title: decodeHtmlEntities(String(v.title)).replace(/\s+/g, ' ').trim(),
+              thumbnail: String(v.default_thumb?.src || v.thumbs?.[0]?.src || ''),
+              duration: String(v.length_min || '10:00'),
+              quality: Number(v.views || 0) > 50000 ? 'HD' : 'HD',
+              categorySlug: categorySlug || 'amateur',
+              categoryLabel: categoryLabel || 'Amateur',
+              categories: [categorySlug || 'amateur'],
+              sourceUrl: String(v.url || `https://www.eporner.com/embed/${v.id}/`),
+              iframeUrl: String(v.embed || `https://www.eporner.com/embed/${v.id}/`),
+              source: 'eporner' as any,
+              isPublished: true,
+              views: Number(v.views || 0),
+              addedAt: nowIso,
+            }));
+        }
+      } catch (err: any) {
+        lastErr = err?.message || 'Erreur API Eporner';
+      }
+    }
+
     if (cleanSource === 'pornhub') {
       const cachedPage = pornhubPageCache.get(phCacheKey);
       if (cachedPage && cachedPage.expiresAt > Date.now() && cachedPage.data.length > 0) {
@@ -20509,7 +20673,7 @@ app.post('/api/adult/admin/scrape-videos', async (req, res) => {
       }
     }
 
-    if (parsed.length === 0) {
+    if (parsed.length === 0 && cleanSource !== 'eporner') {
       const urlsToTry: string[] = [];
       if (cleanSource === 'pornhub') {
         const phPage = pageNum + 1;

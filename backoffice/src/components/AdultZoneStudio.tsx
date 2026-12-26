@@ -53,7 +53,7 @@ interface AdultZoneStudioProps {
 
 export const AdultZoneStudio: React.FC<AdultZoneStudioProps> = ({ showToast }) => {
   const [subTab, setSubTab] = useState<'scraper' | 'catalog' | 'categories'>('scraper');
-  const [activeSource, setActiveSource] = useState<'xvideos' | 'pornhub'>('xvideos');
+  const [activeSource, setActiveSource] = useState<'xvideos' | 'eporner' | 'pornhub'>('xvideos');
   const [enabled, setEnabled] = useState<boolean>(true);
   const [proOnly, setProOnly] = useState<boolean>(false);
   const [freeVideoLimit, setFreeVideoLimit] = useState<number>(3);
@@ -65,6 +65,7 @@ export const AdultZoneStudio: React.FC<AdultZoneStudioProps> = ({ showToast }) =
   const [blurThumbnails, setBlurThumbnails] = useState<boolean>(true);
   const [categories, setCategories] = useState<AdultCategory[]>([]);
   const [pornhubCategories, setPornhubCategories] = useState<AdultCategory[]>([]);
+  const [epornerCategories, setEpornerCategories] = useState<AdultCategory[]>([]);
   const [catalogVideos, setCatalogVideos] = useState<AdultVideo[]>([]);
   const [loadingOverview, setLoadingOverview] = useState<boolean>(true);
 
@@ -110,16 +111,23 @@ export const AdultZoneStudio: React.FC<AdultZoneStudioProps> = ({ showToast }) =
     error?: string;
   } | null>(null);
 
-  const activeCategories = activeSource === 'pornhub' ? pornhubCategories : categories;
+  const activeCategories =
+    activeSource === 'pornhub'
+      ? pornhubCategories
+      : activeSource === 'eporner'
+        ? epornerCategories
+        : categories;
 
   const sourceStats = useMemo(() => {
     let ph = 0;
+    let ep = 0;
     let xv = 0;
     for (const v of catalogVideos) {
       if (v.source === 'pornhub' || /pornhub\.com/i.test(v.sourceUrl || '')) ph += 1;
+      else if (v.source === 'eporner' || v.id?.startsWith('ep-') || /eporner\.com/i.test(v.sourceUrl || '')) ep += 1;
       else xv += 1;
     }
-    return { xv, ph };
+    return { xv, ep, ph };
   }, [catalogVideos]);
 
   const loadOverview = async (autoSelectFirst = false) => {
@@ -135,9 +143,15 @@ export const AdultZoneStudio: React.FC<AdultZoneStudioProps> = ({ showToast }) =
         if (data.config?.proMessage) setProMessage(data.config.proMessage);
         setCategories(data.categories || []);
         setPornhubCategories(data.pornhubCategories || []);
+        setEpornerCategories(data.epornerCategories || []);
         setCatalogVideos(data.videos || []);
         if (autoSelectFirst && !selectedCat) {
-          const list = activeSource === 'pornhub' ? data.pornhubCategories : data.categories;
+          const list =
+            activeSource === 'pornhub'
+              ? data.pornhubCategories
+              : activeSource === 'eporner'
+                ? data.epornerCategories
+                : data.categories;
           if (list?.length > 0) setSelectedCat(list[0]);
         }
       }
@@ -152,7 +166,7 @@ export const AdultZoneStudio: React.FC<AdultZoneStudioProps> = ({ showToast }) =
     loadOverview(true);
   }, []);
 
-  const handleSwitchSource = (src: 'xvideos' | 'pornhub') => {
+  const handleSwitchSource = (src: 'xvideos' | 'eporner' | 'pornhub') => {
     if (src === activeSource) return;
     setActiveSource(src);
     setScrapedResults([]);
@@ -160,7 +174,7 @@ export const AdultZoneStudio: React.FC<AdultZoneStudioProps> = ({ showToast }) =
     setScrapePage(0);
     setHasNextPage(false);
     setSearchQuery('');
-    const list = src === 'pornhub' ? pornhubCategories : categories;
+    const list = src === 'pornhub' ? pornhubCategories : src === 'eporner' ? epornerCategories : categories;
     setSelectedCat(list[0] || null);
   };
 
@@ -341,8 +355,10 @@ export const AdultZoneStudio: React.FC<AdultZoneStudioProps> = ({ showToast }) =
     const defaultCat =
       src === 'pornhub'
         ? { slug: 'amateur', label: 'Amateur', path: '/video?c=3', thumbnail: '' }
-        : { slug: 'amateur', label: 'Amateur', path: '/c/Amateur-65', thumbnail: '' };
-    const list = src === 'pornhub' ? pornhubCategories : categories;
+        : src === 'eporner'
+          ? { slug: 'amateur', label: 'Amateur', path: 'amateur', thumbnail: '' }
+          : { slug: 'amateur', label: 'Amateur', path: '/c/Amateur-65', thumbnail: '' };
+    const list = src === 'pornhub' ? pornhubCategories : src === 'eporner' ? epornerCategories : categories;
     try {
       const activeCat = cat || selectedCat || list[0] || defaultCat;
       const res = await fetch('/api/adult/admin/scrape-videos', {
@@ -808,6 +824,17 @@ export const AdultZoneStudio: React.FC<AdultZoneStudioProps> = ({ showToast }) =
                   }`}
                 >
                   XVideos.com ({sourceStats.xv})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleSwitchSource('eporner')}
+                  className={`px-3.5 py-2 rounded-xl text-xs font-black border cursor-pointer transition-all ${
+                    activeSource === 'eporner'
+                      ? 'bg-emerald-500 text-black border-emerald-300 shadow-lg shadow-emerald-950/40'
+                      : 'bg-zinc-900 text-zinc-400 border-zinc-800 hover:text-white'
+                  }`}
+                >
+                  Eporner.com HD/4K ({sourceStats.ep})
                 </button>
                 <button
                   type="button"
