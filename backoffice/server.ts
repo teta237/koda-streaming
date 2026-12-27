@@ -16579,7 +16579,10 @@ app.post('/api/autopilot/start', async (req, res) => {
                 }
                 if (xr.ok) {
                   const html = await xr.text();
-                  const cards = parseXvideosCardsFromHtml(html, acat.slug, acat.label);
+                  const rawCards = parseXvideosCardsFromHtml(html, acat.slug, acat.label);
+                  const cards = acat.slug === '4k'
+                    ? rawCards.filter((c) => /4k|2160/i.test(String(c.quality || '')))
+                    : rawCards;
                   const fresh = cards.filter((c) => {
                     if (!hasValidPosterUrl(c.thumbnail)) {
                       autopilotState.skippedNoPoster++;
@@ -20483,17 +20486,27 @@ async function extractEpornerDirectStream(videoUrl: string) {
   const mp4Map = xd?.sources?.mp4 || {};
   const entries = Object.entries(mp4Map) as Array<[string, any]>;
   if (entries.length === 0) throw new Error('Aucun flux MP4 Eporner disponible');
-  // Prefer 720p HD or 1080p HD for fast smooth streaming
+  // Prefer true 2160p (4K) first when available, then 1440p, 1080p, 720p
   const preferred =
-    entries.find(([k]) => /720p/i.test(k)) ||
+    entries.find(([k]) => /2160p|4k/i.test(k)) ||
+    entries.find(([k]) => /1440p|2k/i.test(k)) ||
     entries.find(([k]) => /1080p/i.test(k)) ||
+    entries.find(([k]) => /720p/i.test(k)) ||
     entries.find(([k]) => /480p/i.test(k)) ||
     entries[0];
   const mp4Url = String(preferred[1]?.src || '').trim();
+  const actualQuality = /2160p|4k/i.test(preferred[0])
+    ? '4K'
+    : /1440p|2k/i.test(preferred[0])
+      ? '1440P'
+      : /1080p/i.test(preferred[0])
+        ? '1080P'
+        : 'HD';
   if (!mp4Url) throw new Error('URL MP4 Eporner vide');
   return {
     streamUrl: mp4Url,
     mp4Url,
+    quality: actualQuality,
     type: 'mp4' as const,
     headers: { Referer: 'https://www.eporner.com/' },
     proxyUrl: `/api/proxy-stream?url=${encodeURIComponent(mp4Url)}&referer=${encodeURIComponent('https://www.eporner.com/')}`,
@@ -21085,15 +21098,23 @@ app.post('/api/adult/admin/scrape-videos', async (req, res) => {
           const ed: any = await er.json();
           const rawVids: any[] = Array.isArray(ed?.videos) ? ed.videos : [];
           const nowIso = new Date().toISOString();
+          const wantsStrict4k = categorySlug === '4k' || /\b4k\b/i.test(searchQ);
           parsed = rawVids
-            .filter((v) => v && v.id && v.title && isSafeAdultText(`${v.title} ${v.keywords || ''}`))
+            .filter((v) => {
+              if (!v || !v.id || !v.title) return false;
+              if (!isSafeAdultText(`${v.title} ${v.keywords || ''}`)) return false;
+              if (wantsStrict4k) {
+                return /\b(4k|2160p|uhd)\b/i.test(`${v.title} ${v.keywords || ''}`);
+              }
+              return true;
+            })
             .map((v) => ({
               id: `ep-${v.id}`,
               sourceId: String(v.id),
               title: decodeHtmlEntities(String(v.title)).replace(/\s+/g, ' ').trim(),
               thumbnail: String(v.default_thumb?.src || v.thumbs?.[0]?.src || ''),
               duration: String(v.length_min || '10:00'),
-              quality: Number(v.views || 0) > 50000 ? 'HD' : 'HD',
+              quality: /\b(4k|2160p|uhd)\b/i.test(`${v.title} ${v.keywords || ''}`) ? '4K' : '1080P',
               categorySlug: categorySlug || 'amateur',
               categoryLabel: categoryLabel || 'Amateur',
               categories: [categorySlug || 'amateur'],
@@ -21179,10 +21200,15 @@ app.post('/api/adult/admin/scrape-videos', async (req, res) => {
               'Pornhub sert uniquement son mode SFW (interviews/podcasts) sur l’IP française de ce VPS. Utilisez la source XVideos qui fonctionne à 100 % sur toutes les catégories.';
             break;
           }
-          const cards =
+          const rawCards =
             cleanSource === 'pornhub'
               ? parsePornhubCardsFromHtml(html, categorySlug, categoryLabel)
               : parseXvideosCardsFromHtml(html, categorySlug, categoryLabel);
+          // Strict 4K enforcement: only keep true 4K/2160p videos when scraping the 4K category
+          const cards =
+            categorySlug === '4k'
+              ? rawCards.filter((c) => /4k|2160/i.test(String(c.quality || '')))
+              : rawCards;
           if (cards.length > 0) {
             parsed = cards;
             break;

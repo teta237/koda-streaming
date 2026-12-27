@@ -1184,9 +1184,15 @@ export const AdultVideoDetailScreen: React.FC<AdultVideoDetailScreenProps> = ({
                 {video.title}
               </span>
             </button>
-            <span className="px-1.5 py-0.5 rounded bg-rose-600/80 border border-rose-400/50 text-[10px] font-black uppercase tracking-wider shrink-0">
-              18+ HD
-            </span>
+            {/4k|2160/i.test(String(video.quality || '')) || video.categorySlug === '4k' ? (
+              <span className="px-2 py-0.5 rounded bg-amber-400 text-black border border-amber-300 text-[10px] font-black uppercase tracking-wider shrink-0 shadow">
+                18+ 4K
+              </span>
+            ) : (
+              <span className="px-1.5 py-0.5 rounded bg-rose-600/80 border border-rose-400/50 text-[10px] font-black uppercase tracking-wider shrink-0">
+                18+ {video.quality || 'HD'}
+              </span>
+            )}
           </div>
 
           {/* Center Transport Controls — Style Netflix uniforme */}
