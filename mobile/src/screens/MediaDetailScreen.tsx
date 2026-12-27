@@ -2,6 +2,7 @@ import React, { useState, useEffect, useRef, useMemo } from 'react';
 import Hls from 'hls.js';
 import { Capacitor } from '@capacitor/core';
 import { AdBannerSlot } from '../components/AdBannerSlot';
+import { InPlayerOverlayAd } from '../components/InPlayerOverlayAd';
 import { CastModal } from '../components/CastModal';
 import { VastPreRollOverlay } from '../components/VastPreRollOverlay';
 import {
@@ -2281,6 +2282,20 @@ export const MediaDetailScreen: React.FC<MediaDetailScreenProps> = ({
             </div>
           </div>
         )}
+
+        {/* BANNIÈRES GLISSANTES HAUT & BAS 3× PAR VIDÉO (20s, CROIX À 5s, IMAGE+LIEN OU SCRIPT HTML/JS) */}
+        <InPlayerOverlayAd
+          mediaKey={`${media.id}_${selectedSeasonNumber}_${selectedEpisode?.episodeNumber || 0}`}
+          isAdult={false}
+          isVip={isVip}
+          adConfig={adConfig}
+          currentTime={currentTime}
+          duration={duration}
+          isPlaying={isPlaying}
+          isAdActive={isAdActive}
+          showControls={showControls}
+          onOpenVip={onOpenVip}
+        />
 
         {/* OVERLAY PUBLICITAIRE HAUT DU LECTEUR (SANS COUPURE — ACTIVABLE DEPUIS LE BACK-OFFICE) */}
         {showTopOverlayAd &&

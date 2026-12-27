@@ -1969,6 +1969,94 @@ export const AdManagerStudio: React.FC<AdManagerStudioProps> = ({
                   className="w-full bg-zinc-950 border border-zinc-700 rounded-xl px-3 py-2 text-xs text-sky-300 font-mono"
                 />
               </div>
+              <div>
+                <label className="block text-[11px] text-zinc-400 mb-1 font-semibold">Image / Bannière (URL optionnelle)</label>
+                <input
+                  type="url"
+                  value={(config.bottomOverlay as any)?.imageUrl || ''}
+                  onChange={(e) =>
+                    setConfig({
+                      ...config,
+                      bottomOverlay: {
+                        enabled: Boolean(config.bottomOverlay?.enabled),
+                        text: config.bottomOverlay?.text || '',
+                        linkText: config.bottomOverlay?.linkText || 'Découvrir',
+                        targetUrl: config.bottomOverlay?.targetUrl || '',
+                        ...config.bottomOverlay,
+                        imageUrl: e.target.value,
+                      } as any,
+                    })
+                  }
+                  placeholder="https://.../banniere.jpg"
+                  className="w-full bg-zinc-950 border border-zinc-700 rounded-xl px-3 py-2 text-xs text-zinc-200 font-mono"
+                />
+              </div>
+              <div className="md:col-span-2">
+                <label className="block text-[11px] text-zinc-400 mb-1 font-semibold">Script HTML/JS régie (optionnel — remplace texte/image)</label>
+                <input
+                  type="text"
+                  value={(config.bottomOverlay as any)?.scriptHtml || ''}
+                  onChange={(e) =>
+                    setConfig({
+                      ...config,
+                      bottomOverlay: {
+                        enabled: Boolean(config.bottomOverlay?.enabled),
+                        text: config.bottomOverlay?.text || '',
+                        linkText: config.bottomOverlay?.linkText || 'Découvrir',
+                        targetUrl: config.bottomOverlay?.targetUrl || '',
+                        ...config.bottomOverlay,
+                        scriptHtml: e.target.value,
+                      } as any,
+                    })
+                  }
+                  placeholder="Collez un <script>...</script> ou cochez HilltopAds ci-dessous"
+                  className="w-full bg-zinc-950 border border-zinc-700 rounded-xl px-3 py-2 text-xs text-emerald-300 font-mono"
+                />
+              </div>
+            </div>
+            <div className="flex flex-wrap items-center gap-4 pt-1 text-xs text-zinc-300">
+              <label className="inline-flex items-center gap-2 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={(config.bottomOverlay as any)?.enableInAdult !== false}
+                  onChange={(e) =>
+                    setConfig({
+                      ...config,
+                      bottomOverlay: {
+                        enabled: Boolean(config.bottomOverlay?.enabled),
+                        text: config.bottomOverlay?.text || '',
+                        linkText: config.bottomOverlay?.linkText || 'Découvrir',
+                        targetUrl: config.bottomOverlay?.targetUrl || '',
+                        ...config.bottomOverlay,
+                        enableInAdult: e.target.checked,
+                      } as any,
+                    })
+                  }
+                  className="w-4 h-4 accent-rose-500 rounded cursor-pointer"
+                />
+                <span>Actif aussi sur AdultZone 18+ (3× par vidéo)</span>
+              </label>
+              <label className="inline-flex items-center gap-2 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={Boolean((config.bottomOverlay as any)?.useNetworkScript)}
+                  onChange={(e) =>
+                    setConfig({
+                      ...config,
+                      bottomOverlay: {
+                        enabled: Boolean(config.bottomOverlay?.enabled),
+                        text: config.bottomOverlay?.text || '',
+                        linkText: config.bottomOverlay?.linkText || 'Découvrir',
+                        targetUrl: config.bottomOverlay?.targetUrl || '',
+                        ...config.bottomOverlay,
+                        useNetworkScript: e.target.checked,
+                      } as any,
+                    })
+                  }
+                  className="w-4 h-4 accent-emerald-500 rounded cursor-pointer"
+                />
+                <span>Utiliser le script bannière HilltopAds déjà configuré</span>
+              </label>
             </div>
           </div>
 
@@ -2109,25 +2197,102 @@ export const AdManagerStudio: React.FC<AdManagerStudioProps> = ({
                 />
               </div>
               <div>
-                <label className="block text-[11px] text-zinc-400 mb-1 font-semibold">Durée d&apos;affichage (secondes)</label>
+                <label className="block text-[11px] text-zinc-400 mb-1 font-semibold">Durée d&apos;affichage (secondes, ex: 20)</label>
                 <input
                   type="number"
-                  min={4}
-                  max={30}
-                  value={(config as any).topOverlay?.durationSeconds ?? 12}
+                  min={8}
+                  max={35}
+                  value={(config as any).topOverlay?.durationSeconds ?? 20}
                   onChange={(e) =>
                     setConfig({
                       ...config,
                       topOverlay: {
                         enabled: Boolean((config as any).topOverlay?.enabled),
                         ...(config as any).topOverlay,
-                        durationSeconds: Math.max(4, Number(e.target.value) || 12),
+                        durationSeconds: Math.max(8, Number(e.target.value) || 20),
                       },
                     } as any)
                   }
                   className="w-full bg-zinc-950 border border-zinc-700 rounded-xl px-3 py-2 text-xs text-white"
                 />
               </div>
+              <div className="md:col-span-2">
+                <label className="block text-[11px] text-zinc-400 mb-1 font-semibold">Script HTML/JS régie (optionnel — remplace texte/image)</label>
+                <input
+                  type="text"
+                  value={(config as any).topOverlay?.scriptHtml || ''}
+                  onChange={(e) =>
+                    setConfig({
+                      ...config,
+                      topOverlay: {
+                        enabled: Boolean((config as any).topOverlay?.enabled),
+                        ...(config as any).topOverlay,
+                        scriptHtml: e.target.value,
+                      },
+                    } as any)
+                  }
+                  placeholder="Collez un <script>...</script> ou cochez HilltopAds ci-dessous"
+                  className="w-full bg-zinc-950 border border-zinc-700 rounded-xl px-3 py-2 text-xs text-emerald-300 font-mono"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] text-zinc-400 mb-1 font-semibold">Délai bouton × (secondes)</label>
+                <input
+                  type="number"
+                  min={0}
+                  max={10}
+                  value={(config as any).topOverlay?.closeDelaySeconds ?? 5}
+                  onChange={(e) =>
+                    setConfig({
+                      ...config,
+                      topOverlay: {
+                        enabled: Boolean((config as any).topOverlay?.enabled),
+                        ...(config as any).topOverlay,
+                        closeDelaySeconds: Math.max(0, Math.min(10, Number(e.target.value) || 5)),
+                      },
+                    } as any)
+                  }
+                  className="w-full bg-zinc-950 border border-zinc-700 rounded-xl px-3 py-2 text-xs text-white"
+                />
+              </div>
+            </div>
+            <div className="flex flex-wrap items-center gap-4 pt-1 text-xs text-zinc-300">
+              <label className="inline-flex items-center gap-2 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={(config as any).topOverlay?.enableInAdult !== false}
+                  onChange={(e) =>
+                    setConfig({
+                      ...config,
+                      topOverlay: {
+                        enabled: Boolean((config as any).topOverlay?.enabled),
+                        ...(config as any).topOverlay,
+                        enableInAdult: e.target.checked,
+                      },
+                    } as any)
+                  }
+                  className="w-4 h-4 accent-rose-500 rounded cursor-pointer"
+                />
+                <span>Actif aussi sur AdultZone 18+ (3× par vidéo : 20%, 50%, 80%)</span>
+              </label>
+              <label className="inline-flex items-center gap-2 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={Boolean((config as any).topOverlay?.useNetworkScript)}
+                  onChange={(e) =>
+                    setConfig({
+                      ...config,
+                      topOverlay: {
+                        enabled: Boolean((config as any).topOverlay?.enabled),
+                        ...(config as any).topOverlay,
+                        useNetworkScript: e.target.checked,
+                      },
+                    } as any)
+                  }
+                  className="w-4 h-4 accent-emerald-500 rounded cursor-pointer"
+                />
+                <span>Utiliser le script bannière HilltopAds déjà configuré</span>
+              </label>
             </div>
           </div>
         </div>

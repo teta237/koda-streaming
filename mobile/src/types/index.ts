@@ -132,6 +132,13 @@ export interface AdConfig {
     text: string;
     linkText: string;
     targetUrl: string;
+    imageUrl?: string;
+    scriptHtml?: string;
+    adultScriptHtml?: string;
+    useNetworkScript?: boolean;
+    enableInAdult?: boolean;
+    durationSeconds?: number;
+    closeDelaySeconds?: number;
   };
   topOverlay?: {
     enabled: boolean;
@@ -139,8 +146,13 @@ export interface AdConfig {
     linkText: string;
     targetUrl: string;
     imageUrl?: string;
+    scriptHtml?: string;
+    adultScriptHtml?: string;
+    useNetworkScript?: boolean;
+    enableInAdult?: boolean;
     intervalMinutes?: number;
     durationSeconds?: number;
+    closeDelaySeconds?: number;
   };
   shortsAds?: {
     enabled?: boolean;

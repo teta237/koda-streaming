@@ -62,6 +62,7 @@ import { ProgressiveImage } from '../components/ProgressiveImage';
 import { AdultPreviewCard, useAdultGrazePreview } from '../components/AdultPreviewCard';
 import { VastPreRollOverlay } from '../components/VastPreRollOverlay';
 import { ExoClickAdultBanner } from '../components/ExoClickAdultBanner';
+import { InPlayerOverlayAd } from '../components/InPlayerOverlayAd';
 import { canTriggerAdCooldown, markAdTriggered, resolveVastAd, fireVastBeacons, ParsedVastAd } from '../services/vastPlayer';
 import { AdConfig } from '../types';
 import { trackEvent } from '../services/analytics';
@@ -1294,6 +1295,19 @@ export const AdultVideoDetailScreen: React.FC<AdultVideoDetailScreenProps> = ({
             </div>
           </div>
         </div>
+        {/* BANNIÈRES GLISSANTES HAUT & BAS 3× PAR VIDÉO (20s, CROIX À 5s, IMAGE+LIEN OU SCRIPT 18+) */}
+        <InPlayerOverlayAd
+          mediaKey={video.id}
+          isAdult={true}
+          isVip={isVip}
+          adConfig={adConfig}
+          currentTime={currentTime}
+          duration={duration}
+          isPlaying={isPlaying}
+          isAdActive={isAdActive}
+          showControls={showControls}
+          onOpenVip={onOpenVip}
+        />
       </div>
 
       {/* 2. BANNIÈRE VIP SOUS LE LECTEUR (SEULE, AU-DESSUS DU TITRE) + TITRE & ACTIONS */}
