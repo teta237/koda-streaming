@@ -19346,12 +19346,25 @@ function computeAdultCategoriesWithStats(): AdultCategoryRecord[] {
     }
   }
 
+  const upgradeThumbToHd = (raw: string): string => {
+    const u = String(raw || '').trim();
+    if (!u) return '';
+    // Upgrade XVideos tiny 169x95 thumbnails (_t.jpg or thumbs169/) to large HD version
+    if (/xvideos-cdn\.com/i.test(u)) {
+      return u
+        .replace(/\/thumbs169\//i, '/thumbs169lll/')
+        .replace(/\/xv_(\d+)_t\.jpg$/i, '/xv_$1_l.jpg');
+    }
+    return u;
+  };
+
   return cats
     .map((c) => {
       const stat = bySlug.get(c.slug.toLowerCase());
+      const rawThumb = c.thumbnail || stat?.thumb || '';
       return {
         ...c,
-        thumbnail: c.thumbnail || stat?.thumb || '',
+        thumbnail: upgradeThumbToHd(rawThumb),
         videoCount: stat?.count || 0,
       };
     })
@@ -21008,14 +21021,16 @@ app.put('/api/adult/admin/categories/:slug', (req, res) => {
   const slugParam = String(req.params.slug || '').toLowerCase();
   const list = resolveAdultCatList(source);
   const idx = list.findIndex((c) => c.slug.toLowerCase() === slugParam);
-  if (idx < 0) return res.status(404).json({ success: false, error: 'Catégorie introuvable.' });
-  const label = String(req.body?.label || list[idx].label).trim().slice(0, 60);
-  let catPath = String(req.body?.path || list[idx].path).trim();
+  const existingCat = idx >= 0 ? list[idx] : { slug: slugParam, label: slugParam, path: `/?k=${slugParam}`, thumbnail: '' };
+  const label = String(req.body?.label || existingCat.label).trim().slice(0, 60);
+  let catPath = String(req.body?.path || existingCat.path).trim();
   if (!catPath.startsWith('/')) catPath = '/' + catPath;
-  if (!label || !passesAdultCreationSafety(list[idx].slug, label, catPath)) {
+  if (!label || !passesAdultCreationSafety(existingCat.slug, label, catPath)) {
     return res.status(400).json({ success: false, error: 'Catégorie non autorisée ou nom invalide.' });
   }
-  list[idx] = { ...list[idx], label, path: catPath, thumbnail: String(req.body?.thumbnail ?? list[idx].thumbnail ?? '') };
+  const updatedCat = { ...existingCat, label, path: catPath, thumbnail: String(req.body?.thumbnail ?? existingCat.thumbnail ?? '').trim() };
+  if (idx >= 0) list[idx] = updatedCat;
+  else list.push(updatedCat);
   list.sort((a, b) => a.label.localeCompare(b.label, 'fr'));
   persistAdultCatList(source, list);
   return res.json({ success: true, source, ...adultCatsResponse() });

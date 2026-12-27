@@ -88,6 +88,7 @@ export const AdultZoneStudio: React.FC<AdultZoneStudioProps> = ({ showToast }) =
   const [editingCatSlug, setEditingCatSlug] = useState<string | null>(null);
   const [editCatLabel, setEditCatLabel] = useState('');
   const [editCatPath, setEditCatPath] = useState('');
+  const [editCatThumb, setEditCatThumb] = useState('');
   const [isSavingCat, setIsSavingCat] = useState(false);
 
   // Catalog Management State
@@ -311,7 +312,12 @@ export const AdultZoneStudio: React.FC<AdultZoneStudioProps> = ({ showToast }) =
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         credentials: 'include',
-        body: JSON.stringify({ source: activeSource, label: editCatLabel.trim(), path: editCatPath.trim() }),
+        body: JSON.stringify({
+          source: activeSource,
+          label: editCatLabel.trim(),
+          path: editCatPath.trim(),
+          thumbnail: editCatThumb.trim(),
+        }),
       });
       const d = await res.json().catch(() => ({}));
       if (res.ok && d.success) {
@@ -1214,18 +1220,53 @@ export const AdultZoneStudio: React.FC<AdultZoneStudioProps> = ({ showToast }) =
               <tbody className="divide-y divide-zinc-800/60">
                 {activeCategories.map((cat) => (
                   <tr key={cat.slug} className="hover:bg-white/[0.02]">
-                    <td className="py-2.5 pr-3 font-bold text-white">{cat.label}</td>
+                    <td className="py-2.5 pr-3 font-bold text-white">
+                      <div className="flex items-center gap-2.5">
+                        {cat.thumbnail ? (
+                          <img
+                            src={cat.thumbnail}
+                            alt={cat.label}
+                            className={`w-14 h-9 rounded-lg object-cover border border-zinc-700 shrink-0 ${blurThumbnails ? 'blur-xs hover:blur-none transition-all' : ''}`}
+                          />
+                        ) : (
+                          <div className="w-14 h-9 rounded-lg bg-zinc-900 border border-zinc-800 shrink-0" />
+                        )}
+                        <span>{cat.label}</span>
+                      </div>
+                    </td>
                     <td className="py-2.5 pr-3 font-mono text-zinc-400">{cat.slug}</td>
                     <td className="py-2.5 pr-3 font-mono text-zinc-500 max-w-[260px] truncate" title={cat.path}>{cat.path}</td>
                     <td className="py-2.5 pr-3 text-zinc-300">{cat.videoCount || 0}</td>
                     <td className="py-2.5 text-right">
                       {editingCatSlug === cat.slug ? (
-                        <span className="inline-flex items-center gap-1.5 flex-wrap justify-end">
-                          <input value={editCatLabel} onChange={(e) => setEditCatLabel(e.target.value)} placeholder="Nom" className="bg-black border border-zinc-700 rounded-lg px-2 py-1 text-[11px] text-white w-32" />
-                          <input value={editCatPath} onChange={(e) => setEditCatPath(e.target.value)} placeholder="Chemin source" className="bg-black border border-zinc-700 rounded-lg px-2 py-1 text-[11px] text-white font-mono w-44" />
-                          <button onClick={() => handleUpdateCategory(cat.slug)} disabled={isSavingCat} className="px-2.5 py-1 rounded bg-emerald-500 text-black font-bold text-[10px]">Enregistrer</button>
-                          <button onClick={() => setEditingCatSlug(null)} className="px-2.5 py-1 rounded bg-zinc-800 text-zinc-200 font-bold text-[10px]">Annuler</button>
-                        </span>
+                        <div className="flex flex-col items-end gap-1.5">
+                          <span className="inline-flex items-center gap-1.5 flex-wrap justify-end">
+                            <input value={editCatLabel} onChange={(e) => setEditCatLabel(e.target.value)} placeholder="Nom" className="bg-black border border-zinc-700 rounded-lg px-2 py-1 text-[11px] text-white w-28" />
+                            <input value={editCatPath} onChange={(e) => setEditCatPath(e.target.value)} placeholder="Chemin source" className="bg-black border border-zinc-700 rounded-lg px-2 py-1 text-[11px] text-white font-mono w-36" />
+                            <input value={editCatThumb} onChange={(e) => setEditCatThumb(e.target.value)} placeholder="URL miniature HD (https://...)" className="bg-black border border-emerald-600/60 rounded-lg px-2 py-1 text-[11px] text-white font-mono w-56" />
+                            <button onClick={() => handleUpdateCategory(cat.slug)} disabled={isSavingCat} className="px-2.5 py-1 rounded bg-emerald-500 text-black font-bold text-[10px] cursor-pointer">Enregistrer</button>
+                            <button onClick={() => setEditingCatSlug(null)} className="px-2.5 py-1 rounded bg-zinc-800 text-zinc-200 font-bold text-[10px] cursor-pointer">Annuler</button>
+                          </span>
+                          {/* Sélecteur rapide depuis les miniatures des vidéos de cette catégorie */}
+                          <div className="flex items-center gap-1.5 flex-wrap justify-end max-w-md">
+                            {catalogVideos
+                              .filter((v) => v.categorySlug === cat.slug && v.thumbnail)
+                              .slice(0, 8)
+                              .map((v) => (
+                                <button
+                                  key={v.id}
+                                  type="button"
+                                  onClick={() => setEditCatThumb(v.thumbnail)}
+                                  className={`w-12 h-8 rounded overflow-hidden border cursor-pointer ${
+                                    editCatThumb === v.thumbnail ? 'border-emerald-400 ring-1 ring-emerald-400' : 'border-zinc-700 opacity-80 hover:opacity-100'
+                                  }`}
+                                  title={`Utiliser la miniature de "${v.title}"`}
+                                >
+                                  <img src={v.thumbnail} alt="" className="w-full h-full object-cover" />
+                                </button>
+                              ))}
+                          </div>
+                        </div>
                       ) : (
                         <span className="inline-flex items-center gap-1.5 justify-end">
                           <button
@@ -1235,10 +1276,10 @@ export const AdultZoneStudio: React.FC<AdultZoneStudioProps> = ({ showToast }) =
                             Scraper
                           </button>
                           <button
-                            onClick={() => { setEditingCatSlug(cat.slug); setEditCatLabel(cat.label); setEditCatPath(cat.path); }}
+                            onClick={() => { setEditingCatSlug(cat.slug); setEditCatLabel(cat.label); setEditCatPath(cat.path); setEditCatThumb(cat.thumbnail || ''); }}
                             className="px-2.5 py-1.5 rounded-lg bg-zinc-800 border border-zinc-700 text-zinc-200 text-[11px] font-bold cursor-pointer"
                           >
-                            Modifier
+                            Modifier / Image
                           </button>
                           <button
                             onClick={() => handleDeleteCategory(cat)}
