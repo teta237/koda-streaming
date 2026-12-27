@@ -55,16 +55,16 @@ export const InPlayerOverlayAd: React.FC<InPlayerOverlayAdProps> = ({
   const topScriptSrc = useMemo(() => {
     const custom = isAdult ? topCfg?.adultScriptHtml || topCfg?.scriptHtml : topCfg?.scriptHtml;
     const fallbackHilltop = isAdult
-      ? adConfig?.proStrategy?.exoClickAdult?.bannerScriptHtml
-      : adConfig?.proStrategy?.hilltopAds?.bannerScriptHtml;
+      ? adConfig?.proStrategy?.exoClickAdult?.bannerHtml
+      : adConfig?.proStrategy?.hilltopAds?.multiTagBanner300x100Html;
     return extractScriptSrc(custom || (topCfg?.useNetworkScript ? fallbackHilltop : ''));
   }, [isAdult, topCfg, adConfig]);
 
   const bottomScriptSrc = useMemo(() => {
     const custom = isAdult ? bottomCfg?.adultScriptHtml || bottomCfg?.scriptHtml : bottomCfg?.scriptHtml;
     const fallbackHilltop = isAdult
-      ? adConfig?.proStrategy?.exoClickAdult?.bannerScriptHtml
-      : adConfig?.proStrategy?.hilltopAds?.bannerScriptHtml;
+      ? adConfig?.proStrategy?.exoClickAdult?.bannerHtml
+      : adConfig?.proStrategy?.hilltopAds?.multiTagBanner300x100Html;
     return extractScriptSrc(custom || (bottomCfg?.useNetworkScript ? fallbackHilltop : ''));
   }, [isAdult, bottomCfg, adConfig]);
 

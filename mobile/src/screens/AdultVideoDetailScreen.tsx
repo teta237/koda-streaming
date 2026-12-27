@@ -1304,7 +1304,7 @@ export const AdultVideoDetailScreen: React.FC<AdultVideoDetailScreenProps> = ({
           currentTime={currentTime}
           duration={duration}
           isPlaying={isPlaying}
-          isAdActive={isAdActive}
+          isAdActive={isExoVastActive}
           showControls={showControls}
           onOpenVip={onOpenVip}
         />
