@@ -89,6 +89,7 @@ export const AdultZoneStudio: React.FC<AdultZoneStudioProps> = ({ showToast }) =
   const [editCatLabel, setEditCatLabel] = useState('');
   const [editCatPath, setEditCatPath] = useState('');
   const [editCatThumb, setEditCatThumb] = useState('');
+  const [categorySearch, setCategorySearch] = useState('');
   const [isSavingCat, setIsSavingCat] = useState(false);
 
   // Catalog Management State
@@ -1206,7 +1207,31 @@ export const AdultZoneStudio: React.FC<AdultZoneStudioProps> = ({ showToast }) =
             </p>
           </div>
 
-          <div className="bg-[#12141d] border border-zinc-800 rounded-2xl p-4 overflow-x-auto">
+          <div className="bg-[#12141d] border border-zinc-800 rounded-2xl p-4 overflow-x-auto space-y-3">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+              <div className="text-xs font-bold text-zinc-300">
+                Ordre identique à l&apos;application mobile (catégories populaires en tête)
+              </div>
+              <div className="flex items-center bg-zinc-950 border border-zinc-700 rounded-xl px-3 w-full sm:w-72">
+                <Search className="w-3.5 h-3.5 text-zinc-500 mr-2 shrink-0" />
+                <input
+                  type="text"
+                  value={categorySearch}
+                  onChange={(e) => setCategorySearch(e.target.value)}
+                  placeholder="Rechercher une catégorie..."
+                  className="w-full py-2 bg-transparent text-xs text-white focus:outline-none"
+                />
+                {categorySearch && (
+                  <button
+                    type="button"
+                    onClick={() => setCategorySearch('')}
+                    className="text-zinc-500 hover:text-white text-xs ml-1 cursor-pointer"
+                  >
+                    ✕
+                  </button>
+                )}
+              </div>
+            </div>
             <table className="w-full text-left text-xs">
               <thead>
                 <tr className="border-b border-zinc-800 text-zinc-400 text-[10px] uppercase">
@@ -1218,7 +1243,17 @@ export const AdultZoneStudio: React.FC<AdultZoneStudioProps> = ({ showToast }) =
                 </tr>
               </thead>
               <tbody className="divide-y divide-zinc-800/60">
-                {activeCategories.map((cat) => (
+                {activeCategories
+                  .filter((cat) => {
+                    const q = categorySearch.trim().toLowerCase();
+                    if (!q) return true;
+                    return (
+                      cat.label.toLowerCase().includes(q) ||
+                      cat.slug.toLowerCase().includes(q) ||
+                      (cat.path || '').toLowerCase().includes(q)
+                    );
+                  })
+                  .map((cat) => (
                   <tr key={cat.slug} className="hover:bg-white/[0.02]">
                     <td className="py-2.5 pr-3 font-bold text-white">
                       <div className="flex items-center gap-2.5">

@@ -518,15 +518,10 @@ export const AdultZoneScreen: React.FC<AdultZoneScreenProps> = ({
                       4K ULTRA HD
                     </span>
                   )}
-                  <div className="absolute bottom-2.5 left-2.5 right-2.5 flex items-end justify-between gap-2">
+                  <div className="absolute bottom-2.5 left-2.5 right-2.5">
                     <span className={`${idx === 0 ? 'text-lg' : 'text-[15px]'} font-extrabold text-white drop-shadow-md leading-tight line-clamp-1`}>
                       {cat.label}
                     </span>
-                    {typeof cat.videoCount === 'number' && cat.videoCount > 0 && (
-                      <span className="px-1.5 py-0.5 rounded bg-black/70 text-[10px] font-bold text-white/85 shrink-0">
-                        {cat.videoCount}
-                      </span>
-                    )}
                   </div>
                 </div>
                 {idx === 6 && (
@@ -558,23 +553,25 @@ export const AdultZoneScreen: React.FC<AdultZoneScreenProps> = ({
             <div onTouchMove={handleGridTouchMove} className="grid grid-cols-2 gap-3">
               {displayedVideos.map((v, idx) => (
                 <React.Fragment key={v.id}>
-                <AdultPreviewCard
-                  video={v}
-                  index={idx}
-                  isActiveCard={activePreviewId === v.id}
-                  previewData={activePreviewData}
-                  isPreviewPlaying={previewPlayingId === v.id}
-                  registerCardRef={registerCardRef}
-                  onActivate={activateCard}
-                  onDeactivate={deactivateCard}
-                  onPreviewPlaying={handlePreviewPlaying}
-                  onPreviewError={handlePreviewError}
-                  onClick={handleLaunchVideo}
-                  showFavoriteButton
-                  isFavorite={isAdultFav(v.id)}
-                  onToggleFavorite={toggleAdultFav}
-                />
-                {idx === 5 && (
+                <div className={idx === 0 ? 'col-span-2' : ''}>
+                  <AdultPreviewCard
+                    video={v}
+                    index={idx}
+                    isActiveCard={activePreviewId === v.id}
+                    previewData={activePreviewData}
+                    isPreviewPlaying={previewPlayingId === v.id}
+                    registerCardRef={registerCardRef}
+                    onActivate={activateCard}
+                    onDeactivate={deactivateCard}
+                    onPreviewPlaying={handlePreviewPlaying}
+                    onPreviewError={handlePreviewError}
+                    onClick={handleLaunchVideo}
+                    showFavoriteButton
+                    isFavorite={isAdultFav(v.id)}
+                    onToggleFavorite={toggleAdultFav}
+                  />
+                </div>
+                {idx === 4 && (
                   <div className="col-span-2">
                     <ExoClickAdultBanner adConfig={adConfig} isVip={isVip} />
                   </div>
