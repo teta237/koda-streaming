@@ -19349,11 +19349,9 @@ function computeAdultCategoriesWithStats(): AdultCategoryRecord[] {
   const upgradeThumbToHd = (raw: string): string => {
     const u = String(raw || '').trim();
     if (!u) return '';
-    // Upgrade XVideos tiny 169x95 thumbnails (_t.jpg or thumbs169/) to large HD version
-    if (/xvideos-cdn\.com/i.test(u)) {
-      return u
-        .replace(/\/thumbs169\//i, '/thumbs169lll/')
-        .replace(/\/xv_(\d+)_t\.jpg$/i, '/xv_$1_l.jpg');
+    // Upgrade legacy XVideos thumbs169/ paths to thumbs169lll/ (keep UUID /xv_N_t.jpg intact so it never 404s)
+    if (/xvideos-cdn\.com\/videos\/thumbs169\//i.test(u)) {
+      return u.replace(/\/thumbs169\//i, '/thumbs169lll/');
     }
     return u;
   };
