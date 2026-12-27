@@ -34,7 +34,7 @@ import {
 import {
   buildDownloadKey,
   getOfflineDownloadById,
-  getOfflineDownloads,
+  checkFreeDownloadQuota,
 } from '../services/downloadsDb';
 import {
   subscribeActiveDownloads,
@@ -71,6 +71,7 @@ import {
   LogIn,
   CornerDownRight,
   Megaphone,
+  Crown,
 } from 'lucide-react';
 
 interface MediaDetailScreenProps {
@@ -83,6 +84,7 @@ interface MediaDetailScreenProps {
   catalog?: MediaItem[];
   relatedItems?: MediaItem[];
   isVip?: boolean;
+  maxDailyDownloads?: number;
   onOpenVip?: () => void;
   onOpenDownloads?: () => void;
   adConfig?: AdConfig;
@@ -101,6 +103,7 @@ export const MediaDetailScreen: React.FC<MediaDetailScreenProps> = ({
   catalog = [],
   relatedItems = [],
   isVip = false,
+  maxDailyDownloads = 2,
   onOpenVip,
   onOpenDownloads,
   adConfig,
@@ -141,6 +144,7 @@ export const MediaDetailScreen: React.FC<MediaDetailScreenProps> = ({
   const currentCandidateIdxRef = useRef<number>(0);
   const triedNativeExoRef = useRef<boolean>(false);
   const [resolvedStreamUrl, setResolvedStreamUrl] = useState<string | null>(null);
+  const [proDownloadModal, setProDownloadModal] = useState<'daily_limit' | 'full_season' | null>(null);
   const [embedFallbackUrl, setEmbedFallbackUrl] = useState<string | null>(null);
   const [streamError, setStreamError] = useState<string | null>(null);
   const [streamHeaders, setStreamHeaders] = useState<Record<string, string> | undefined>(undefined);
@@ -1672,13 +1676,15 @@ export const MediaDetailScreen: React.FC<MediaDetailScreenProps> = ({
       return;
     }
 
-    const usedDownloadsCount = getOfflineDownloads().length + getActiveDownloads().length;
-    if (!isVip && usedDownloadsCount >= 2) {
-      showToast('🔒 Limite gratuite atteinte (2/2). Passez VIP pour des téléchargements illimités !');
-      if (onOpenVip) {
-        setTimeout(() => onOpenVip(), 500);
+    if (!isVip) {
+      const quota = checkFreeDownloadQuota(
+        maxDailyDownloads,
+        getActiveDownloads().map((d) => d.id)
+      );
+      if (!quota.allowed) {
+        setProDownloadModal('daily_limit');
+        return;
       }
-      return;
     }
 
     const isSeriesItem = media.type === 'series';
@@ -1721,6 +1727,10 @@ export const MediaDetailScreen: React.FC<MediaDetailScreenProps> = ({
   const handleDownloadFullSeason = () => {
     if (!currentUsername) {
       setShowDownloadAuthModal(true);
+      return;
+    }
+    if (!isVip) {
+      setProDownloadModal('full_season');
       return;
     }
     const targetSeasonObj = availableSeasons.find((s) => (s.seasonNumber || 1) === selectedSeasonNumber);
@@ -3082,6 +3092,47 @@ export const MediaDetailScreen: React.FC<MediaDetailScreenProps> = ({
           )}
         </div>
       </div>
+
+      {/* MODAL ALERTE LIMITE GRATUITE / SAISON COMPLÈTE RÉSERVÉE KODA PRO */}
+      {proDownloadModal && (
+        <div className="fixed inset-0 z-[135] bg-black/85 backdrop-blur-sm flex items-center justify-center p-5">
+          <div className="w-full max-w-[335px] rounded-2xl bg-[#141722] border border-amber-400/35 p-5 space-y-4 text-center shadow-2xl">
+            <div className="w-12 h-12 rounded-2xl bg-amber-500/20 border border-amber-400/40 text-amber-300 flex items-center justify-center mx-auto">
+              <Crown className="w-6 h-6 fill-current" />
+            </div>
+            <h3 className="text-base font-black text-white leading-snug">
+              {proDownloadModal === 'full_season'
+                ? 'Téléchargement complet réservé à Koda PRO'
+                : `Limite quotidienne atteinte (${maxDailyDownloads}/${maxDailyDownloads})`}
+            </h3>
+            <p className="text-xs text-slate-300 leading-relaxed">
+              {proDownloadModal === 'full_season'
+                ? 'Le téléchargement complet d’une saison (séries & animés) en un clic est réservé aux membres Koda PRO. Passez en mode PRO pour débloquer cette fonctionnalité !'
+                : `En mode gratuit, vous pouvez télécharger jusqu’à ${maxDailyDownloads} vidéos par jour. Passez à Koda PRO pour des téléchargements illimités, le téléchargement complet des saisons et 0 % de publicité.`}
+            </p>
+            <div className="space-y-2 pt-1">
+              <button
+                type="button"
+                onClick={() => {
+                  setProDownloadModal(null);
+                  onOpenVip?.();
+                }}
+                className="w-full py-2.5 rounded-xl bg-gradient-to-r from-amber-400 to-yellow-400 hover:from-amber-300 hover:to-yellow-300 text-black text-xs font-black flex items-center justify-center gap-1.5 active:scale-95 transition-all cursor-pointer shadow-lg shadow-amber-500/20"
+              >
+                <Crown className="w-4 h-4 fill-current" />
+                <span>Passer à Koda PRO</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setProDownloadModal(null)}
+                className="w-full py-2 rounded-xl bg-white/5 hover:bg-white/10 text-slate-400 text-xs font-bold cursor-pointer"
+              >
+                Fermer
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* MODAL COMPTE GRATUIT REQUIS POUR TÉLÉCHARGER */}
       {showDownloadAuthModal && (

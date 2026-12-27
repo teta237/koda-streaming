@@ -27,6 +27,7 @@ import {
   LogIn,
   CornerDownRight,
   Megaphone,
+  Crown,
 } from 'lucide-react';
 import Hls from 'hls.js';
 import { Capacitor } from '@capacitor/core';
@@ -56,8 +57,9 @@ import {
   enqueueVideoDownload,
   subscribeActiveDownloads,
   cancelActiveDownload,
+  getActiveDownloads,
 } from '../services/videoDownloader';
-import { getOfflineDownloadById } from '../services/downloadsDb';
+import { getOfflineDownloadById, checkFreeDownloadQuota } from '../services/downloadsDb';
 import { ProgressiveImage } from '../components/ProgressiveImage';
 import { AdultPreviewCard, useAdultGrazePreview } from '../components/AdultPreviewCard';
 import { VastPreRollOverlay } from '../components/VastPreRollOverlay';
@@ -74,6 +76,7 @@ interface AdultVideoDetailScreenProps {
   video: AdultVideoItem;
   fallbackVideos?: AdultVideoItem[];
   isVip?: boolean;
+  maxDailyDownloads?: number;
   adConfig?: AdConfig;
   adultProConfig?: {
     proOnly: boolean;
@@ -106,6 +109,7 @@ export const AdultVideoDetailScreen: React.FC<AdultVideoDetailScreenProps> = ({
   video,
   fallbackVideos = [],
   isVip = false,
+  maxDailyDownloads = 2,
   adConfig,
   adultProConfig,
   currentUser = null,
@@ -158,6 +162,7 @@ export const AdultVideoDetailScreen: React.FC<AdultVideoDetailScreenProps> = ({
   const [pauseAdMode, setPauseAdMode] = useState<'video' | 'image'>('video');
   const pauseCountRef = useRef<number>(0);
   const [showEndScreen, setShowEndScreen] = useState<boolean>(false);
+  const [showProDownloadLimitModal, setShowProDownloadLimitModal] = useState<boolean>(false);
   const [tickerDismissed, setTickerDismissed] = useState<boolean>(false);
   const pauseVastImpressionRef = useRef<string>('');
   const [isBuffering, setIsBuffering] = useState<boolean>(true);
@@ -698,6 +703,16 @@ export const AdultVideoDetailScreen: React.FC<AdultVideoDetailScreenProps> = ({
         showToast('Vidéo déjà enregistrée dans Téléchargements / Koda');
       }
       return;
+    }
+    if (!isVip) {
+      const quota = checkFreeDownloadQuota(
+        maxDailyDownloads,
+        getActiveDownloads().map((d) => d.id)
+      );
+      if (!quota.allowed) {
+        setShowProDownloadLimitModal(true);
+        return;
+      }
     }
     const dlUrl = mp4FallbackUrl || resolvedStreamUrl || embedUrl || video.sourceUrl;
     if (!dlUrl) {
@@ -1755,6 +1770,43 @@ export const AdultVideoDetailScreen: React.FC<AdultVideoDetailScreenProps> = ({
       {toastMsg && (
         <div className="fixed bottom-6 left-1/2 -translate-x-1/2 z-[120] px-4 py-2 rounded-full bg-emerald-500 text-black text-xs font-black shadow-xl">
           {toastMsg}
+        </div>
+      )}
+
+      {/* Modal Alerte Limite Quotidienne Gratuite (2/jour) */}
+      {showProDownloadLimitModal && (
+        <div className="fixed inset-0 z-[135] bg-black/85 backdrop-blur-sm flex items-center justify-center p-5">
+          <div className="w-full max-w-[335px] rounded-2xl bg-[#141722] border border-amber-400/35 p-5 space-y-4 text-center shadow-2xl">
+            <div className="w-12 h-12 rounded-2xl bg-amber-500/20 border border-amber-400/40 text-amber-300 flex items-center justify-center mx-auto">
+              <Crown className="w-6 h-6 fill-current" />
+            </div>
+            <h3 className="text-base font-black text-white leading-snug">
+              Limite quotidienne atteinte ({maxDailyDownloads}/{maxDailyDownloads})
+            </h3>
+            <p className="text-xs text-slate-300 leading-relaxed">
+              En mode gratuit, vous pouvez télécharger jusqu’à {maxDailyDownloads} vidéos par jour. Passez à Koda PRO pour des téléchargements illimités et 0 % de publicité !
+            </p>
+            <div className="space-y-2 pt-1">
+              <button
+                type="button"
+                onClick={() => {
+                  setShowProDownloadLimitModal(false);
+                  onOpenVip?.();
+                }}
+                className="w-full py-2.5 rounded-xl bg-gradient-to-r from-amber-400 to-yellow-400 hover:from-amber-300 hover:to-yellow-300 text-black text-xs font-black flex items-center justify-center gap-1.5 active:scale-95 transition-all cursor-pointer shadow-lg shadow-amber-500/20"
+              >
+                <Crown className="w-4 h-4 fill-current" />
+                <span>Passer à Koda PRO</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowProDownloadLimitModal(false)}
+                className="w-full py-2 rounded-xl bg-white/5 hover:bg-white/10 text-slate-400 text-xs font-bold cursor-pointer"
+              >
+                Fermer
+              </button>
+            </div>
+          </div>
         </div>
       )}
 

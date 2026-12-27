@@ -17,6 +17,83 @@ export interface OfflineDownloadItem {
 }
 
 const STORAGE_KEY = 'koda_offline_downloads_v1';
+const DAILY_QUOTA_KEY = 'koda_daily_downloads_v1';
+
+export function getTodayDateKey(): string {
+  const now = new Date();
+  const y = now.getFullYear();
+  const m = String(now.getMonth() + 1).padStart(2, '0');
+  const d = String(now.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+interface DailyQuotaState {
+  date: string;
+  ids: string[];
+}
+
+function readDailyQuotaState(): DailyQuotaState {
+  const today = getTodayDateKey();
+  try {
+    const raw = localStorage.getItem(DAILY_QUOTA_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (parsed && parsed.date === today && Array.isArray(parsed.ids)) {
+        return { date: today, ids: parsed.ids.map(String) };
+      }
+    }
+  } catch {
+    // ignore storage errors
+  }
+  return { date: today, ids: [] };
+}
+
+export function getDailyDownloadCount(): number {
+  const today = getTodayDateKey();
+  const state = readDailyQuotaState();
+  const ids = new Set<string>(state.ids);
+  // Inclut aussi tout fichier déjà enregistré aujourd'hui dans downloadsDb
+  for (const item of getOfflineDownloads()) {
+    if (item.downloadedAt && item.downloadedAt.slice(0, 10) === today) {
+      ids.add(item.id);
+    }
+  }
+  return ids.size;
+}
+
+export function recordDailyDownload(downloadId: string): number {
+  const today = getTodayDateKey();
+  const state = readDailyQuotaState();
+  const ids = new Set<string>(state.ids);
+  if (downloadId) ids.add(downloadId);
+  const next: DailyQuotaState = { date: today, ids: Array.from(ids) };
+  try {
+    localStorage.setItem(DAILY_QUOTA_KEY, JSON.stringify(next));
+  } catch {
+    // ignore storage errors
+  }
+  return next.ids.length;
+}
+
+export function checkFreeDownloadQuota(
+  dailyLimit: number = 2,
+  activeIds: string[] = []
+): { allowed: boolean; used: number; limit: number } {
+  const limit = Math.max(1, Number(dailyLimit) || 2);
+  const today = getTodayDateKey();
+  const state = readDailyQuotaState();
+  const ids = new Set<string>(state.ids);
+  for (const item of getOfflineDownloads()) {
+    if (item.downloadedAt && item.downloadedAt.slice(0, 10) === today) {
+      ids.add(item.id);
+    }
+  }
+  for (const activeId of activeIds) {
+    if (activeId) ids.add(activeId);
+  }
+  const used = ids.size;
+  return { allowed: used < limit, used, limit };
+}
 
 export function buildDownloadKey(
   mediaId: string,

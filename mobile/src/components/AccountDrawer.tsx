@@ -47,7 +47,7 @@ interface AccountDrawerProps {
   onClose: () => void;
   isVip: boolean;
   authUser: AuthUser | null;
-  onAuthSuccess: (user: AuthUser, token?: string) => void;
+  onAuthSuccess: (user: AuthUser, token?: string, mode?: 'register' | 'login') => void;
   onLogout: () => void;
   onOpenSubscriptions: () => void;
   onOpenDownloads?: () => void;
@@ -108,13 +108,14 @@ export const AccountDrawer: React.FC<AccountDrawerProps> = ({
     setWelcomeMsg(null);
     setIsSubmitting(true);
     try {
-      const payload = authMode === 'register' ? { username, email, password } : { email, password };
-      const { ok, data } = await authenticateAccount(authMode === 'register' ? 'register' : 'login', payload);
+      const submittedMode: 'register' | 'login' = authMode === 'register' ? 'register' : 'login';
+      const payload = submittedMode === 'register' ? { username, email, password } : { email, password };
+      const { ok, data } = await authenticateAccount(submittedMode, payload);
       if (!ok || !data?.success || !data?.user) {
         setAuthError(data?.error || 'Erreur lors de la connexion.');
         return;
       }
-      onAuthSuccess(data.user, data.token);
+      onAuthSuccess(data.user, data.token, submittedMode);
       setWelcomeMsg(data.message || `Bienvenue, ${data.user.username} !`);
       setTimeout(() => setWelcomeMsg(null), 4000);
       setAuthMode(null);

@@ -122,6 +122,7 @@ export const App: React.FC = () => {
     });
   }, []);
   const [isAccountDrawerOpen, setIsAccountDrawerOpen] = useState<boolean>(false);
+  const [proWelcomeUser, setProWelcomeUser] = useState<AuthUser | null>(null);
   const [accountAuthMode, setAccountAuthMode] = useState<'login' | 'register' | null>(null);
   const [freeBannerDismissed, setFreeBannerDismissed] = useState<boolean>(() => {
     try { return sessionStorage.getItem('koda_free_vip_banner_dismissed') === '1'; } catch { return false; }
@@ -1323,6 +1324,7 @@ export const App: React.FC = () => {
           catalog={catalog}
           relatedItems={catalog.filter((m) => m.id !== selectedMediaDetail.id)}
           isVip={isVip}
+          maxDailyDownloads={commercialConfig.freeMode.maxDailyDownloads || 2}
           onOpenVip={() => {
             setSelectedMediaDetail(null);
             setOverviewMedia(null);
@@ -1583,6 +1585,7 @@ export const App: React.FC = () => {
               video={selectedAdultVideo}
               fallbackVideos={adultSimilarFallback}
               isVip={isVip}
+              maxDailyDownloads={commercialConfig.freeMode.maxDailyDownloads || 2}
               adConfig={effectiveAdultAdConfig}
               adultProConfig={adultPinStatus}
               currentUser={authUser ? { id: authUser.id, username: authUser.username, email: authUser.email } : null}
@@ -1912,20 +1915,25 @@ export const App: React.FC = () => {
           commercializationEnabled={isPaidPlansAuthorized}
           initialAuthMode={accountAuthMode}
           authUser={authUser}
-          onAuthSuccess={(user, token) => {
+          onAuthSuccess={(user, token, mode) => {
             setAuthUser(user);
             if (token) setAuthToken(token);
             try {
               localStorage.setItem('koda_auth_user', JSON.stringify(user));
             } catch {}
-            if (user.vipActive) {
+            const isNowPro = Boolean(user.vipActive || user.entitlements?.vipActive);
+            if (mode === 'register' && isNowPro) {
+              setIsAccountDrawerOpen(false);
+              setProWelcomeUser(user);
+            }
+            if (isNowPro) {
               const isFreePremium = user.entitlements?.tier === 'free_premium';
               pushAppNotification({
                 id: `vip48_${user.id}`,
-                title: isFreePremium ? 'Mode VIP gratuit activé' : 'Mode VIP activé',
+                title: isFreePremium ? 'Mode Koda PRO offert activé' : 'Mode Koda PRO activé',
                 body: isFreePremium
-                  ? `Bienvenue ${user.username} ! Votre compte est en mode VIP gratuitement (4K, zéro pub, téléchargements illimités).`
-                  : `Bienvenue ${user.username} ! Votre mode VIP est activé dans votre application Koda (4K & Zéro pub).`,
+                  ? `Félicitations ${user.username} ! Vous êtes passé à Koda PRO (téléchargements illimités, saisons complètes, 4K & zéro pub).`
+                  : `Félicitations ${user.username} ! Votre mode Koda PRO est activé (téléchargements illimités, 4K & zéro pub).`,
                 type: 'vip',
               });
             }
@@ -1954,6 +1962,53 @@ export const App: React.FC = () => {
           historyCount={history.length}
           favoritesCount={favorites.length}
         />
+
+        {/* ALERTE DE FÉLICITATIONS PASSAGE KODA PRO APRÈS INSCRIPTION */}
+        {proWelcomeUser && (
+          <div className="fixed inset-0 z-[9998] bg-black/85 backdrop-blur-md flex items-center justify-center p-5 animate-fadeIn">
+            <div className="w-full max-w-[350px] rounded-3xl bg-gradient-to-b from-[#171d2c] to-[#0f131f] border border-amber-400/40 p-6 text-center shadow-2xl space-y-4">
+              <div className="w-16 h-16 rounded-2xl bg-gradient-to-br from-amber-400/25 to-yellow-500/15 border border-amber-400/50 flex items-center justify-center mx-auto text-3xl shadow-lg shadow-amber-500/20">
+                👑
+              </div>
+              <div className="space-y-1.5">
+                <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-500/15 border border-emerald-400/35 text-[10px] font-black uppercase tracking-wider text-emerald-300">
+                  Koda PRO Activé
+                </div>
+                <h3 className="text-lg font-black text-white leading-snug pt-1">
+                  Félicitations {proWelcomeUser.username} !
+                </h3>
+                <p className="text-xs font-bold text-amber-300">
+                  Vous êtes officiellement passé à Koda PRO 🎉
+                </p>
+              </div>
+              <div className="rounded-2xl bg-black/35 border border-white/10 p-3.5 text-left space-y-2 text-xs text-slate-200">
+                <div className="flex items-start gap-2">
+                  <span className="text-emerald-400 font-black">✓</span>
+                  <span><strong>Téléchargements illimités</strong> (films, séries, animés & 18+)</span>
+                </div>
+                <div className="flex items-start gap-2">
+                  <span className="text-emerald-400 font-black">✓</span>
+                  <span><strong>Téléchargement complet des saisons</strong> en un clic</span>
+                </div>
+                <div className="flex items-start gap-2">
+                  <span className="text-emerald-400 font-black">✓</span>
+                  <span><strong>Zéro publicité</strong> dans toute l’application</span>
+                </div>
+                <div className="flex items-start gap-2">
+                  <span className="text-emerald-400 font-black">✓</span>
+                  <span><strong>Qualité Full HD & 4K Ultra HD</strong> débloquée</span>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setProWelcomeUser(null)}
+                className="w-full py-3 rounded-xl bg-gradient-to-r from-amber-400 to-yellow-400 hover:from-amber-300 hover:to-yellow-300 text-black text-xs font-black uppercase tracking-wide shadow-lg shadow-amber-500/25 active:scale-[0.98] transition-transform cursor-pointer"
+              >
+                Profiter de Koda PRO
+              </button>
+            </div>
+          </div>
+        )}
 
         {/* Toast visible pour message direct d'un administrateur */}
         {directToast && !isNotificationsOpen && (

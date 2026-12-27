@@ -1,6 +1,6 @@
 import { Capacitor, registerPlugin, PluginListenerHandle } from '@capacitor/core';
 import { extractStreamLocally } from './nativeStreamExtractor';
-import { saveOfflineDownload } from './downloadsDb';
+import { saveOfflineDownload, recordDailyDownload } from './downloadsDb';
 
 export interface DownloadProgressEvent {
   downloadId: string;
@@ -266,6 +266,7 @@ export async function enqueueVideoDownload(params: {
   onError?: (msg: string) => void;
 }): Promise<void> {
   if (activeDownloadsMap.has(params.id)) return;
+  recordDailyDownload(params.id);
 
   activeDownloadsMap.set(params.id, {
     id: params.id,
