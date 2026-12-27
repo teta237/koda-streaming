@@ -21027,7 +21027,57 @@ app.post('/api/adult/admin/categories', (req, res) => {
   return res.json({ success: true, source, ...adultCatsResponse() });
 });
 
-app.put('/api/adult/admin/categories/:slug', (req, res) => {
+async function resolveCategoryThumbnailInput(rawInput: string): Promise<string> {
+  const clean = String(rawInput || '').trim();
+  if (!clean) return '';
+  if (clean.startsWith('/api/adult/thumb/')) return clean;
+  if (!/^https?:\/\//i.test(clean)) return clean;
+  // Direct image URL (.jpg, .jpeg, .png, .webp, .avif, .gif)
+  if (/\.(?:jpe?g|png|webp|avif|gif)(?:[?#].*)?$/i.test(clean)) {
+    return clean;
+  }
+  // Otherwise, treat as a video/web page URL and extract its HD thumbnail (og:image / setThumbUrl169 / Eporner API)
+  try {
+    // 1. Eporner video URL -> use official JSON API by ID for crisp big thumb
+    const epId = clean.match(/eporner\.com\/(?:embed\/|video-|hd-porn\/)([a-zA-Z0-9]+)/i)?.[1];
+    if (epId) {
+      const er = await fetch(`https://www.eporner.com/api/v2/video/id/?id=${encodeURIComponent(epId)}&thumbsize=big&format=json`, {
+        headers: { 'User-Agent': XV_UA, Accept: 'application/json' },
+        signal: AbortSignal.timeout(10000),
+      });
+      if (er.ok) {
+        const ed: any = await er.json();
+        const thumb = String(ed?.default_thumb?.src || ed?.thumbs?.[0]?.src || '').trim();
+        if (thumb.startsWith('http')) return thumb;
+      }
+    }
+    // 2. General HTML page (XVideos or any other video page) -> extract highest-res thumbnail / og:image
+    const r = await fetch(clean, {
+      headers: { 'User-Agent': XV_UA, 'Accept-Language': 'fr-FR,fr;q=0.9,en;q=0.8' },
+      redirect: 'follow',
+      signal: AbortSignal.timeout(12000),
+    });
+    if (r.ok) {
+      const ct = String(r.headers.get('content-type') || '').toLowerCase();
+      if (ct.startsWith('image/')) return clean;
+      const html = await r.text();
+      const extracted =
+        html.match(/setThumbUrl169\(['"](https?:\/\/[^'"]+)['"]\)/i)?.[1] ||
+        html.match(/setThumbSlideBig\(['"](https?:\/\/[^'"]+)['"]\)/i)?.[1] ||
+        html.match(/<meta[^>]+property=["']og:image["'][^>]+content=["'](https?:\/\/[^"']+)["']/i)?.[1] ||
+        html.match(/<meta[^>]+content=["'](https?:\/\/[^"']+)["'][^>]+property=["']og:image["']/i)?.[1] ||
+        html.match(/<meta[^>]+name=["']twitter:image["'][^>]+content=["'](https?:\/\/[^"']+)["']/i)?.[1] ||
+        html.match(/<link[^>]+rel=["']image_src["'][^>]+href=["'](https?:\/\/[^"']+)["']/i)?.[1] ||
+        '';
+      if (extracted) {
+        return decodeHtmlEntities(extracted).trim();
+      }
+    }
+  } catch {}
+  return clean;
+}
+
+app.put('/api/adult/admin/categories/:slug', async (req, res) => {
   const source = req.body?.source === 'pornhub' || req.query?.source === 'pornhub' ? 'pornhub' : 'xvideos';
   const slugParam = String(req.params.slug || '').toLowerCase();
   const list = resolveAdultCatList(source);
@@ -21039,12 +21089,14 @@ app.put('/api/adult/admin/categories/:slug', (req, res) => {
   if (!label || !passesAdultCreationSafety(existingCat.slug, label, catPath)) {
     return res.status(400).json({ success: false, error: 'Catégorie non autorisée ou nom invalide.' });
   }
-  const updatedCat = { ...existingCat, label, path: catPath, thumbnail: String(req.body?.thumbnail ?? existingCat.thumbnail ?? '').trim() };
+  const rawThumb = String(req.body?.thumbnail ?? existingCat.thumbnail ?? '').trim();
+  const resolvedThumb = rawThumb ? await resolveCategoryThumbnailInput(rawThumb) : '';
+  const updatedCat = { ...existingCat, label, path: catPath, thumbnail: resolvedThumb };
   if (idx >= 0) list[idx] = updatedCat;
   else list.push(updatedCat);
   list.sort((a, b) => a.label.localeCompare(b.label, 'fr'));
   persistAdultCatList(source, list);
-  return res.json({ success: true, source, ...adultCatsResponse() });
+  return res.json({ success: true, source, extractedThumbnail: resolvedThumb, ...adultCatsResponse() });
 });
 
 app.delete('/api/adult/admin/categories/:slug', (req, res) => {

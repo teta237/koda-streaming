@@ -1243,7 +1243,7 @@ export const AdultZoneStudio: React.FC<AdultZoneStudioProps> = ({ showToast }) =
                           <span className="inline-flex items-center gap-1.5 flex-wrap justify-end">
                             <input value={editCatLabel} onChange={(e) => setEditCatLabel(e.target.value)} placeholder="Nom" className="bg-black border border-zinc-700 rounded-lg px-2 py-1 text-[11px] text-white w-28" />
                             <input value={editCatPath} onChange={(e) => setEditCatPath(e.target.value)} placeholder="Chemin source" className="bg-black border border-zinc-700 rounded-lg px-2 py-1 text-[11px] text-white font-mono w-36" />
-                            <input value={editCatThumb} onChange={(e) => setEditCatThumb(e.target.value)} placeholder="URL miniature HD (https://...)" className="bg-black border border-emerald-600/60 rounded-lg px-2 py-1 text-[11px] text-white font-mono w-56" />
+                            <input value={editCatThumb} onChange={(e) => setEditCatThumb(e.target.value)} placeholder="URL image (.jpg/.png) ou lien d'une vidéo" className="bg-black border border-emerald-600/60 rounded-lg px-2 py-1 text-[11px] text-white font-mono w-64" />
                             <button onClick={() => handleUpdateCategory(cat.slug)} disabled={isSavingCat} className="px-2.5 py-1 rounded bg-emerald-500 text-black font-bold text-[10px] cursor-pointer">Enregistrer</button>
                             <button onClick={() => setEditingCatSlug(null)} className="px-2.5 py-1 rounded bg-zinc-800 text-zinc-200 font-bold text-[10px] cursor-pointer">Annuler</button>
                           </span>
