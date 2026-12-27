@@ -75,7 +75,7 @@ export const SideNavigationDrawer: React.FC<SideNavigationDrawerProps> = ({
       />
 
       {/* Translucent Black Far-Left Drawer */}
-      <aside className="relative z-10 w-[74%] max-w-[295px] h-full bg-black/82 backdrop-blur-[3px] text-white border-r border-white/10 overflow-y-auto no-scrollbar shadow-2xl flex flex-col py-3">
+      <aside className="relative z-10 w-[74%] max-w-[295px] h-full bg-black/88 backdrop-blur-md text-white border-r border-white/10 overflow-y-auto no-scrollbar shadow-2xl flex flex-col pt-[max(1.75rem,env(safe-area-inset-top))] pb-4">
         {/* Top Main Sections */}
         <div className="pb-2 border-b border-white/10">
           <button

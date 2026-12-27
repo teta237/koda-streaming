@@ -123,6 +123,7 @@ export const AdultVideoDetailScreen: React.FC<AdultVideoDetailScreenProps> = ({
   const usedProxyRef = useRef<boolean>(false);
   const adultTrackedRef = useRef<string>('');
   const appliedStartOffsetRef = useRef<boolean>(false);
+  const [playbackRate, setPlaybackRate] = useState<number>(1);
 
   const isPornhubSource = useMemo(
     () =>
@@ -1163,8 +1164,8 @@ export const AdultVideoDetailScreen: React.FC<AdultVideoDetailScreenProps> = ({
             showControls ? 'opacity-100 pointer-events-auto' : 'opacity-0 pointer-events-none'
           }`}
         >
-          {/* Top Bar */}
-          <div className="flex items-center justify-between px-3 pt-3">
+          {/* Top Bar — Style Netflix uniforme */}
+          <div className="flex items-center justify-between px-3 pt-2.5 pb-4 bg-gradient-to-b from-black/85 via-black/40 to-transparent">
             <button
               type="button"
               onClick={(e) => {
@@ -1175,72 +1176,102 @@ export const AdultVideoDetailScreen: React.FC<AdultVideoDetailScreenProps> = ({
                   onBack();
                 }
               }}
-              className="p-2 rounded-full bg-black/60 text-white active:scale-95 cursor-pointer"
+              className="flex items-center gap-2 text-white active:scale-95 cursor-pointer min-w-0"
               aria-label="Retour"
             >
-              <ArrowLeft className="w-4 h-4" />
+              <ArrowLeft className="w-5 h-5 shrink-0 drop-shadow" />
+              <span className="text-xs sm:text-sm font-bold text-white truncate max-w-[200px] sm:max-w-[300px] drop-shadow">
+                {video.title}
+              </span>
             </button>
-            <span className="px-2 py-0.5 rounded bg-rose-600/85 text-[10px] font-black uppercase tracking-wider">
+            <span className="px-1.5 py-0.5 rounded bg-rose-600/80 border border-rose-400/50 text-[10px] font-black uppercase tracking-wider shrink-0">
               18+ HD
             </span>
           </div>
 
-          {/* Center Transport Controls (masqué pendant le chargement initial pour ne jamais afficher un triangle Play) */}
+          {/* Center Transport Controls — Style Netflix uniforme */}
           {!(isResolving || isBuffering || (!isPlaying && !isUserPaused)) ? (
-            <div className="flex items-center justify-center gap-7">
+            <div className="flex items-center justify-center gap-8 sm:gap-12">
               <button
                 type="button"
                 onClick={(e) => skipBy(-10, e)}
-                className="p-2.5 rounded-full bg-black/50 text-white active:scale-90 cursor-pointer"
+                className="flex flex-col items-center justify-center w-12 h-12 rounded-full bg-black/35 hover:bg-black/55 backdrop-blur-xs text-white active:scale-90 cursor-pointer"
                 aria-label="Reculer 10s"
               >
                 <RotateCcw className="w-5 h-5" />
+                <span className="text-[9px] font-bold leading-none mt-0.5">10</span>
               </button>
               <button
                 type="button"
                 onClick={togglePlayPause}
-                className="w-12 h-12 rounded-full bg-emerald-500 text-black flex items-center justify-center shadow-lg active:scale-95 cursor-pointer"
+                className="w-16 h-16 rounded-full bg-white/18 hover:bg-white/28 backdrop-blur-md border border-white/30 text-white flex items-center justify-center shadow-2xl active:scale-90 transition-all cursor-pointer"
                 aria-label={isPlaying ? 'Pause' : 'Lecture'}
               >
-                {isPlaying ? <Pause className="w-6 h-6 fill-current" /> : <Play className="w-6 h-6 fill-current ml-0.5" />}
+                {isPlaying ? <Pause className="w-8 h-8 fill-current" /> : <Play className="w-8 h-8 fill-current ml-1" />}
               </button>
               <button
                 type="button"
                 onClick={(e) => skipBy(10, e)}
-                className="p-2.5 rounded-full bg-black/50 text-white active:scale-90 cursor-pointer"
+                className="flex flex-col items-center justify-center w-12 h-12 rounded-full bg-black/35 hover:bg-black/55 backdrop-blur-xs text-white active:scale-90 cursor-pointer"
                 aria-label="Avancer 10s"
               >
                 <RotateCw className="w-5 h-5" />
+                <span className="text-[9px] font-bold leading-none mt-0.5">10</span>
               </button>
             </div>
           ) : (
             <div />
           )}
 
-          {/* Bottom Scrubber & Fullscreen */}
-          <div className="px-3 pb-2.5 space-y-1.5" onClick={(e) => e.stopPropagation()}>
-            <input
-              type="range"
-              min={0}
-              max={duration || 100}
-              value={currentTime}
-              onChange={(e) => {
-                const v = Number(e.target.value);
-                setCurrentTime(v);
-                if (videoRef.current) videoRef.current.currentTime = v;
-                if (isPlaying) scheduleControlsHide();
-              }}
-              className="w-full h-1 accent-emerald-400 cursor-pointer"
-            />
-            <div className="flex items-center justify-between text-[10px] font-bold text-slate-300">
-              <span>
-                {formatTime(currentTime)} / {duration ? formatTime(duration) : video.duration || 'HD'}
+          {/* Bottom Scrubber & Fullscreen — Style Netflix uniforme */}
+          <div className="px-3 pt-5 pb-2.5 bg-gradient-to-t from-black/95 via-black/65 to-transparent space-y-1.5" onClick={(e) => e.stopPropagation()}>
+            <div className="flex items-center gap-2.5">
+              <span className="text-[10.5px] font-mono font-semibold text-white/90 shrink-0 tabular-nums">
+                {formatTime(currentTime)}
               </span>
+              <div className="relative flex-1 h-4 flex items-center group">
+                <div className="w-full h-[3px] group-hover:h-[5px] transition-all rounded-full bg-white/25 overflow-hidden">
+                  <div
+                    className="h-full bg-[#E50914] rounded-full"
+                    style={{ width: `${Math.min(100, (currentTime / Math.max(1, duration || 100)) * 100)}%` }}
+                  />
+                </div>
+                <input
+                  type="range"
+                  min={0}
+                  max={duration || 100}
+                  value={currentTime}
+                  onChange={(e) => {
+                    const v = Number(e.target.value);
+                    setCurrentTime(v);
+                    if (videoRef.current) videoRef.current.currentTime = v;
+                    if (isPlaying) scheduleControlsHide();
+                  }}
+                  className="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
+                />
+              </div>
+              <span className="text-[10.5px] font-mono font-semibold text-white/75 shrink-0 tabular-nums">
+                {duration ? `-${formatTime(Math.max(0, duration - currentTime))}` : video.duration || 'HD'}
+              </span>
+            </div>
+            <div className="flex items-center justify-between pt-0.5">
+              <button
+                type="button"
+                onClick={() => {
+                  const speeds = [1, 1.25, 1.5, 2];
+                  const next = speeds[(speeds.indexOf(playbackRate) + 1) % speeds.length];
+                  setPlaybackRate(next);
+                  if (videoRef.current) videoRef.current.playbackRate = next;
+                }}
+                className="px-2 py-0.5 rounded bg-white/10 hover:bg-white/20 text-[10.5px] font-bold text-white/90 cursor-pointer active:scale-95 transition-all"
+              >
+                Vitesse {playbackRate}x
+              </button>
               <div className="flex items-center gap-3">
                 <button
                   type="button"
                   onClick={() => setIsMuted((m) => !m)}
-                  className="p-1 text-white hover:text-emerald-400 cursor-pointer"
+                  className="p-1 text-white hover:text-white/80 cursor-pointer"
                   aria-label="Son"
                 >
                   {isMuted ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
@@ -1248,7 +1279,7 @@ export const AdultVideoDetailScreen: React.FC<AdultVideoDetailScreenProps> = ({
                 <button
                   type="button"
                   onClick={toggleFullscreen}
-                  className="p-1 text-white hover:text-emerald-400 cursor-pointer"
+                  className="p-1 text-white hover:text-white/80 cursor-pointer"
                   aria-label="Plein écran"
                 >
                   {isFullscreen ? <Minimize className="w-4 h-4" /> : <Maximize className="w-4 h-4" />}

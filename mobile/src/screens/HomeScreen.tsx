@@ -1,11 +1,11 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { MediaItem } from '../types';
 import { HeroBanner, AppHeader } from '../components/HeroBanner';
 import { PlatformLogoStrip, PlatformMiniBadge } from '../components/PlatformLogoStrip';
 import { MediaRow } from '../components/MediaRow';
 import { Play, Search, X } from 'lucide-react';
 import { optimizeImageUrl } from '../utils/imageOptim';
-import { getUserSettings } from '../services/userSettings';
+import { getUserSettings, subscribeUserSettings } from '../services/userSettings';
 import {
   isAnimeSamaItem,
   isSwimmingItem,
@@ -75,7 +75,20 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
 
   // Classification Helpers already hoisted at module scope for useMemo performance
 
-  const appLang = getUserSettings().language;
+  const [appLang, setAppLang] = useState<'fr' | 'en'>(() => getUserSettings().language);
+  useEffect(() => subscribeUserSettings((s) => setAppLang(s.language)), []);
+
+  // Helper pour trier en priorité VOSTFR si l'utilisateur a choisi English, ou VF si Français (défaut)
+  const prioritizeByAppLang = (arr: MediaItem[]): MediaItem[] => {
+    const score = (m: MediaItem) => {
+      const langs = Array.isArray((m as any).languages) ? (m as any).languages.join(' ').toUpperCase() : String(m.language || m.badge || '').toUpperCase();
+      const hasVost = /\b(VOSTFR|VOST|VO)\b/.test(langs);
+      const hasVf = /\b(VF|FR|DOUBL)/.test(langs);
+      if (appLang === 'en') return hasVost ? 2 : hasVf ? 1 : 0;
+      return hasVf ? 2 : hasVost ? 1 : 0;
+    };
+    return [...arr].sort((a, b) => score(b) - score(a));
+  };
 
   // 1. TENDANCES FILMS (STRICTEMENT Films réels Live-Action, AUCUNE série ni animé)
   const { trendingMovies, trendingSeries, dramaShortsList, animes, kDramas } = useMemo(() => {
@@ -110,8 +123,14 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
     }
     // Pousser les dramas doublés en français en tout premier !
     dShorts.sort((a, b) => Number(isVfDubbedDrama(b)) - Number(isVfDubbedDrama(a)));
-    return { trendingMovies: tMovies, trendingSeries: tSeries, dramaShortsList: dShorts, animes: animList, kDramas: kDramaList };
-  }, [catalog]);
+    return {
+      trendingMovies: prioritizeByAppLang(tMovies),
+      trendingSeries: prioritizeByAppLang(tSeries),
+      dramaShortsList: dShorts,
+      animes: prioritizeByAppLang(animList),
+      kDramas: prioritizeByAppLang(kDramaList),
+    };
+  }, [catalog, appLang]);
 
   const {
     swimming,
