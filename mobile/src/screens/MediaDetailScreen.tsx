@@ -2089,6 +2089,7 @@ export const MediaDetailScreen: React.FC<MediaDetailScreenProps> = ({
         {isAdActive && activeVastUrl && !isVip && adConfig?.enabled && (
           <VastPreRollOverlay
             vastTagUrl={activeVastUrl}
+            refererUrl="https://app.koda-app.site/"
             skipDelaySeconds={adConfig?.proStrategy?.hilltopAds?.skipDelaySeconds ?? adConfig?.preRoll?.skipDelaySeconds ?? 5}
             badgeLabel="AD"
             onFinish={() => {

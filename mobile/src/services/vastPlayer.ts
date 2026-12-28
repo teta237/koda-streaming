@@ -45,9 +45,9 @@ function getTexts(parent: Element | Document, selector: string): string[] {
 async function fetchVastXmlText(
   url: string,
   timeoutMs = 4500,
-  refererUrl = 'https://koda-download.pages.dev/'
+  refererUrl = 'https://app.koda-app.site/'
 ): Promise<string | null> {
-  const safeRef = /^https?:\/\//i.test(refererUrl) ? refererUrl : 'https://koda-download.pages.dev/';
+  const safeRef = /^https?:\/\//i.test(refererUrl) ? refererUrl : 'https://app.koda-app.site/';
   const safeOrig = safeRef.replace(/\/+$/, '');
   try {
     if (Capacitor.isNativePlatform()) {
@@ -88,7 +88,7 @@ async function fetchVastXmlText(
 async function fetchVastXmlViaProxy(
   url: string,
   timeoutMs = 5000,
-  refererUrl = 'https://koda-download.pages.dev/'
+  refererUrl = 'https://app.koda-app.site/'
 ): Promise<string | null> {
   try {
     const base = getBaseApiUrl();
@@ -127,7 +127,7 @@ const VAST_PREFETCH_TTL_MS = 90 * 1000;
 
 export function prefetchVastAd(
   vastTagUrl: string,
-  refererUrl = 'https://koda-download.pages.dev/'
+  refererUrl = 'https://app.koda-app.site/'
 ): void {
   const clean = String(vastTagUrl || '').trim();
   if (!clean || !/^https?:\/\//i.test(clean)) return;
@@ -156,7 +156,7 @@ export function prefetchVastAd(
 export async function resolveVastAd(
   vastTagUrl: string,
   depth = 0,
-  refererUrl = 'https://koda-download.pages.dev/'
+  refererUrl = 'https://app.koda-app.site/'
 ): Promise<ParsedVastAd | null> {
   const cleanUrl = String(vastTagUrl || '').trim();
   if (!cleanUrl || !/^https?:\/\//i.test(cleanUrl) || depth > 3) return null;
@@ -189,7 +189,7 @@ export async function resolveVastAd(
 async function resolveVastAdUncached(
   vastTagUrl: string,
   depth = 0,
-  refererUrl = 'https://koda-download.pages.dev/'
+  refererUrl = 'https://app.koda-app.site/'
 ): Promise<ParsedVastAd | null> {
   const cleanUrl = String(vastTagUrl || '').trim();
   if (!cleanUrl || !/^https?:\/\//i.test(cleanUrl) || depth > 3) return null;

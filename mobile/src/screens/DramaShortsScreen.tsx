@@ -204,14 +204,25 @@ export const DramaShortsScreen: React.FC<DramaShortsScreenProps> = ({
   const areAdsActive = !isVip && Boolean(adConfig?.enabled === true) && (Boolean(shortsAds?.enabled === true) || Boolean(shortsVastUrl)) && maxShortAds !== 0;
   const shortsAdsShownRef = useRef<number>(0);
 
+  const [showPreRollVast, setShowPreRollVast] = useState<boolean>(() => Boolean(shortsVastUrl && !isVip));
+
   useEffect(() => {
     if (!areAdsActive) {
+      setShowPreRollVast(false);
       setShowInterstitialAd(false);
       setShowMidRollAd(false);
     }
   }, [areAdsActive]);
 
-  // Interstitial Ad State (Triggered between episodes according to frequency)
+  // Pause underlying video while Vertical VAST Pre-Roll plays
+  useEffect(() => {
+    if (showPreRollVast && videoRef.current) {
+      videoRef.current.pause();
+      setIsPlaying(false);
+    }
+  }, [showPreRollVast]);
+
+  // Interstitial Ad State (Triggered between episodes AND as Pre-Roll on initial Drama launch for free users)
   const [showInterstitialAd, setShowInterstitialAd] = useState<boolean>(false);
   const [interstitialCountdown, setInterstitialCountdown] = useState<number>(shortsAds?.skipDelaySeconds ?? 5);
   const [canSkipInterstitial, setCanSkipInterstitial] = useState<boolean>(false);
@@ -1072,8 +1083,8 @@ export const DramaShortsScreen: React.FC<DramaShortsScreenProps> = ({
         </button>
       </div>
 
-      {/* 3.5 SLIM VIP BANNER (Pousser les utilisateurs à passer en mode VIP) */}
-      {areAdsActive && (shortsAds?.bannerAd?.enabled ?? true) && !showInterstitialAd && !showMidRollAd && (
+      {/* 3.5 SLIM VIP BANNER (Strictement masqué pour les comptes PRO/VIP) */}
+      {!isVip && areAdsActive && (shortsAds?.bannerAd?.enabled ?? true) && !showPreRollVast && !showInterstitialAd && !showMidRollAd && (
         <div
           onClick={(e) => {
             e.stopPropagation();
@@ -1439,6 +1450,25 @@ export const DramaShortsScreen: React.FC<DramaShortsScreenProps> = ({
         drama={currentDrama}
         episodeNumber={currentEpNum}
       />
+
+      {/* ─── 9.5 PRE-ROLL VERTICAL VIDEO VAST (AU LANCEMENT D'UN DRAMA EN MODE GRATUIT) ─── */}
+      {showPreRollVast && shortsVastUrl && !isVip && (
+        <div className="absolute inset-0 z-[55] bg-black">
+          <VastPreRollOverlay
+            vastTagUrl={shortsVastUrl}
+            refererUrl="https://app.koda-app.site/"
+            skipDelaySeconds={shortsAds?.skipDelaySeconds ?? 5}
+            badgeLabel="AD"
+            onFinish={() => {
+              setShowPreRollVast(false);
+              if (videoRef.current) {
+                videoRef.current.play().catch(() => {});
+                setIsPlaying(true);
+              }
+            }}
+          />
+        </div>
+      )}
 
       {/* ─── 10. INTERSTITIAL AD OVERLAY (VERTICAL VIDEO VAST EXOCLICK OU CARTE VIP) ─── */}
       {showInterstitialAd && shortsVastUrl ? (

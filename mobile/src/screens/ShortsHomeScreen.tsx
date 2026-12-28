@@ -82,8 +82,28 @@ export const ShortsHomeScreen: React.FC<ShortsHomeScreenProps> = ({
       }))
     : dramas;
 
-  // Filtered featured short dramas + interleaved active sponsored slider banners (only if configured!)
-  const baseFeaturedDramas = dramas.slice(0, 6);
+  // Détection stricte des dramas VRAIMENT doublés en français (voix VF) — jamais les VOSTFR
+  const isFrenchDubbedDrama = (d: MediaItem): boolean => {
+    const tier = String((d as any).audioTier || '').toLowerCase();
+    if (tier === 'dubbed_fr' || tier === 'vf_dubbed') return true;
+    if (tier === 'vostfr' || tier === 'sub_fr' || tier === 'vo') return false;
+    const combined = `${d.language || ''} ${(d as any).badge || ''} ${d.title || ''}`.toLowerCase();
+    if (/vost|sous-titr|\bsub\b|\bvo\b/.test(combined) && !/doubl[eé]|dubbed|\bvf\b/.test(combined)) {
+      return false;
+    }
+    if (/vost|sous-titr/.test(`${d.language || ''} ${(d as any).badge || ''}`.toLowerCase())) {
+      return false;
+    }
+    return /doubl[eé]|dubbed|\bvf\b|fran[cç]ais/.test(combined);
+  };
+
+  // Tri permanent : les dramas doublés VF passent TOUJOURS devant, même si un non-doublé vient d'être publié
+  const prioritizedDramas = [...dramas].sort(
+    (a, b) => Number(isFrenchDubbedDrama(b)) - Number(isFrenchDubbedDrama(a))
+  );
+
+  // Filtered featured short dramas (STRICTEMENT VF doublés en premier) + sponsored slider banners
+  const baseFeaturedDramas = prioritizedDramas.slice(0, 6);
   const dramaSliderAds = (!isVip && adConfig?.enabled && Array.isArray(adConfig?.sliderAds))
     ? adConfig.sliderAds.filter(
         (ad: any) =>
@@ -128,37 +148,27 @@ export const ShortsHomeScreen: React.FC<ShortsHomeScreenProps> = ({
     return () => clearInterval(timer);
   }, [featuredDramas.length]);
 
-  // Filter helpers
+  // Filter helpers (chaque catégorie trie toujours les dramas doublés VF en premier)
   const filterByGenre = (keywords: string[]) =>
-    dramas.filter((d) => {
+    prioritizedDramas.filter((d) => {
       const g = (d.genres || []).map((x) => x.toLowerCase());
       const t = (d.title || '').toLowerCase();
       const s = (d.synopsis || '').toLowerCase();
-      return keywords.some((k) => g.includes(k) || t.includes(k) || s.includes(k));
+      return keywords.some((k) => g.some((gg) => gg.includes(k)) || t.includes(k) || s.includes(k));
     });
 
-  const isFrenchDubbedDrama = (d: MediaItem) =>
-    (d.language || '').toLowerCase().includes('vf') ||
-    (d.language || '').toLowerCase().includes('doublé') ||
-    (d.badge || '').toLowerCase().includes('doublé') ||
-    (d.badge || '').toLowerCase().includes('vf');
+  const frenchDubbed = prioritizedDramas.filter(isFrenchDubbedDrama);
+  const nonDubbedDramas = prioritizedDramas.filter((d) => !isFrenchDubbedDrama(d));
+  const newVideos = prioritizedDramas.slice(0, 12);
+  const billionaires = filterByGenre(['milliardaire', 'billionaire', 'ceo', 'tycoon', 'patron', 'magnat', 'héritier', 'héritière', 'pdg', 'riche']);
+  const revenge = filterByGenre(['vengeance', 'trahison', 'revanche', 'payback', 'devil', 'divorce', 'rejet']);
+  const romance = filterByGenre(['romance', 'amour', 'mariage', 'épouse', 'mari', 'love', 'passion', 'bébé', 'enceinte']);
+  const werewolfs = filterByGenre(['werewolf', 'alpha', 'loup', 'meute', 'vampire', 'fantastique', 'magie', 'mafia', 'action', 'combat', 'roi']);
+  const familyDrama = filterByGenre(['famille', 'mère', 'père', 'fille', 'fils', 'secret', 'drame', 'destin']);
 
-  const prioritizedDramas = [...dramas].sort(
-    (a, b) => Number(isFrenchDubbedDrama(b)) - Number(isFrenchDubbedDrama(a))
-  );
-  const newVideos = prioritizedDramas.slice(0, 9);
-  const topRanked = prioritizedDramas.slice(0, 10);
-  const frenchDubbed = dramas.filter(isFrenchDubbedDrama);
-  const billionaires = filterByGenre(['milliardaire', 'billionaire', 'ceo', 'tycoon', 'patron', 'magnat', 'héritier', 'héritière']);
-  const werewolfs = filterByGenre(['werewolf', 'alpha', 'loup', 'meute', 'vampire', 'fantastique']);
-  const revenge = filterByGenre(['vengeance', 'trahison', 'revanche', 'payback', 'devil']);
-
-  // Language badge helper (orange "Doublé" badge like reference)
+  // Badge langue fidèle : "Doublé VF" uniquement si vraiment doublé, sinon "VOSTFR"
   const getLangBadge = (item: MediaItem): string => {
-    const lang = (item.language || '').toLowerCase();
-    const badge = (item.badge || '').toLowerCase();
-    if (lang.includes('vostfr') || badge.includes('vostfr')) return 'VOSTFR';
-    return 'Doublé';
+    return isFrenchDubbedDrama(item) ? 'Doublé VF' : 'VOSTFR';
   };
 
   // ═══════════════════════════════════════
@@ -522,11 +532,53 @@ export const ShortsHomeScreen: React.FC<ShortsHomeScreenProps> = ({
           {/* Bannière horizontale stratégique Dramas (invisible si vide) */}
           <AdBannerSlot slotId="dramas_banner" adConfig={adConfig} isVip={isVip} />
 
-          {/* ── 3. SECTION "NOUVELLES VIDÉOS" (GRILLE 3 COLONNES AVEC BADGE HAUT DROITE) ── */}
+          {/* ── 3. SECTION PRIORITAIRE : 🇫🇷 DOUBLÉS EN FRANÇAIS (VF) EN TÊTE ── */}
+          {frenchDubbed.length > 0 && (
+            <section className="pt-4 pb-1">
+              <div className="flex items-center justify-between px-3.5 mb-2.5">
+                <h3 className="text-sm font-black text-white tracking-tight flex items-center gap-1.5">
+                  <span>🇫🇷 Doublés en Français (VF)</span>
+                </h3>
+                <button
+                  onClick={() => {
+                    setSelectedTag('DOUBLÉ VF');
+                    setActiveNav('categories');
+                  }}
+                  className="flex items-center gap-0.5 text-[11px] text-slate-400 font-semibold hover:text-white transition-colors"
+                >
+                  Voir tout <ChevronRight className="w-3.5 h-3.5" />
+                </button>
+              </div>
+              <div className="px-3.5 flex gap-2.5 overflow-x-auto no-scrollbar pb-1">
+                {frenchDubbed.slice(0, 16).map((drama) => (
+                  <div
+                    key={drama.id}
+                    onClick={() => onSelectDrama(drama, 1, false)}
+                    className="shrink-0 w-28 cursor-pointer active:scale-95 transition-transform"
+                  >
+                    <div className="relative rounded-xl overflow-hidden bg-[#0d121c] border border-white/5 shadow mb-1.5" style={{ aspectRatio: '9/14' }}>
+                      <img src={drama.poster} alt={drama.title} className="w-full h-full object-cover" loading="lazy" />
+                      <div className="absolute top-1.5 right-1.5">
+                        <span className="px-1.5 py-0.5 rounded-full bg-orange-500 text-white text-[8px] font-black shadow">Doublé VF</span>
+                      </div>
+                      {drama.episodesCount && (
+                        <div className="absolute bottom-1 left-1 px-1.5 py-0.5 rounded-full bg-black/80 text-slate-300 text-[8px] font-semibold">
+                          {drama.episodesCount} Éps
+                        </div>
+                      )}
+                    </div>
+                    <p className="text-[10.5px] font-bold text-slate-200 line-clamp-2 leading-tight">{drama.title}</p>
+                  </div>
+                ))}
+              </div>
+            </section>
+          )}
+
+          {/* ── 4. SECTION "NOUVELLES VIDÉOS" (GRILLE 3 COLONNES — VF DOUBLÉS EN PREMIER) ── */}
           {newVideos.length > 0 && (
             <section className="pt-4 pb-1">
               <div className="flex items-center justify-between px-3.5 mb-2.5">
-                <h3 className="text-sm font-black text-white tracking-tight">Nouvelles vidéos</h3>
+                <h3 className="text-sm font-black text-white tracking-tight">🔥 Nouvelles vidéos &amp; Tendances</h3>
                 <button
                   onClick={() => setActiveNav('categories')}
                   className="flex items-center gap-0.5 text-[11px] text-slate-400 font-semibold hover:text-white transition-colors"
@@ -534,8 +586,6 @@ export const ShortsHomeScreen: React.FC<ShortsHomeScreenProps> = ({
                   Voir tout <ChevronRight className="w-3.5 h-3.5" />
                 </button>
               </div>
-
-              {/* 3 colonnes portrait */}
               <div className="px-3.5 grid grid-cols-3 gap-2.5">
                 {newVideos.slice(0, 9).map((drama) => (
                   <div
@@ -550,13 +600,11 @@ export const ShortsHomeScreen: React.FC<ShortsHomeScreenProps> = ({
                         className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
                         loading="lazy"
                       />
-                      {/* Pastille Doublé / VF : STRICTEMENT EN HAUT À DROITE */}
                       <div className="absolute top-1.5 right-1.5 z-10">
-                        <span className="px-1.5 py-0.5 rounded-full bg-orange-500 text-white text-[8px] font-black shadow-md">
+                        <span className={`px-1.5 py-0.5 rounded-full text-white text-[8px] font-black shadow-md ${isFrenchDubbedDrama(drama) ? 'bg-orange-500' : 'bg-slate-700/90'}`}>
                           {getLangBadge(drama)}
                         </span>
                       </div>
-                      {/* Épisodes */}
                       {drama.episodesCount && (
                         <div className="absolute bottom-1 left-1 px-1.5 py-0.5 rounded-full bg-black/80 text-slate-300 text-[8px] font-semibold">
                           {drama.episodesCount} Éps
@@ -572,100 +620,64 @@ export const ShortsHomeScreen: React.FC<ShortsHomeScreenProps> = ({
             </section>
           )}
 
-          {/* Bannière publicitaire après "Nouvelles vidéos" sur Dramas */}
+          {/* Bannière publicitaire après "Nouvelles vidéos" */}
           <AdBannerSlot slotId="dramas_banner" adConfig={adConfig} isVip={isVip} />
 
-          {/* ── 4. SECTION "CLASSEMENT" NUMÉROTÉE ── */}
-          {topRanked.length > 0 && (
-            <section className="pt-5 pb-2">
-              <div className="flex items-center justify-between px-3.5 mb-3">
-                <h3 className="text-sm font-black text-white tracking-tight flex items-center gap-1.5">
-                  <TrendingUp className="w-4 h-4 text-orange-400" />
-                  CLASSEMENT
-                </h3>
-                <button
-                  onClick={() => setActiveNav('categories')}
-                  className="flex items-center gap-0.5 text-[11px] text-slate-400 font-semibold hover:text-white transition-colors"
-                >
-                  Voir tout <ChevronRight className="w-3.5 h-3.5" />
-                </button>
-              </div>
-              <div className="px-3.5 space-y-3">
-                {topRanked.slice(0, 10).map((drama, idx) => (
-                  <div
-                    key={drama.id}
-                    onClick={() => onSelectDrama(drama, 1, false)}
-                    className="flex items-center gap-3 cursor-pointer active:scale-98 transition-transform p-1 rounded-xl hover:bg-white/5"
-                  >
-                    {/* Numéro de classement */}
-                    <span
-                      className="shrink-0 font-black text-slate-700 select-none leading-none"
-                      style={{ fontSize: idx < 3 ? '2.2rem' : '1.8rem', letterSpacing: '-2px', minWidth: '2rem', textAlign: 'right' }}
+          {/* ── 5. RANGÉES PAR CATÉGORIES (STYLE FILMS / ACCUEIL — VF DOUBLÉS EN PREMIER) ── */}
+          {[
+            { title: '💎 Milliardaires & PDG', tag: 'Milliardaire', items: billionaires },
+            { title: '⚔️ Vengeance & Trahison', tag: 'Vengeance', items: revenge },
+            { title: '❤️ Romance & Passion', tag: 'Romance', items: romance },
+            { title: '🐺 Fantastique & Action', tag: 'Fantastique', items: werewolfs },
+            { title: '🎭 Drame & Famille', tag: 'Drame Familial', items: familyDrama },
+            { title: '🌐 Sous-titrés (VOSTFR)', tag: 'VOSTFR', items: nonDubbedDramas },
+          ]
+            .filter((row) => row.items.length > 0)
+            .map((row, rowIdx) => (
+              <React.Fragment key={row.title}>
+                <section className="pt-4 pb-1">
+                  <div className="flex items-center justify-between px-3.5 mb-2.5">
+                    <h3 className="text-sm font-black text-white tracking-tight">{row.title}</h3>
+                    <button
+                      onClick={() => {
+                        setSelectedTag(row.tag);
+                        setActiveNav('categories');
+                      }}
+                      className="flex items-center gap-0.5 text-[11px] text-slate-400 font-semibold hover:text-white transition-colors"
                     >
-                      {idx + 1}
-                    </span>
-                    {/* Miniature */}
-                    <div className="relative shrink-0 w-16 rounded-lg overflow-hidden bg-[#0d121c] border border-white/5 shadow" style={{ aspectRatio: '9/14' }}>
-                      <img src={drama.poster} alt={drama.title} className="w-full h-full object-cover" loading="lazy" />
-                      {/* Badge haut à droite */}
-                      <div className="absolute top-1 right-1">
-                        <span className="px-1 py-0.2 rounded-full bg-orange-500 text-white text-[7px] font-black">{getLangBadge(drama)}</span>
-                      </div>
-                    </div>
-                    {/* Titre & résumé */}
-                    <div className="flex-1 min-w-0">
-                      <h4 className="text-xs font-black text-white line-clamp-2 leading-snug mb-1">{drama.title}</h4>
-                      <div className="flex items-center gap-1.5 flex-wrap">
-                        <span className="px-1.5 py-0.5 rounded-full bg-orange-500 text-white text-[8px] font-black">{getLangBadge(drama)}</span>
-                        {drama.genres?.[0] && (
-                          <span className="text-[9px] text-slate-400 font-medium">{drama.genres[0]}</span>
-                        )}
-                      </div>
-                      {drama.synopsis && (
-                        <p className="text-[9px] text-slate-500 line-clamp-2 mt-1 leading-snug">{drama.synopsis}</p>
-                      )}
-                    </div>
+                      Voir tout <ChevronRight className="w-3.5 h-3.5" />
+                    </button>
                   </div>
-                ))}
-              </div>
-            </section>
-          )}
-
-          {/* ── 5. SECTION VF DOUBLÉ DÉDIÉE ── */}
-          {frenchDubbed.length > 0 && (
-            <section className="pt-4 pb-2">
-              <div className="flex items-center justify-between px-3.5 mb-2.5">
-                <h3 className="text-sm font-black text-white tracking-tight">🇫🇷 Doublé en Français</h3>
-                <button
-                  onClick={() => {
-                    setSelectedTag('VF (Français)');
-                    setActiveNav('categories');
-                  }}
-                  className="flex items-center gap-0.5 text-[11px] text-slate-400 font-semibold hover:text-white transition-colors"
-                >
-                  Voir tout <ChevronRight className="w-3.5 h-3.5" />
-                </button>
-              </div>
-              <div className="px-3.5 flex gap-2.5 overflow-x-auto no-scrollbar pb-1">
-                {frenchDubbed.slice(0, 8).map((drama) => (
-                  <div
-                    key={drama.id}
-                    onClick={() => onSelectDrama(drama, 1, false)}
-                    className="shrink-0 w-28 cursor-pointer active:scale-95 transition-transform"
-                  >
-                    <div className="relative rounded-xl overflow-hidden bg-[#0d121c] border border-white/5 shadow mb-1.5" style={{ aspectRatio: '9/14' }}>
-                      <img src={drama.poster} alt={drama.title} className="w-full h-full object-cover" loading="lazy" />
-                      {/* Badge haut droite */}
-                      <div className="absolute top-1.5 right-1.5">
-                        <span className="px-1.5 py-0.5 rounded-full bg-orange-500 text-white text-[8px] font-black shadow">Doublé</span>
+                  <div className="px-3.5 flex gap-2.5 overflow-x-auto no-scrollbar pb-1">
+                    {row.items.slice(0, 14).map((drama) => (
+                      <div
+                        key={drama.id}
+                        onClick={() => onSelectDrama(drama, 1, false)}
+                        className="shrink-0 w-28 cursor-pointer active:scale-95 transition-transform"
+                      >
+                        <div className="relative rounded-xl overflow-hidden bg-[#0d121c] border border-white/5 shadow mb-1.5" style={{ aspectRatio: '9/14' }}>
+                          <img src={drama.poster} alt={drama.title} className="w-full h-full object-cover" loading="lazy" />
+                          <div className="absolute top-1.5 right-1.5">
+                            <span className={`px-1.5 py-0.5 rounded-full text-white text-[8px] font-black shadow ${isFrenchDubbedDrama(drama) ? 'bg-orange-500' : 'bg-slate-700/90'}`}>
+                              {getLangBadge(drama)}
+                            </span>
+                          </div>
+                          {drama.episodesCount && (
+                            <div className="absolute bottom-1 left-1 px-1.5 py-0.5 rounded-full bg-black/80 text-slate-300 text-[8px] font-semibold">
+                              {drama.episodesCount} Éps
+                            </div>
+                          )}
+                        </div>
+                        <p className="text-[10.5px] font-bold text-slate-200 line-clamp-2 leading-tight">{drama.title}</p>
                       </div>
-                    </div>
-                    <p className="text-[10px] font-bold text-slate-200 line-clamp-2 leading-tight">{drama.title}</p>
+                    ))}
                   </div>
-                ))}
-              </div>
-            </section>
-          )}
+                </section>
+                {(rowIdx === 1 || rowIdx === 3) && (
+                  <AdBannerSlot slotId="dramas_banner" adConfig={adConfig} isVip={isVip} />
+                )}
+              </React.Fragment>
+            ))}
         </>
       )}
 
