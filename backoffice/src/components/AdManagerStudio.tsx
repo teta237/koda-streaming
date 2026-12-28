@@ -1346,7 +1346,7 @@ export const AdManagerStudio: React.FC<AdManagerStudioProps> = ({
               <div className="flex items-center justify-between gap-2">
                 <div>
                   <span className="text-[10px] font-semibold uppercase tracking-wider text-emerald-400">Mainstream</span>
-                  <h4 className="font-semibold text-sm text-white">HilltopAds</h4>
+                  <h4 className="font-semibold text-sm text-white">ExoClick / HilltopAds</h4>
                 </div>
                 <label className="flex items-center gap-1.5 text-xs text-zinc-300 font-medium cursor-pointer">
                   <input
@@ -1463,7 +1463,7 @@ export const AdManagerStudio: React.FC<AdManagerStudioProps> = ({
                 </label>
               </div>
               <div>
-                <label className="block text-zinc-400 mb-1 font-semibold">URL VAST Tag HilltopAds :</label>
+                <label className="block text-zinc-400 mb-1 font-semibold">URL VAST In-Stream (Pre/Mid/Post-roll) :</label>
                 <input
                   type="url"
                   value={config.proStrategy?.hilltopAds?.vastTagUrl || ''}
@@ -1555,8 +1555,54 @@ export const AdManagerStudio: React.FC<AdManagerStudioProps> = ({
                       },
                     })
                   }
-                  placeholder="<script>/* Code HilltopAds MultiTag Banner 300x100 */</script>"
+                  placeholder="<script>/* Code ExoClick / HilltopAds Banner 300x100 */</script>"
                   className="w-full bg-zinc-950 border border-zinc-700 rounded-xl p-2 text-emerald-300 font-mono text-[10px]"
+                />
+              </div>
+              <div>
+                <label className="block text-zinc-400 mb-1 font-semibold">Code HTML Bannière Pause 300×250 (Mainstream) :</label>
+                <textarea
+                  rows={2}
+                  value={(config.proStrategy?.hilltopAds as any)?.pauseBanner300x250Html || ''}
+                  onChange={(e) =>
+                    setConfig({
+                      ...config,
+                      proStrategy: {
+                        ...config.proStrategy,
+                        hilltopAds: {
+                          enabled: Boolean(config.proStrategy?.hilltopAds?.enabled),
+                          vastTagUrl: config.proStrategy?.hilltopAds?.vastTagUrl || '',
+                          ...config.proStrategy?.hilltopAds,
+                          pauseBanner300x250Html: e.target.value,
+                        } as any,
+                      },
+                    })
+                  }
+                  placeholder="<script>/* Code ExoClick Banner 300x250 (Pause) */</script>"
+                  className="w-full bg-zinc-950 border border-zinc-700 rounded-xl p-2 text-emerald-300 font-mono text-[10px]"
+                />
+              </div>
+              <div>
+                <label className="block text-zinc-400 mb-1 font-semibold">URL VAST Vertical Video — Shorts Dramas :</label>
+                <input
+                  type="url"
+                  value={(config.proStrategy?.hilltopAds as any)?.shortsVastTagUrl || ''}
+                  onChange={(e) =>
+                    setConfig({
+                      ...config,
+                      proStrategy: {
+                        ...config.proStrategy,
+                        hilltopAds: {
+                          enabled: Boolean(config.proStrategy?.hilltopAds?.enabled),
+                          vastTagUrl: config.proStrategy?.hilltopAds?.vastTagUrl || '',
+                          ...config.proStrategy?.hilltopAds,
+                          shortsVastTagUrl: e.target.value,
+                        } as any,
+                      },
+                    })
+                  }
+                  placeholder="https://s.magsrv.com/v1/vast.php?idzone=..."
+                  className="w-full bg-zinc-950 border border-zinc-700 rounded-xl px-3 py-2 text-emerald-300 font-mono text-[11px]"
                 />
                 <p className="text-[10px] text-zinc-500 mt-1">
                   S'affiche automatiquement sur Accueil, Sous le lecteur, Films, Séries, Dramas et Animés (invisible 0px si vide ou VIP).

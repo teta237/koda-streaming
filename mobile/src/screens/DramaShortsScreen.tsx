@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import Hls from 'hls.js';
 import { MediaItem, Episode, AdConfig } from '../types';
+import { VastPreRollOverlay } from '../components/VastPreRollOverlay';
 import { getBaseApiUrl, fetchRealComments, postRealComment, likeRealComment, RealComment } from '../services/api';
 import { extractStreamLocally } from '../services/nativeStreamExtractor';
 import { registerNativeStreamHeaders } from '../services/nativeVideoPlayer';
@@ -193,7 +194,14 @@ export const DramaShortsScreen: React.FC<DramaShortsScreenProps> = ({
   const shortsAds = adConfig?.shortsAds;
   const maxShortAds = shortsAds?.maxAdsPerVideo ?? -1;
   // If user is VIP, global ads disabled, or maxAdsPerVideo === 0, areAdsActive is strictly FALSE (100% Zero Ads)
-  const areAdsActive = !isVip && Boolean(adConfig?.enabled === true) && Boolean(shortsAds?.enabled === true) && maxShortAds !== 0;
+  const shortsVastUrl =
+    !isVip &&
+    adConfig?.enabled === true &&
+    adConfig?.proStrategy?.hilltopAds?.enabled &&
+    String(adConfig?.proStrategy?.hilltopAds?.shortsVastTagUrl || '').trim()
+      ? String(adConfig.proStrategy.hilltopAds.shortsVastTagUrl).trim()
+      : '';
+  const areAdsActive = !isVip && Boolean(adConfig?.enabled === true) && (Boolean(shortsAds?.enabled === true) || Boolean(shortsVastUrl)) && maxShortAds !== 0;
   const shortsAdsShownRef = useRef<number>(0);
 
   useEffect(() => {
@@ -218,9 +226,9 @@ export const DramaShortsScreen: React.FC<DramaShortsScreenProps> = ({
   // In-Player Closeable VIP Modal State (does NOT kick the user out of the player)
   const [isVipModalOpen, setIsVipModalOpen] = useState<boolean>(false);
 
-  // Interstitial countdown ticker (auto-advances when countdown reaches 0)
+  // Interstitial countdown ticker (only used for fallback VIP card when no Vertical VAST URL)
   useEffect(() => {
-    if (!showInterstitialAd) return;
+    if (!showInterstitialAd || Boolean(shortsVastUrl)) return;
     const interval = setInterval(() => {
       setInterstitialCountdown((prev) => {
         if (prev <= 1) {
@@ -1432,8 +1440,18 @@ export const DramaShortsScreen: React.FC<DramaShortsScreenProps> = ({
         episodeNumber={currentEpNum}
       />
 
-      {/* ─── 10. INTERSTITIAL AD OVERLAY (ENTRE ÉPISODES) ─── */}
-      {showInterstitialAd && (
+      {/* ─── 10. INTERSTITIAL AD OVERLAY (VERTICAL VIDEO VAST EXOCLICK OU CARTE VIP) ─── */}
+      {showInterstitialAd && shortsVastUrl ? (
+        <div className="absolute inset-0 z-50 bg-black">
+          <VastPreRollOverlay
+            vastTagUrl={shortsVastUrl}
+            refererUrl="https://app.koda-app.site/"
+            skipDelaySeconds={shortsAds?.skipDelaySeconds ?? 5}
+            badgeLabel="AD"
+            onFinish={handleSkipInterstitial}
+          />
+        </div>
+      ) : showInterstitialAd && (
         <div className="absolute inset-0 z-50 bg-black/95 flex flex-col justify-between p-4 sm:p-6 select-none animate-in fade-in duration-200">
           {/* Background Poster Blur */}
           <div className="absolute inset-0 overflow-hidden pointer-events-none opacity-40">

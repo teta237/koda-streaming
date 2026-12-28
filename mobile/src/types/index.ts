@@ -187,6 +187,8 @@ export interface AdConfig {
       frequencyMinutes?: number;
       directLinkUrl?: string;
       multiTagBanner300x100Html?: string;
+      pauseBanner300x250Html?: string;
+      shortsVastTagUrl?: string;
     };
     monetag?: {
       enabled: boolean;

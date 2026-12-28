@@ -1389,7 +1389,7 @@ export const MediaDetailScreen: React.FC<MediaDetailScreenProps> = ({
       }
       const htUrl = adConfig?.proStrategy?.hilltopAds?.enabled ? adConfig?.proStrategy?.hilltopAds?.vastTagUrl?.trim() : '';
       if (!isVip && adConfig?.enabled && htUrl) {
-        resolveVastAd(htUrl, 0, 'https://koda-download.pages.dev/')
+        resolveVastAd(htUrl, 0, 'https://app.koda-app.site/')
           .then((parsed) => {
             if (!parsed?.mediaUrl) return;
             setPauseVastAd(parsed);
@@ -2104,7 +2104,7 @@ export const MediaDetailScreen: React.FC<MediaDetailScreenProps> = ({
           />
         )}
 
-        {/* PAUSE AD ALTERNÉE (VIDÉO HILLTOPADS <-> IMAGE/VISUEL) SUR FILMS, SÉRIES & ANIMÉS */}
+        {/* PAUSE AD ALTERNÉE (EXOCLICK 300x250 / VIDÉO VAST / IMAGE) SUR FILMS, SÉRIES & ANIMÉS */}
         {isUserPaused &&
           hasStarted &&
           !isPlaying &&
@@ -2112,14 +2112,14 @@ export const MediaDetailScreen: React.FC<MediaDetailScreenProps> = ({
           !showEndScreen &&
           !isVip &&
           adConfig?.enabled &&
-          (Boolean(pauseVastAd?.mediaUrl) || Boolean(adConfig?.pauseBanner?.enabled)) && (
+          (Boolean(adConfig?.proStrategy?.hilltopAds?.pauseBanner300x250Html) || Boolean(pauseVastAd?.mediaUrl) || Boolean(adConfig?.pauseBanner?.enabled)) && (
             <div
               onClick={(e) => e.stopPropagation()}
               className="absolute inset-0 z-35 bg-black/82 backdrop-blur-sm flex flex-col items-center justify-center p-2.5 gap-2"
             >
               <div className="w-full max-w-[310px] flex items-center justify-between px-1">
                 <span className="text-[10px] font-black uppercase tracking-wider text-amber-300">
-                  Pause • Sponsorisé
+                  Pause • AD
                 </span>
                 <button
                   type="button"
@@ -2130,7 +2130,16 @@ export const MediaDetailScreen: React.FC<MediaDetailScreenProps> = ({
                   <X className="w-3.5 h-3.5" />
                 </button>
               </div>
-              {pauseAdMode === 'image' && adConfig?.pauseBanner?.enabled && adConfig?.pauseBanner?.imageUrl ? (
+              {adConfig?.proStrategy?.hilltopAds?.pauseBanner300x250Html ? (
+                <div className="w-[300px] max-w-full h-[155px] sm:h-[250px] rounded-xl overflow-hidden border border-white/15 bg-black shadow-xl flex items-center justify-center">
+                  <iframe
+                    srcDoc={`<!DOCTYPE html><html><head><meta name="viewport" content="width=device-width,initial-scale=1.0"></head><body style="margin:0;padding:0;display:flex;align-items:center;justify-content:center;background:#000;overflow:hidden;">${adConfig.proStrategy.hilltopAds.pauseBanner300x250Html}</body></html>`}
+                    title="Publicité Pause 300x250"
+                    className="w-[300px] h-[250px] border-0 scale-[0.62] sm:scale-100 origin-center"
+                    sandbox="allow-scripts allow-same-origin allow-popups allow-popups-to-escape-sandbox"
+                  />
+                </div>
+              ) : pauseAdMode === 'image' && adConfig?.pauseBanner?.enabled && adConfig?.pauseBanner?.imageUrl ? (
                 <a
                   href={adConfig.pauseBanner.targetUrl || '#'}
                   target="_blank"

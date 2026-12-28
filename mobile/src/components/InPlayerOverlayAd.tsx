@@ -52,21 +52,24 @@ export const InPlayerOverlayAd: React.FC<InPlayerOverlayAdProps> = ({
   const topCfg = adConfig?.topOverlay;
   const bottomCfg = adConfig?.bottomOverlay;
 
-  const topScriptSrc = useMemo(() => {
+  const topRawHtml = useMemo(() => {
     const custom = isAdult ? topCfg?.adultScriptHtml || topCfg?.scriptHtml : topCfg?.scriptHtml;
-    const fallbackHilltop = isAdult
+    const fallbackNet = isAdult
       ? adConfig?.proStrategy?.exoClickAdult?.bannerHtml
       : adConfig?.proStrategy?.hilltopAds?.multiTagBanner300x100Html;
-    return extractScriptSrc(custom || (topCfg?.useNetworkScript ? fallbackHilltop : ''));
+    return String(custom || (topCfg?.useNetworkScript ? fallbackNet : '') || '').trim();
   }, [isAdult, topCfg, adConfig]);
 
-  const bottomScriptSrc = useMemo(() => {
+  const bottomRawHtml = useMemo(() => {
     const custom = isAdult ? bottomCfg?.adultScriptHtml || bottomCfg?.scriptHtml : bottomCfg?.scriptHtml;
-    const fallbackHilltop = isAdult
+    const fallbackNet = isAdult
       ? adConfig?.proStrategy?.exoClickAdult?.bannerHtml
       : adConfig?.proStrategy?.hilltopAds?.multiTagBanner300x100Html;
-    return extractScriptSrc(custom || (bottomCfg?.useNetworkScript ? fallbackHilltop : ''));
+    return String(custom || (bottomCfg?.useNetworkScript ? fallbackNet : '') || '').trim();
   }, [isAdult, bottomCfg, adConfig]);
+
+  const topScriptSrc = useMemo(() => extractScriptSrc(topRawHtml), [topRawHtml]);
+  const bottomScriptSrc = useMemo(() => extractScriptSrc(bottomRawHtml), [bottomRawHtml]);
 
   const canUseTop = Boolean(
     !isVip &&
@@ -160,7 +163,9 @@ export const InPlayerOverlayAd: React.FC<InPlayerOverlayAdProps> = ({
   const isTop = activeSlot === 'top';
   const cfg = isTop ? topCfg : bottomCfg;
   const scriptSrc = isTop ? topScriptSrc : bottomScriptSrc;
-  const iframeHost = isAdult ? 'https://koda-adult.pages.dev' : 'https://koda-download.pages.dev';
+  const rawHtml = isTop ? topRawHtml : bottomRawHtml;
+  const isExoClickTag = /magsrv\.com|data-zoneid=/i.test(rawHtml);
+  const iframeHost = isAdult ? 'https://koda-app.site' : 'https://app.koda-app.site';
   const rawText = String(cfg?.text || '').replace(/MovieBox/gi, 'Koda').trim();
 
   const handleClose = (e: React.MouseEvent) => {
@@ -219,8 +224,17 @@ export const InPlayerOverlayAd: React.FC<InPlayerOverlayAdProps> = ({
           </button>
         </div>
 
-        {/* Content: Either Script HTML/JS iframe OR Image + Text + Link */}
-        {scriptSrc ? (
+        {/* Content: Either ExoClick HTML srcDoc, Script HTML/JS iframe, OR Image + Text + Link */}
+        {isExoClickTag ? (
+          <div className="w-full h-[100px] bg-black/60 flex items-center justify-center overflow-hidden">
+            <iframe
+              srcDoc={`<!DOCTYPE html><html><head><meta name="viewport" content="width=device-width,initial-scale=1.0"></head><body style="margin:0;padding:0;display:flex;align-items:center;justify-content:center;background:transparent;overflow:hidden;">${rawHtml}</body></html>`}
+              title="Publicité lecteur"
+              className="w-full h-[100px] border-0"
+              sandbox="allow-scripts allow-same-origin allow-popups allow-popups-to-escape-sandbox"
+            />
+          </div>
+        ) : scriptSrc ? (
           <div className="w-full h-[68px] bg-black/60 flex items-center justify-center overflow-hidden">
             <iframe
               src={`${iframeHost}/ad-slot.html?src=${encodeURIComponent(scriptSrc)}&id=${encodeURIComponent(`inplayer_${activeSlot}_${mediaKey}`)}`}

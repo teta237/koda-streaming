@@ -93,34 +93,56 @@ export const AdBannerSlot: React.FC<AdBannerSlotProps> = ({
     const obs = new MutationObserver(checkFilled);
     obs.observe(host, { childList: true, subtree: true });
 
-    // 1. Detect HilltopAds / dynamic JS loader: s.src = "https:\/\/domain.com\/..."
-    const dynSrcMatch =
-      normalizedHtml.match(/\.src\s*=\s*["'](https?:\\?\/\\?\/[^"']+)["']/i) ||
-      normalizedHtml.match(/<script[^>]+src=["'](https?:\/\/[^"']+)["']/i);
+    // 0. Detect ExoClick Asynchronous Script (<ins class="..." data-zoneid="..."></ins> + a.magsrv.com/ad-provider.js)
+    const exoZoneMatch = normalizedHtml.match(/data-zoneid=["'](\d+)["']/i);
+    const exoClassMatch = normalizedHtml.match(/<ins[^>]+class=["']([^"']+)["']/i);
+    if (exoZoneMatch?.[1] && /magsrv\.com|exoclick/i.test(normalizedHtml)) {
+      const ins = document.createElement('ins');
+      ins.className = exoClassMatch?.[1] || 'eas6a97888e10';
+      ins.setAttribute('data-zoneid', exoZoneMatch[1]);
+      host.appendChild(ins);
 
-    if (dynSrcMatch?.[1]) {
-      const cleanSrc = dynSrcMatch[1].replace(/\\\//g, '/');
-      const script = document.createElement('script');
-      script.src = cleanSrc;
-      script.async = true;
-      script.referrerPolicy = 'no-referrer-when-downgrade';
-      (script as any).settings = {};
-      host.appendChild(script);
+      const providerSrc = 'https://a.magsrv.com/ad-provider.js';
+      if (!document.querySelector(`script[src="${providerSrc}"]`)) {
+        const providerScript = document.createElement('script');
+        providerScript.async = true;
+        providerScript.type = 'application/javascript';
+        providerScript.src = providerSrc;
+        document.head.appendChild(providerScript);
+      }
+      const w = window as any;
+      (w.AdProvider = w.AdProvider || []).push({ serve: {} });
+      setScriptFilled(true);
     } else {
-      try {
-        const range = document.createRange();
-        const fragment = range.createContextualFragment(normalizedHtml);
-        host.appendChild(fragment);
-        checkFilled();
-      } catch {
-        host.innerHTML = normalizedHtml;
+      // 1. Detect HilltopAds / dynamic JS loader: s.src = "https:\/\/domain.com\/..."
+      const dynSrcMatch =
+        normalizedHtml.match(/\.src\s*=\s*["'](https?:\\?\/\\?\/[^"']+)["']/i) ||
+        normalizedHtml.match(/<script[^>]+src=["'](https?:\/\/[^"']+)["']/i);
+
+      if (dynSrcMatch?.[1]) {
+        const cleanSrc = dynSrcMatch[1].replace(/\\\//g, '/');
+        const script = document.createElement('script');
+        script.src = cleanSrc;
+        script.async = true;
+        script.referrerPolicy = 'no-referrer-when-downgrade';
+        (script as any).settings = {};
+        host.appendChild(script);
+      } else {
+        try {
+          const range = document.createRange();
+          const fragment = range.createContextualFragment(normalizedHtml);
+          host.appendChild(fragment);
+          checkFilled();
+        } catch {
+          host.innerHTML = normalizedHtml;
+        }
       }
     }
 
-    // Fallback automatique vers une carte bannière 300x100 HilltopAds VAST si le script MultiTag renvoie no-fill (len=0)
+    // Fallback automatique vers une carte bannière 300x100 VAST si le script renvoie no-fill (len=0)
     const fallbackTimer = setTimeout(() => {
-      if (!host.querySelector('img, a') && hilltopVastUrl) {
-        resolveVastAd(hilltopVastUrl, 0, 'https://koda-download.pages.dev/')
+      if (!host.querySelector('img, a, iframe') && hilltopVastUrl) {
+        resolveVastAd(hilltopVastUrl, 0, 'https://app.koda-app.site/')
           .then((parsed) => {
             if (!parsed?.mediaUrl) return;
             setFallbackVast(parsed);
