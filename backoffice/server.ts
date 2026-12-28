@@ -1599,28 +1599,60 @@ function upsertCatalogItems(newItems: any[], notifyOnImport = false): any[] {
       newItem.platforms = detectedPlatforms;
       newItem.platform = detectedPlatforms[0];
     }
+    const isShortDramaImport =
+      newItem.category === 'drama-short' ||
+      Boolean(newItem.isShortDrama) ||
+      newItem.type === 'short-drama' ||
+      String(newItem.id || '').startsWith('dramawave-') ||
+      String(newItem.id || '').startsWith('dramapops-') ||
+      String(newItem.id || '').startsWith('flextv-');
+
     if (Array.isArray(newItem.servers) && newItem.servers.length > 0) {
-      newItem.servers = prioritizeWorkingServers(newItem.servers);
-      if (newItem.servers[0]?.embedUrl) {
-        newItem.directVideoUrl = newItem.servers[0].embedUrl;
+      newItem.servers = isShortDramaImport
+        ? prioritizeWorkingServers(newItem.servers, false)
+        : prioritizeWorkingServers(newItem.servers, true);
+      if (newItem.servers[0]?.embedUrl || newItem.servers[0]?.directUrl) {
+        newItem.directVideoUrl = newItem.servers[0].directUrl || newItem.servers[0].embedUrl;
+      } else if (!isShortDramaImport) {
+        newItem.directVideoUrl = '';
       }
     }
     if (Array.isArray(newItem.seasons)) {
-      newItem.seasons = newItem.seasons.map((s: any) => ({
-        ...s,
-        episodes: Array.isArray(s.episodes)
-          ? s.episodes.map((ep: any) => {
-              const sorted = prioritizeWorkingServers(ep.servers || []);
-              return {
-                ...ep,
-                servers: sorted,
-                directVideoUrl: sorted[0]?.embedUrl || ep.directVideoUrl,
-              };
-            })
-          : s.episodes,
-      }));
+      newItem.seasons = newItem.seasons
+        .map((s: any) => ({
+          ...s,
+          episodes: Array.isArray(s.episodes)
+            ? s.episodes
+                .map((ep: any) => {
+                  const sorted = isShortDramaImport
+                    ? prioritizeWorkingServers(ep.servers || [], false)
+                    : prioritizeWorkingServers(ep.servers || [], true);
+                  const rawEpDirect = unwrapFsprotectUrl(ep?.directVideoUrl || '');
+                  const validDirect =
+                    sorted[0]?.directUrl ||
+                    sorted[0]?.embedUrl ||
+                    (isShortDramaImport || isExtractablePlayableUrl(rawEpDirect) ? rawEpDirect : '');
+                  return {
+                    ...ep,
+                    servers: sorted,
+                    directVideoUrl: validDirect || undefined,
+                  };
+                })
+                .filter((ep: any) => isShortDramaImport || (Array.isArray(ep.servers) && ep.servers.length > 0) || Boolean(ep.directVideoUrl))
+            : s.episodes,
+        }))
+        .filter((s: any) => isShortDramaImport || (Array.isArray(s.episodes) && s.episodes.length > 0));
       if (!newItem.directVideoUrl && newItem.seasons[0]?.episodes?.[0]?.directVideoUrl) {
         newItem.directVideoUrl = newItem.seasons[0].episodes[0].directVideoUrl;
+      }
+    }
+    // Ignorer automatiquement lors du scraping en masse tout film/série sans aucun serveur vidéo fonctionnel
+    if (!isShortDramaImport) {
+      const hasWorkingMovieSrv = Array.isArray(newItem.servers) && newItem.servers.length > 0;
+      const hasWorkingEpSrv = Array.isArray(newItem.seasons) && newItem.seasons.some((s: any) => Array.isArray(s.episodes) && s.episodes.length > 0);
+      const hasWorkingDirect = Boolean(newItem.directVideoUrl && isExtractablePlayableUrl(newItem.directVideoUrl));
+      if (!hasWorkingMovieSrv && !hasWorkingEpSrv && !hasWorkingDirect) {
+        continue;
       }
     }
     if (detectedSeason && detectedSeason > 1 && Array.isArray(newItem.seasons) && newItem.seasons.length === 1) {
@@ -2096,37 +2128,27 @@ function isExtractablePlayableUrl(url: string): boolean {
     /anime-sama\.[a-z]+\/catalogue\/.*#lien=/i.test(low) ||
     low.includes('ansembed.') ||
     low.includes('vidmoly.') ||
-    low.includes('fsvid.') ||
     low.includes('lplaygo.') ||
     low.includes('luplaylu.') ||
     low.includes('lulustream.') ||
     low.includes('luluvid.') ||
-    low.includes('sendvid.') ||
     low.includes('uqload.') ||
     low.includes('kokoflix.') ||
     low.includes('sufgbva.') ||
     low.includes('pioqthn.') ||
-    low.includes('bysewihe.') ||
     low.includes('vidara.') ||
     low.includes('vidaraa.') ||
+    low.includes('vidzy.org') ||
+    low.includes('vidzy.live') ||
+    low.includes('fsvid.') ||
     low.includes('voe.') ||
-    low.includes('sibnet.') ||
-    low.includes('filelions.') ||
-    low.includes('streamwish.') ||
-    low.includes('embedwish.') ||
-    low.includes('filemoon.') ||
-    low.includes('dood.') ||
-    low.includes('doodstream.') ||
-    low.includes('streamtape.') ||
-    low.includes('mixdrop.') ||
     low.includes('dramafren.org') ||
     low.includes('flextv.cc') ||
     low.includes('mydramawave.com') ||
     low.includes('dailymotion.com') ||
     low.includes('dai.ly') ||
     low.includes('youtube.com') ||
-    low.includes('youtu.be') ||
-    low.includes('vidzy.')
+    low.includes('youtu.be')
   ) {
     const hInfo = getHostHealthForUrl(low);
     if (!hInfo) return true;
@@ -2201,15 +2223,14 @@ function prioritizeWorkingServers(servers: any[] = [], filterDown: boolean = fal
     let baseScore = 0;
     if (u.includes('.m3u8') || u.includes('.mp4')) baseScore = 1000;
     else if (h.includes('dramawave') || h.includes('dramapops') || h.includes('flextv') || h.includes('dailymotion') || h.includes('youtube')) baseScore = 980;
-    else if (h.includes('kokoflix') || u.includes('kokoflix.') || h.includes('sufgbva') || h.includes('pioqthn')) baseScore = 940;
-    else if (h.includes('uqload') || u.includes('uqload.')) baseScore = 930;
-    else if (h.includes('ansembed') || u.includes('ansembed.') || h.includes('vidmoly') || u.includes('vidmoly.') || /anime-sama\.[a-z]+\/catalogue\/.*#lien=/i.test(u)) baseScore = 910;
-    else if (h.includes('lplaygo') || u.includes('lplaygo.') || h.includes('luplaylu') || u.includes('luplaylu.') || h.includes('lulustream') || u.includes('lulustream.') || h.includes('luluvid') || u.includes('luluvid.')) baseScore = 880;
-    else if (h.includes('fsvid') || u.includes('fsvid.')) baseScore = 860;
-    else if (h.includes('sibnet') || u.includes('sibnet.') || h.includes('sendvid') || u.includes('sendvid.')) baseScore = 830;
-    else if (h.includes('vidara') || u.includes('vidara.') || u.includes('vidaraa.')) baseScore = 925;
-    else if (h.includes('vidzy') || u.includes('vidzy.')) baseScore = STREAM_HOST_HEALTH['vidzy.org']?.healthy ? 920 : 5;
-    else if (h.includes('voe') || u.includes('voe.')) baseScore = 790;
+    else if (h.includes('uqload') || u.includes('uqload.')) baseScore = 955;
+    else if (u.includes('vidzy.org') || u.includes('vidzy.live')) baseScore = STREAM_HOST_HEALTH['vidzy.org']?.healthy === false ? 5 : 948;
+    else if (h.includes('kokoflix') || u.includes('kokoflix.') || h.includes('sufgbva') || h.includes('pioqthn')) baseScore = 942;
+    else if (h.includes('vidara') || u.includes('vidara.') || u.includes('vidaraa.')) baseScore = 935;
+    else if (h.includes('ansembed') || u.includes('ansembed.') || h.includes('vidmoly') || u.includes('vidmoly.') || /anime-sama\.[a-z]+\/catalogue\/.*#lien=/i.test(u)) baseScore = 915;
+    else if (h.includes('lplaygo') || u.includes('lplaygo.') || h.includes('luplaylu') || u.includes('luplaylu.') || h.includes('lulustream') || u.includes('lulustream.') || h.includes('luluvid') || u.includes('luluvid.')) baseScore = 885;
+    else if (h.includes('fsvid') || u.includes('fsvid.')) baseScore = STREAM_HOST_HEALTH['fsvid.lol']?.healthy ? 860 : 5;
+    else if (h.includes('voe') || u.includes('voe.')) baseScore = STREAM_HOST_HEALTH['voe.sx']?.healthy ? 790 : 5;
     else if (u.includes('fsprotect.link')) baseScore = 5;
     else if (u.startsWith('http')) baseScore = 500;
 
@@ -2276,24 +2297,28 @@ function sanitizeMediaForMobile(item: any, index: number = 0, filterDownServers:
   const rawSeasons = Array.isArray(item.seasons) ? item.seasons : [];
   const effectiveSeasons = isShortDrama
     ? rawSeasons
-    : rawSeasons.map((s: any) => ({
-        ...s,
-        episodes: Array.isArray(s?.episodes)
-          ? s.episodes.map((ep: any) => {
-              const epSrvs = prioritizeWorkingServers(ep?.servers || [], filterDownServers);
-              const rawEpDirect = unwrapFsprotectUrl(ep?.directVideoUrl || '');
-              const epDirect =
-                epSrvs[0]?.directUrl ||
-                epSrvs[0]?.embedUrl ||
-                (filterDownServers ? (isExtractablePlayableUrl(rawEpDirect) ? rawEpDirect : undefined) : rawEpDirect || undefined);
-              return {
-                ...ep,
-                directVideoUrl: epDirect,
-                servers: epSrvs,
-              };
-            })
-          : s?.episodes,
-      }));
+    : rawSeasons
+        .map((s: any) => ({
+          ...s,
+          episodes: Array.isArray(s?.episodes)
+            ? s.episodes
+                .map((ep: any) => {
+                  const epSrvs = prioritizeWorkingServers(ep?.servers || [], filterDownServers);
+                  const rawEpDirect = unwrapFsprotectUrl(ep?.directVideoUrl || '');
+                  const epDirect =
+                    epSrvs[0]?.directUrl ||
+                    epSrvs[0]?.embedUrl ||
+                    (filterDownServers ? (isExtractablePlayableUrl(rawEpDirect) ? rawEpDirect : undefined) : rawEpDirect || undefined);
+                  return {
+                    ...ep,
+                    directVideoUrl: epDirect,
+                    servers: epSrvs,
+                  };
+                })
+                .filter((ep: any) => !filterDownServers || (Array.isArray(ep.servers) && ep.servers.length > 0) || Boolean(ep.directVideoUrl))
+            : s?.episodes,
+        }))
+        .filter((s: any) => !filterDownServers || (Array.isArray(s.episodes) && s.episodes.length > 0));
 
   const rawItemDirect = unwrapFsprotectUrl(item.directVideoUrl || '');
   const firstHealthyDirect =
