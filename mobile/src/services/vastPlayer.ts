@@ -199,7 +199,7 @@ async function resolveVastAdUncached(
     .replace(/\[CACHEBUSTING\]|\{cachebuster\}|\[TIMESTAMP\]|\{timestamp\}/gi, String(Date.now()))
     .replace(/\[RANDOM\]|\{random\}/gi, String(Math.floor(Math.random() * 1e9)));
 
-  let xmlText = await fetchVastXmlText(bustedUrl, 4500, refererUrl);
+  let xmlText = await fetchVastXmlText(bustedUrl, 2800, refererUrl);
   const hasRealAd = (xml?: string | null) =>
     Boolean(xml && xml.includes('<VAST') && (xml.includes('<Ad') || xml.includes('<MediaFile') || xml.includes('<Wrapper')));
 

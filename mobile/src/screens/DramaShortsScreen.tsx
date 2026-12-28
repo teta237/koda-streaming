@@ -205,6 +205,14 @@ export const DramaShortsScreen: React.FC<DramaShortsScreenProps> = ({
   const shortsAdsShownRef = useRef<number>(0);
 
   const [showPreRollVast, setShowPreRollVast] = useState<boolean>(() => Boolean(shortsVastUrl && !isVip));
+  const lastPreRollDramaIdRef = useRef<string>('');
+
+  useEffect(() => {
+    if (!isVip && shortsVastUrl && currentDrama?.id && lastPreRollDramaIdRef.current !== currentDrama.id) {
+      lastPreRollDramaIdRef.current = currentDrama.id;
+      setShowPreRollVast(true);
+    }
+  }, [currentDrama?.id, shortsVastUrl, isVip]);
 
   useEffect(() => {
     if (!areAdsActive) {

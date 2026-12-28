@@ -4,6 +4,7 @@ import { ParsedVastAd, resolveVastAd, fireVastBeacons } from '../services/vastPl
 
 interface VastPreRollOverlayProps {
   vastTagUrl: string;
+  fallbackVastTagUrl?: string;
   refererUrl?: string;
   skipDelaySeconds?: number;
   badgeLabel?: string;
@@ -12,6 +13,7 @@ interface VastPreRollOverlayProps {
 
 export const VastPreRollOverlay: React.FC<VastPreRollOverlayProps> = ({
   vastTagUrl,
+  fallbackVastTagUrl,
   refererUrl,
   skipDelaySeconds = 5,
   badgeLabel = 'Publicité',
@@ -48,10 +50,14 @@ export const VastPreRollOverlay: React.FC<VastPreRollOverlayProps> = ({
       if (!cancelled && !ad) {
         finishOnce();
       }
-    }, 7500);
+    }, 12000);
 
-    resolveVastAd(vastTagUrl, 0, refererUrl)
-      .then((parsed) => {
+    (async () => {
+      try {
+        let parsed = await resolveVastAd(vastTagUrl, 0, refererUrl);
+        if ((!parsed || !parsed.mediaUrl) && fallbackVastTagUrl && fallbackVastTagUrl !== vastTagUrl) {
+          parsed = await resolveVastAd(fallbackVastTagUrl, 0, refererUrl);
+        }
         if (cancelled) return;
         clearTimeout(hardTimeout);
         if (!parsed?.mediaUrl) {
@@ -60,13 +66,13 @@ export const VastPreRollOverlay: React.FC<VastPreRollOverlayProps> = ({
         }
         setAd(parsed);
         setIsLoading(false);
-      })
-      .catch(() => {
+      } catch {
         if (!cancelled) {
           clearTimeout(hardTimeout);
           finishOnce();
         }
-      });
+      }
+    })();
 
     return () => {
       cancelled = true;

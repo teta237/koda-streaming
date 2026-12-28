@@ -2089,6 +2089,7 @@ export const MediaDetailScreen: React.FC<MediaDetailScreenProps> = ({
         {isAdActive && activeVastUrl && !isVip && adConfig?.enabled && (
           <VastPreRollOverlay
             vastTagUrl={activeVastUrl}
+            fallbackVastTagUrl={adConfig?.proStrategy?.hilltopAds?.shortsVastTagUrl || undefined}
             refererUrl="https://app.koda-app.site/"
             skipDelaySeconds={adConfig?.proStrategy?.hilltopAds?.skipDelaySeconds ?? adConfig?.preRoll?.skipDelaySeconds ?? 5}
             badgeLabel="AD"
@@ -2507,8 +2508,7 @@ export const MediaDetailScreen: React.FC<MediaDetailScreenProps> = ({
         </div>
       )}
 
-      {/* Bannière horizontale stratégique sous le lecteur (invisible si vide) */}
-      <AdBannerSlot slotId="player_under" adConfig={adConfig} isVip={isVip} className="max-w-md mx-auto" />
+      {/* Bannière sous le lecteur volontairement retirée (les bannières restent dans les vidéos similaires et l'accueil) */}
 
       {/* Modale Cast sur TV */}
       <CastModal
