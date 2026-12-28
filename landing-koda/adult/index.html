@@ -1,0 +1,645 @@
+<!DOCTYPE html>
+<html lang="fr" class="scroll-smooth">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="rating" content="adult" />
+  <meta name="RTA-5042-1996-1400-1577-RTA" content="RTA-5042-1996-1400-1577-RTA" />
+  <meta name="referrer" content="no-referrer-when-downgrade" />
+  <title>Koda AdultZone 18+ — Application Android Officielle | Streaming Privé 4K, Films, Séries & Animés</title>
+  <meta name="description" content="Découvrez Koda AdultZone 18+ dans l'application Android officielle Koda : accès privé protégé par code PIN, vidéos 4K Ultra HD, téléchargement hors-ligne, ainsi que Films, Séries, Dramas et Animés." />
+  <meta name="theme-color" content="#060912" />
+  <meta property="og:title" content="Koda AdultZone 18+ — Application Android Officielle (APK)" />
+  <meta property="og:description" content="Espace adulte 18+ protégé par code PIN en 4K Ultra HD + Films, Séries, Animés et Dramas dans une seule application Android." />
+  <meta property="og:image" content="../assets/koda-icon.png" />
+  <link rel="icon" type="image/png" href="../assets/koda-icon.png" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@700;800;900&display=swap" rel="stylesheet" />
+
+  <style>
+    :root {
+      --bg: #060912;
+      --bg-elevated: #0c1222;
+      --card: rgba(15, 22, 38, 0.78);
+      --border: rgba(255, 255, 255, 0.08);
+      --border-strong: rgba(255, 255, 255, 0.15);
+      --rose: #f43f5e;
+      --rose-dark: #e11d48;
+      --emerald: #10d291;
+      --gold: #f5b923;
+      --text: #f8fafc;
+      --muted: #94a3b8;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      background: var(--bg);
+      color: var(--text);
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+      line-height: 1.6;
+      overflow-x: hidden;
+      -webkit-font-smoothing: antialiased;
+    }
+    h1, h2, h3, h4, .font-display {
+      font-family: 'Plus Jakarta Sans', 'Inter', sans-serif;
+      letter-spacing: -0.025em;
+    }
+
+    .ambient-bg {
+      position: fixed;
+      inset: 0;
+      z-index: -1;
+      pointer-events: none;
+      background:
+        radial-gradient(900px 520px at 18% -5%, rgba(244, 63, 94, 0.16), transparent 60%),
+        radial-gradient(820px 480px at 88% 8%, rgba(245, 185, 35, 0.11), transparent 60%),
+        radial-gradient(760px 520px at 50% 95%, rgba(16, 210, 145, 0.08), transparent 65%),
+        var(--bg);
+    }
+
+    .container {
+      width: 100%;
+      max-width: 1120px;
+      margin: 0 auto;
+      padding: 0 20px;
+    }
+
+    header {
+      position: sticky;
+      top: 0;
+      z-index: 50;
+      backdrop-filter: blur(18px);
+      -webkit-backdrop-filter: blur(18px);
+      background: rgba(6, 9, 18, 0.82);
+      border-bottom: 1px solid var(--border);
+    }
+    .nav-inner {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      height: 70px;
+      gap: 16px;
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      text-decoration: none;
+      color: #fff;
+    }
+    .brand img {
+      width: 40px;
+      height: 40px;
+      border-radius: 11px;
+      box-shadow: 0 4px 18px rgba(244, 63, 94, 0.28);
+    }
+    .brand-name {
+      font-family: 'Plus Jakarta Sans', sans-serif;
+      font-size: 1.25rem;
+      font-weight: 900;
+      line-height: 1;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .age-pill {
+      display: inline-flex;
+      align-items: center;
+      padding: 2px 8px;
+      border-radius: 999px;
+      background: rgba(244, 63, 94, 0.18);
+      border: 1px solid rgba(244, 63, 94, 0.45);
+      color: #fda4af;
+      font-size: 0.7rem;
+      font-weight: 800;
+      letter-spacing: 0.04em;
+    }
+    .brand-sub {
+      display: block;
+      font-size: 0.7rem;
+      color: #fda4af;
+      font-weight: 600;
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+      margin-top: 3px;
+    }
+    .nav-links {
+      display: flex;
+      align-items: center;
+      gap: 24px;
+    }
+    .nav-links a {
+      color: #cbd5e1;
+      text-decoration: none;
+      font-size: 0.88rem;
+      font-weight: 600;
+      transition: color 0.2s;
+    }
+    .nav-links a:hover { color: #fff; }
+    .btn-nav {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 10px 18px;
+      border-radius: 12px;
+      background: linear-gradient(135deg, var(--rose), var(--rose-dark));
+      color: #fff !important;
+      font-weight: 800;
+      font-size: 0.85rem;
+      text-decoration: none;
+      box-shadow: 0 8px 24px rgba(244, 63, 94, 0.32);
+      transition: transform 0.15s ease, opacity 0.15s ease;
+    }
+    .btn-nav:hover { transform: translateY(-1px); opacity: 0.95; }
+
+    /* Hero */
+    .hero {
+      padding: 68px 0 56px;
+      text-align: center;
+    }
+    .hero-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 7px 16px;
+      border-radius: 999px;
+      background: rgba(244, 63, 94, 0.14);
+      border: 1px solid rgba(244, 63, 94, 0.4);
+      color: #fecdd3;
+      font-size: 0.78rem;
+      font-weight: 800;
+      letter-spacing: 0.05em;
+      text-transform: uppercase;
+      margin-bottom: 22px;
+    }
+    .hero h1 {
+      font-size: clamp(2rem, 5vw, 3.4rem);
+      font-weight: 900;
+      line-height: 1.12;
+      max-width: 860px;
+      margin: 0 auto 20px;
+    }
+    .hero h1 .accent-rose {
+      background: linear-gradient(135deg, #fb7185, #f43f5e, #f5b923);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+    }
+    .hero-lead {
+      font-size: 1.06rem;
+      color: var(--muted);
+      max-width: 720px;
+      margin: 0 auto 32px;
+    }
+    .hero-actions {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: center;
+      gap: 14px;
+      margin-bottom: 22px;
+    }
+    .btn-primary {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 10px;
+      padding: 16px 30px;
+      border-radius: 16px;
+      background: linear-gradient(135deg, var(--rose), var(--rose-dark));
+      color: #fff;
+      font-weight: 800;
+      font-size: 1rem;
+      text-decoration: none;
+      box-shadow: 0 14px 36px rgba(244, 63, 94, 0.35);
+      transition: transform 0.15s ease, box-shadow 0.15s ease;
+    }
+    .btn-primary:hover {
+      transform: translateY(-2px);
+      box-shadow: 0 18px 42px rgba(244, 63, 94, 0.45);
+    }
+    .btn-secondary {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      padding: 16px 24px;
+      border-radius: 16px;
+      background: rgba(255, 255, 255, 0.06);
+      border: 1px solid var(--border-strong);
+      color: #fff;
+      font-weight: 700;
+      font-size: 0.95rem;
+      text-decoration: none;
+      transition: background 0.2s;
+    }
+    .btn-secondary:hover { background: rgba(255, 255, 255, 0.11); }
+    .meta-strip {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: 18px;
+      font-size: 0.82rem;
+      color: #94a3b8;
+      margin-top: 8px;
+    }
+    .meta-strip span {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .dot-ok {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: var(--emerald);
+      display: inline-block;
+    }
+
+    /* Sections */
+    section { padding: 54px 0; }
+    .section-head {
+      text-align: center;
+      max-width: 720px;
+      margin: 0 auto 38px;
+    }
+    .section-kicker {
+      display: inline-block;
+      font-size: 0.75rem;
+      font-weight: 800;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: #fb7185;
+      margin-bottom: 10px;
+    }
+    .section-kicker.emerald { color: var(--emerald); }
+    .section-head h2 {
+      font-size: clamp(1.6rem, 3.4vw, 2.3rem);
+      font-weight: 900;
+      margin-bottom: 12px;
+    }
+    .section-head p {
+      color: var(--muted);
+      font-size: 0.98rem;
+    }
+
+    .grid-3 {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 18px;
+    }
+    .grid-2 {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 18px;
+    }
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 20px;
+      padding: 24px;
+      transition: border-color 0.2s, transform 0.2s;
+    }
+    .card:hover {
+      border-color: var(--border-strong);
+      transform: translateY(-2px);
+    }
+    .card-icon {
+      width: 44px;
+      height: 44px;
+      border-radius: 13px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 1.25rem;
+      margin-bottom: 16px;
+      background: rgba(244, 63, 94, 0.14);
+      border: 1px solid rgba(244, 63, 94, 0.32);
+    }
+    .card-icon.emerald {
+      background: rgba(16, 210, 145, 0.14);
+      border-color: rgba(16, 210, 145, 0.32);
+    }
+    .card-icon.gold {
+      background: rgba(245, 185, 35, 0.14);
+      border-color: rgba(245, 185, 35, 0.32);
+    }
+    .card h3 {
+      font-size: 1.08rem;
+      font-weight: 800;
+      margin-bottom: 8px;
+      color: #fff;
+    }
+    .card p {
+      font-size: 0.9rem;
+      color: var(--muted);
+    }
+
+    /* Categories chips */
+    .chips {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: 10px;
+      margin-top: 24px;
+    }
+    .chip {
+      padding: 8px 16px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.05);
+      border: 1px solid var(--border-strong);
+      font-size: 0.84rem;
+      font-weight: 700;
+      color: #e2e8f0;
+    }
+    .chip.highlight {
+      background: rgba(245, 185, 35, 0.14);
+      border-color: rgba(245, 185, 35, 0.42);
+      color: #fde047;
+    }
+
+    /* Steps box */
+    .install-box {
+      background: linear-gradient(145deg, rgba(15, 22, 38, 0.92), rgba(24, 15, 26, 0.88));
+      border: 1px solid rgba(244, 63, 94, 0.25);
+      border-radius: 26px;
+      padding: 36px 28px;
+    }
+    .step-num {
+      display: inline-flex;
+      width: 30px;
+      height: 30px;
+      border-radius: 10px;
+      align-items: center;
+      justify-content: center;
+      background: var(--rose);
+      color: #fff;
+      font-weight: 900;
+      font-size: 0.85rem;
+      margin-bottom: 12px;
+    }
+
+    /* Compliance notice */
+    .compliance-box {
+      background: rgba(15, 22, 38, 0.65);
+      border: 1px solid rgba(244, 63, 94, 0.28);
+      border-radius: 18px;
+      padding: 20px 24px;
+      font-size: 0.86rem;
+      color: #cbd5e1;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+    }
+
+    footer {
+      border-top: 1px solid var(--border);
+      padding: 34px 0 46px;
+      color: #64748b;
+      font-size: 0.84rem;
+      text-align: center;
+    }
+    footer a { color: #cbd5e1; text-decoration: none; font-weight: 600; }
+    footer a:hover { color: #fff; }
+
+    @media (max-width: 860px) {
+      .grid-3 { grid-template-columns: 1fr; }
+      .grid-2 { grid-template-columns: 1fr; }
+      .nav-links { display: none; }
+      .hero { padding: 48px 0 40px; }
+    }
+  </style>
+</head>
+<body>
+  <div class="ambient-bg"></div>
+
+  <header>
+    <div class="container nav-inner">
+      <a href="../" class="brand">
+        <img src="../assets/koda-icon.png" alt="Logo Koda" />
+        <div>
+          <span class="brand-name">Koda <span class="age-pill">18+</span></span>
+          <span class="brand-sub">AdultZone &amp; Streaming 4K</span>
+        </div>
+      </a>
+      <nav class="nav-links">
+        <a href="#adultzone">Spécificités AdultZone 18+</a>
+        <a href="#univers">Films, Séries &amp; Animés</a>
+        <a href="#installation">Installer l'APK</a>
+        <a href="../">Page principale</a>
+      </nav>
+      <a href="../koda-latest.apk" download class="btn-nav">Télécharger APK</a>
+    </div>
+  </header>
+
+  <main>
+    <!-- HERO -->
+    <section class="hero">
+      <div class="container">
+        <div class="hero-badge">🔞 Espace Privé 18+ Protégé par Code PIN • Application Android</div>
+        <h1>
+          Koda <span class="accent-rose">AdultZone 18+</span> &amp; Tout le Streaming 4K dans une Seule App
+        </h1>
+        <p class="hero-lead">
+          Accédez à l'espace privé <strong>AdultZone (18+)</strong> entièrement verrouillé par code PIN personnel, avec des vidéos <strong>4K Ultra HD</strong> et un lecteur fluide nouvelle génération — tout en profitant aussi de <strong>Films, Séries, Animés et Dramas</strong> dans la même application Android.
+        </p>
+
+        <div class="hero-actions">
+          <a href="../koda-latest.apk" download class="btn-primary">
+            ⬇ Télécharger Koda APK (Android)
+          </a>
+          <a href="../" class="btn-secondary">
+            Voir la présentation générale Koda
+          </a>
+        </div>
+
+        <div class="meta-strip">
+          <span><i class="dot-ok"></i> APK Officiel vérifié</span>
+          <span>🔒 Accès 18+ verrouillé par PIN</span>
+          <span>📱 Android 7.0+ • Mises à jour automatiques</span>
+          <span>🎬 Qualité HD &amp; 4K Ultra HD</span>
+        </div>
+      </div>
+    </section>
+
+    <!-- SPÉCIFICITÉS ADULTZONE 18+ -->
+    <section id="adultzone">
+      <div class="container">
+        <div class="section-head">
+          <span class="section-kicker">Espace Strictement Réservé aux Majeurs (18+)</span>
+          <h2>Les Spécificités de Koda AdultZone</h2>
+          <p>
+            Conçu pour offrir confidentialité, rapidité et confort de lecture sur mobile, l'espace AdultZone est 100 % séparé des sections familiales de l'application.
+          </p>
+        </div>
+
+        <div class="grid-3">
+          <div class="card">
+            <div class="card-icon">🔐</div>
+            <h3>Protection par Code PIN Personnel</h3>
+            <p>
+              L'espace 18+ est verrouillé par un code PIN privé enregistré directement sur votre téléphone. Personne ne peut y accéder sans votre code.
+            </p>
+          </div>
+          <div class="card">
+            <div class="card-icon gold">✨</div>
+            <h3>Catégorie 4K Ultra HD Dédiée</h3>
+            <p>
+              Profitez d'une sélection vérifiée de vidéos en 4K Ultra HD (2160p) avec chargement rapide et badge qualité directement sur le lecteur.
+            </p>
+          </div>
+          <div class="card">
+            <div class="card-icon">🎬</div>
+            <h3>Lecteur Natif Style Cinéma</h3>
+            <p>
+              Lecture instantanée, plein écran optimisé, réglage de la vitesse, avance/retour rapide ±10s et enchaînement fluide des vidéos similaires.
+            </p>
+          </div>
+          <div class="card">
+            <div class="card-icon">📥</div>
+            <h3>Téléchargement Hors-Ligne</h3>
+            <p>
+              Sauvegardez vos vidéos préférées en arrière-plan pour les regarder sans connexion Internet, avec gestion claire de vos téléchargements.
+            </p>
+          </div>
+          <div class="card">
+            <div class="card-icon">🔎</div>
+            <h3>Recherche Intelligente &amp; Catégories</h3>
+            <p>
+              Retrouvez instantanément vos thèmes préférés grâce au moteur de recherche tolérant aux fautes et aux dizaines de catégories classées.
+            </p>
+          </div>
+          <div class="card">
+            <div class="card-icon gold">👑</div>
+            <h3>Mode Gratuit ou Koda PRO</h3>
+            <p>
+              Accès gratuit immédiat dans l'app, ou passage en mode Koda PRO pour profiter de 0 % de publicité et de téléchargements illimités.
+            </p>
+          </div>
+        </div>
+
+        <div class="chips" aria-label="Catégories AdultZone disponibles">
+          <span class="chip highlight">4K Ultra HD</span>
+          <span class="chip">Anal</span>
+          <span class="chip">Exotique</span>
+          <span class="chip">Creampie</span>
+          <span class="chip">Latina</span>
+          <span class="chip">Brésil</span>
+          <span class="chip">Amateur</span>
+          <span class="chip">+30 catégories privées 18+</span>
+        </div>
+      </div>
+    </section>
+
+    <!-- AUTRES SECTIONS DE L'APPLICATION KODA -->
+    <section id="univers">
+      <div class="container">
+        <div class="section-head">
+          <span class="section-kicker emerald">Une Application Tout-en-Un</span>
+          <h2>Mais Koda, c'est aussi tout votre Divertissement</h2>
+          <p>
+            En dehors de l'espace privé AdultZone (18+), votre application Koda regroupe gratuitement un catalogue massif de contenus Mainstream mis à jour en continu.
+          </p>
+        </div>
+
+        <div class="grid-2">
+          <div class="card">
+            <div class="card-icon emerald">🎥</div>
+            <h3>Films &amp; Box-Office en VF / VOSTFR</h3>
+            <p>
+              Des milliers de films récents et classiques classés par genre (Action, Horreur, Science-Fiction, Policier, Romance, 4K...) avec sélection instantanée de la langue VF ou VOSTFR.
+            </p>
+          </div>
+          <div class="card">
+            <div class="card-icon emerald">📺</div>
+            <h3>Séries Complètes &amp; Saisons</h3>
+            <p>
+              Retrouvez les grandes séries des plateformes populaires avec passage automatique à l'épisode suivant, suivi de progression et téléchargement complet par saison (Koda PRO).
+            </p>
+          </div>
+          <div class="card">
+            <div class="card-icon gold">⛩️</div>
+            <h3>Animés &amp; Mangas (VF &amp; VOSTFR)</h3>
+            <p>
+              Tous les animés incontournables et nouveautés de la saison, calibrés précisément par langue avec synchronisation automatique des nouveaux épisodes.
+            </p>
+          </div>
+          <div class="card">
+            <div class="card-icon gold">🔥</div>
+            <h3>Dramas Courts &amp; K-Dramas Doublés VF</h3>
+            <p>
+              Une section dédiée aux mini-séries et K-Dramas avec mise en avant des versions doublées en français, lecture verticale fluide et favoris synchronisés.
+            </p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- INSTALLATION -->
+    <section id="installation">
+      <div class="container">
+        <div class="install-box">
+          <div class="section-head" style="margin-bottom: 28px;">
+            <span class="section-kicker">Installation en 30 Secondes</span>
+            <h2>Comment installer Koda sur Android</h2>
+            <p>Téléchargez l'APK officiel et activez votre espace privé en 3 étapes simples.</p>
+          </div>
+
+          <div class="grid-3">
+            <div class="card">
+              <span class="step-num">1</span>
+              <h3>Téléchargez l'APK Officiel</h3>
+              <p>Cliquez sur le bouton de téléchargement ci-dessous pour obtenir la dernière version de <strong>koda-latest.apk</strong> sur votre téléphone Android.</p>
+            </div>
+            <div class="card">
+              <span class="step-num">2</span>
+              <h3>Installez l'application</h3>
+              <p>Ouvrez le fichier téléchargé et autorisez l'installation depuis cette source si Android vous le demande.</p>
+            </div>
+            <div class="card">
+              <span class="step-num">3</span>
+              <h3>Définissez votre Code PIN 18+</h3>
+              <p>Profitez directement des Films, Séries &amp; Animés, et créez votre code PIN personnel pour ouvrir l'espace privé AdultZone 18+.</p>
+            </div>
+          </div>
+
+          <div style="text-align: center; margin-top: 30px;">
+            <a href="../koda-latest.apk" download class="btn-primary">
+              ⬇ Télécharger Koda APK Maintenant
+            </a>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- CONFORMITÉ 18+ -->
+    <section style="padding-top: 10px;">
+      <div class="container">
+        <div class="compliance-box">
+          <div>
+            <strong>🔞 Avertissement 18+ &amp; Conformité RTA (Restricted To Adults)</strong><br />
+            La section AdultZone de l'application Koda est strictement réservée aux personnes majeures (18 ans et plus selon la législation de votre pays) et est isolée du contenu Mainstream par un code PIN obligatoire.
+          </div>
+          <a href="../" class="btn-secondary" style="padding: 10px 16px; font-size: 0.84rem;">
+            ← Retour à Koda Mainstream
+          </a>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <div class="container">
+      <p style="margin-bottom: 8px;">
+        <strong>Koda Streaming App</strong> — Espace AdultZone 18+ (RTA) &amp; Divertissement 4K sur Android
+      </p>
+      <p>
+        <a href="../">Accueil Koda</a> &nbsp;•&nbsp;
+        <a href="../koda-latest.apk" download>Télécharger l'APK Android</a>
+      </p>
+    </div>
+  </footer>
+</body>
+</html>
