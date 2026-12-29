@@ -38,6 +38,7 @@ interface DramaShortsScreenProps {
   initialEpisodeNumber?: number;
   onBack: () => void;
   isVip: boolean;
+  commercializationEnabled?: boolean;
   onOpenVip: () => void;
   adConfig?: AdConfig;
   currentUsername?: string;
@@ -50,6 +51,7 @@ export const DramaShortsScreen: React.FC<DramaShortsScreenProps> = ({
   initialEpisodeNumber = 1,
   onBack,
   isVip,
+  commercializationEnabled = false,
   onOpenVip,
   adConfig,
   currentUsername,
@@ -1092,31 +1094,41 @@ export const DramaShortsScreen: React.FC<DramaShortsScreenProps> = ({
       </div>
 
       {/* 3.5 SLIM VIP BANNER (Strictement masqué pour les comptes PRO/VIP) */}
-      {!isVip && areAdsActive && (shortsAds?.bannerAd?.enabled ?? true) && !showPreRollVast && !showInterstitialAd && !showMidRollAd && (
-        <div
-          onClick={(e) => {
-            e.stopPropagation();
+      {!isVip && areAdsActive && (shortsAds?.bannerAd?.enabled ?? true) && !showPreRollVast && !showInterstitialAd && !showMidRollAd && (() => {
+        const shouldPromptSignup = !currentUsername && !commercializationEnabled;
+        const bannerText = shouldPromptSignup
+          ? 'Créez un compte gratuit pour devenir VIP sans pub'
+          : !commercializationEnabled
+            ? 'Passez en mode VIP pour regarder les Shorts sans pub'
+            : 'Passez en VIP pour regarder sans publicité en 4K';
+        const handleBannerCta = (e: React.MouseEvent) => {
+          e.stopPropagation();
+          if (shouldPromptSignup && onOpenAuth) {
+            onOpenAuth('register');
+          } else {
             setIsVipModalOpen(true);
-          }}
-          className="relative z-20 mx-3 mb-1 px-3 py-1.5 rounded-xl bg-gradient-to-r from-amber-500/25 via-orange-500/20 to-purple-500/25 border border-amber-400/40 backdrop-blur-md flex items-center justify-between gap-2 shadow-xl cursor-pointer active:scale-98 transition-transform"
-        >
-          <div className="flex items-center gap-1.5 min-w-0">
-            <Crown className="w-3.5 h-3.5 text-amber-400 shrink-0 animate-bounce" />
-            <span className="text-[10px] font-bold text-amber-200 truncate">
-              {shortsAds?.bannerAd?.text || "⚡ Passez VIP pour débloquer tous les épisodes sans pub"}
-            </span>
-          </div>
-          <button
-            onClick={(e) => {
-              e.stopPropagation();
-              setIsVipModalOpen(true);
-            }}
-            className="px-2.5 py-1 rounded-lg bg-gradient-to-r from-amber-400 to-orange-500 text-black font-black text-[9.5px] shrink-0 active:scale-95 shadow cursor-pointer"
+          }
+        };
+        return (
+          <div
+            onClick={handleBannerCta}
+            className="relative z-20 mx-3 mb-1 px-3 py-1.5 rounded-xl bg-gradient-to-r from-amber-500/25 via-orange-500/20 to-purple-500/25 border border-amber-400/40 backdrop-blur-md flex items-center justify-between gap-2 shadow-xl cursor-pointer active:scale-98 transition-transform"
           >
-            {shortsAds?.bannerAd?.ctaText || "Devenir VIP"}
-          </button>
-        </div>
-      )}
+            <div className="flex items-center gap-1.5 min-w-0">
+              <Crown className="w-3.5 h-3.5 text-amber-400 shrink-0 animate-bounce" />
+              <span className="text-[10px] font-bold text-amber-200 truncate">
+                {bannerText}
+              </span>
+            </div>
+            <button
+              onClick={handleBannerCta}
+              className="px-2.5 py-1 rounded-lg bg-gradient-to-r from-amber-400 to-orange-500 text-black font-black text-[9.5px] shrink-0 active:scale-95 shadow cursor-pointer"
+            >
+              Devenir VIP
+            </button>
+          </div>
+        );
+      })()}
 
       {/* 4. BOTTOM OVERLAY: DRAMA INFO + SCRUBBER TIMELINE - Disparaît après 3.5s d'inactivité */}
       <div

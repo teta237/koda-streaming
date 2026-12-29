@@ -84,6 +84,7 @@ interface MediaDetailScreenProps {
   catalog?: MediaItem[];
   relatedItems?: MediaItem[];
   isVip?: boolean;
+  commercializationEnabled?: boolean;
   maxDailyDownloads?: number;
   onOpenVip?: () => void;
   onOpenDownloads?: () => void;
@@ -103,6 +104,7 @@ export const MediaDetailScreen: React.FC<MediaDetailScreenProps> = ({
   catalog = [],
   relatedItems = [],
   isVip = false,
+  commercializationEnabled = false,
   maxDailyDownloads = 2,
   onOpenVip,
   onOpenDownloads,
@@ -3152,10 +3154,14 @@ export const MediaDetailScreen: React.FC<MediaDetailScreenProps> = ({
               <Download className="w-6 h-6" />
             </div>
             <h3 className="text-base font-black text-white leading-snug">
-              Créez un compte pour télécharger les vidéos en illimité
+              {!commercializationEnabled
+                ? 'Créez un compte gratuit pour devenir VIP'
+                : 'Créez un compte pour télécharger vos vidéos'}
             </h3>
             <p className="text-xs text-slate-300 leading-relaxed">
-              L'inscription est gratuite et prend 10 secondes. Regardez ensuite vos films, séries et animés même sans connexion !
+              {!commercializationEnabled
+                ? 'Inscrivez-vous gratuitement en 10 secondes pour passer en mode Koda PRO VIP : téléchargements illimités, 0 % publicité et qualité 4K !'
+                : "L'inscription est gratuite et prend 10 secondes. Regardez ensuite vos films, séries et animés même sans connexion !"}
             </p>
             <div className="space-y-2 pt-1">
               <button
@@ -3164,10 +3170,10 @@ export const MediaDetailScreen: React.FC<MediaDetailScreenProps> = ({
                   setShowDownloadAuthModal(false);
                   onOpenAuth?.('register');
                 }}
-                className="w-full py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-black text-xs font-black flex items-center justify-center gap-1.5 active:scale-95 transition-all cursor-pointer"
+                className="w-full py-2.5 rounded-xl bg-gradient-to-r from-amber-400 to-yellow-400 hover:from-amber-300 hover:to-yellow-300 text-black text-xs font-black flex items-center justify-center gap-1.5 active:scale-95 transition-all cursor-pointer"
               >
                 <UserPlus className="w-4 h-4" />
-                <span>Créer un compte gratuitement</span>
+                <span>{!commercializationEnabled ? 'Créer un compte & Devenir VIP' : 'Créer un compte gratuitement'}</span>
               </button>
               <div className="flex gap-2">
                 <button

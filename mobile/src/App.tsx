@@ -1324,6 +1324,7 @@ export const App: React.FC = () => {
           catalog={catalog}
           relatedItems={catalog.filter((m) => m.id !== selectedMediaDetail.id)}
           isVip={isVip}
+          commercializationEnabled={isPaidPlansAuthorized}
           maxDailyDownloads={commercialConfig.freeMode.maxDailyDownloads || 2}
           onOpenVip={() => {
             setSelectedMediaDetail(null);
@@ -1445,6 +1446,7 @@ export const App: React.FC = () => {
               initialEpisodeNumber={selectedShortEpisodeNum}
               onBack={() => setSelectedShortDrama(null)}
               isVip={isVip}
+              commercializationEnabled={isPaidPlansAuthorized}
               onOpenVip={() => handleOpenPass('shorts')}
               adConfig={effectiveAdConfig}
               currentUsername={authUser?.username}
@@ -1585,6 +1587,7 @@ export const App: React.FC = () => {
               video={selectedAdultVideo}
               fallbackVideos={adultSimilarFallback}
               isVip={isVip}
+              commercializationEnabled={isPaidPlansAuthorized}
               maxDailyDownloads={commercialConfig.freeMode.maxDailyDownloads || 2}
               adConfig={effectiveAdultAdConfig}
               adultProConfig={adultPinStatus}
@@ -1975,28 +1978,28 @@ export const App: React.FC = () => {
                   Koda PRO Activé
                 </div>
                 <h3 className="text-lg font-black text-white leading-snug pt-1">
-                  Félicitations {proWelcomeUser.username} !
+                  Bonjour {proWelcomeUser.username} !
                 </h3>
-                <p className="text-xs font-bold text-amber-300">
-                  Vous êtes officiellement passé à Koda PRO 🎉
+                <p className="text-xs font-bold text-amber-300 leading-snug">
+                  Votre inscription gratuite est validée. Vous êtes passé en mode VIP 🎉
                 </p>
               </div>
               <div className="rounded-2xl bg-black/35 border border-white/10 p-3.5 text-left space-y-2 text-xs text-slate-200">
                 <div className="flex items-start gap-2">
                   <span className="text-emerald-400 font-black">✓</span>
-                  <span><strong>Téléchargements illimités</strong> (films, séries, animés & 18+)</span>
+                  <span><strong>Zéro publicité</strong> (films, séries, dramas, animés &amp; 18+)</span>
+                </div>
+                <div className="flex items-start gap-2">
+                  <span className="text-emerald-400 font-black">✓</span>
+                  <span><strong>Qualité Full HD &amp; 4K Ultra HD</strong> débloquée</span>
+                </div>
+                <div className="flex items-start gap-2">
+                  <span className="text-emerald-400 font-black">✓</span>
+                  <span><strong>Téléchargements illimités</strong> hors connexion</span>
                 </div>
                 <div className="flex items-start gap-2">
                   <span className="text-emerald-400 font-black">✓</span>
                   <span><strong>Téléchargement complet des saisons</strong> en un clic</span>
-                </div>
-                <div className="flex items-start gap-2">
-                  <span className="text-emerald-400 font-black">✓</span>
-                  <span><strong>Zéro publicité</strong> dans toute l’application</span>
-                </div>
-                <div className="flex items-start gap-2">
-                  <span className="text-emerald-400 font-black">✓</span>
-                  <span><strong>Qualité Full HD & 4K Ultra HD</strong> débloquée</span>
                 </div>
               </div>
               <button
@@ -2004,7 +2007,7 @@ export const App: React.FC = () => {
                 onClick={() => setProWelcomeUser(null)}
                 className="w-full py-3 rounded-xl bg-gradient-to-r from-amber-400 to-yellow-400 hover:from-amber-300 hover:to-yellow-300 text-black text-xs font-black uppercase tracking-wide shadow-lg shadow-amber-500/25 active:scale-[0.98] transition-transform cursor-pointer"
               >
-                Profiter de Koda PRO
+                Profiter de Koda VIP
               </button>
             </div>
           </div>
