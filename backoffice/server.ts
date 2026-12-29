@@ -3267,6 +3267,62 @@ function buildMobileCatalogLiteCache(): { raw: Buffer; gzip: Buffer } {
   return _mobileCatalogLiteResponseCache;
 }
 
+// Ultra-light Home Snapshot Endpoint (~40-60 KB gzipped) for instant Netflix-speed startup
+let _mobileHomeCache: { raw: Buffer; gzip: Buffer; builtAt: number } | null = null;
+app.get('/api/mobile/home', (req, res) => {
+  try {
+    const now = Date.now();
+    const wantsGzip = String(req.headers['accept-encoding'] || '').includes('gzip');
+    if (!_mobileHomeCache || now - _mobileHomeCache.builtAt > 180000) {
+      const liteObj = buildMobileCatalogLiteCache();
+      let items: any[] = [];
+      try {
+        const parsed = JSON.parse(liteObj.raw.toString('utf8'));
+        items = Array.isArray(parsed?.items) ? parsed.items : [];
+      } catch {}
+      const pick = (fn: (m: any) => boolean, limit = 18) => items.filter(fn).slice(0, limit);
+      const isDrama = (m: any) => Boolean(m.isShortDrama || m.category === 'drama-short');
+      const isAnime = (m: any) => Boolean(m.category === 'anime' || m.type === 'anime');
+      const movies = pick((m) => !isDrama(m) && !isAnime(m) && m.type !== 'series', 22);
+      const series = pick((m) => !isDrama(m) && !isAnime(m) && m.type === 'series', 22);
+      const dramas = pick((m) => isDrama(m), 22);
+      const animes = pick((m) => isAnime(m), 20);
+      const kDramas = pick((m) => !isDrama(m) && (m.platform === 'kdrama' || (Array.isArray(m.genres) && m.genres.some((g: string) => /k-?drama|cor[eé]e/i.test(g)))), 18);
+      const horror = pick((m) => !isDrama(m) && !isAnime(m) && Array.isArray(m.genres) && m.genres.some((g: string) => /horreur|épouvante|epouvante/i.test(g)), 18);
+      const seen = new Set<string>();
+      const merged: any[] = [];
+      for (const bucket of [movies, series, dramas, animes, kDramas, horror]) {
+        for (const it of bucket) {
+          if (it?.id && !seen.has(it.id)) {
+            seen.add(it.id);
+            merged.push(it);
+          }
+        }
+      }
+      const payload = JSON.stringify({
+        success: true,
+        homeSnapshot: true,
+        count: merged.length,
+        timestamp: now,
+        items: merged,
+      });
+      const rawBuf = Buffer.from(payload, 'utf8');
+      const gzipBuf = zlib.gzipSync(rawBuf);
+      _mobileHomeCache = { raw: rawBuf, gzip: gzipBuf, builtAt: now };
+    }
+    res.set('Cache-Control', 'public, max-age=120, s-maxage=300, stale-while-revalidate=600');
+    res.setHeader('Content-Type', 'application/json; charset=utf-8');
+    res.setHeader('Vary', 'Accept-Encoding');
+    if (wantsGzip) {
+      res.setHeader('Content-Encoding', 'gzip');
+      return res.send(_mobileHomeCache.gzip);
+    }
+    return res.send(_mobileHomeCache.raw);
+  } catch (err: any) {
+    return res.status(500).json({ success: false, error: err?.message || 'Erreur home snapshot' });
+  }
+});
+
 // Dedicated Mobile Catalog & Sync API
 app.get(['/api/mobile/catalog', '/api/mobile/sync'], (req, res) => {
   try {
@@ -3277,7 +3333,7 @@ app.get(['/api/mobile/catalog', '/api/mobile/sync'], (req, res) => {
     const wantsGzip = String(req.headers['accept-encoding'] || '').includes('gzip');
 
     if (!hasQueryFilters && isLite) {
-      res.set('Cache-Control', 'public, max-age=120, stale-while-revalidate=600');
+      res.set('Cache-Control', 'public, max-age=120, s-maxage=300, stale-while-revalidate=600');
       const cacheObj = buildMobileCatalogLiteCache();
       res.setHeader('Content-Type', 'application/json; charset=utf-8');
       res.setHeader('Vary', 'Accept-Encoding');
@@ -3288,7 +3344,7 @@ app.get(['/api/mobile/catalog', '/api/mobile/sync'], (req, res) => {
       return res.send(cacheObj.raw);
     }
 
-    res.set('Cache-Control', 'no-store, no-cache, must-revalidate');
+    res.set('Cache-Control', 'public, max-age=120, s-maxage=300, stale-while-revalidate=600');
 
     if (!hasQueryFilters) {
       if (!_mobileCatalogResponseCache) {
@@ -11248,9 +11304,7 @@ function writeAppConfig(config: any) {
 
 // 5. Remote App Config API
 app.get('/api/app-config', (req, res) => {
-  res.set('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
-  res.set('Pragma', 'no-cache');
-  res.set('Expires', '0');
+  res.set('Cache-Control', 'public, max-age=60, s-maxage=120, stale-while-revalidate=300');
   const config = readAppConfig();
   const pushDevices = getPushDevicesSummary(config);
   res.json({ success: true, config, pushDevices });

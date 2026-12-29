@@ -97,6 +97,14 @@ export default {
     const path = url.pathname;
     const cache = caches.default;
 
+    if (path === '/api/ping') {
+      return jsonResponse(
+        { success: true, ok: true, edge: true, timestamp: Date.now() },
+        200,
+        { 'Cache-Control': 'public, max-age=30, s-maxage=60' }
+      );
+    }
+
     if (path === '/api/mobile/events') {
       const sseBody = 'retry: 60000\nevent: connected\ndata: {"edge":true}\n\n';
       return new Response(sseBody, {
@@ -139,13 +147,19 @@ export default {
 
     const isCacheableCatalog =
       request.method === 'GET' &&
-      (path === '/api/mobile/catalog' ||
+      (path === '/api/mobile/home' ||
+        path === '/api/mobile/catalog' ||
         path === '/api/mobile/sync' ||
         path === '/api/catalog' ||
         path.startsWith('/api/catalog/') ||
+        path.startsWith('/api/media/') ||
+        path === '/api/app-config' ||
+        path === '/api/ads' ||
         path === '/api/ad-config');
 
     if (isCacheableCatalog) {
+      const ttlMaxAge = path === '/api/app-config' || path === '/api/ads' ? 60 : 120;
+      const ttlSMaxAge = path === '/api/app-config' || path === '/api/ads' ? 120 : 300;
       const cacheKey = new Request(url.toString(), { method: 'GET' });
       const cached = await cache.match(cacheKey);
       if (cached) {
@@ -167,7 +181,7 @@ export default {
         const body = await originResp.arrayBuffer();
         const headers = new Headers(originResp.headers);
         Object.entries(CORS_HEADERS).forEach(([k, v]) => headers.set(k, v));
-        headers.set('Cache-Control', 'public, max-age=180, s-maxage=300');
+        headers.set('Cache-Control', `public, max-age=${ttlMaxAge}, s-maxage=${ttlSMaxAge}, stale-while-revalidate=600`);
         headers.set('X-Koda-Edge-Cache', 'MISS');
 
         const toCache = new Response(body, { status: 200, headers });

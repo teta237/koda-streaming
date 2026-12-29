@@ -511,6 +511,21 @@ export function subscribeToLiveCatalog(onUpdate: (items: MediaItem[]) => void): 
     }
   });
 
+  // 0b. Ultra-light Edge-cached Home snapshot (~40-60 KB) for instant startup on 3G/4G before full catalog arrives
+  const homeBase = getBaseApiUrl();
+  fetch(`${homeBase}/api/mobile/home`)
+    .then((r) => (r.ok ? r.json() : null))
+    .then((data) => {
+      if (isClosed || hasLoadedFull || !Array.isArray(data?.items) || data.items.length === 0) return;
+      const snapItems = data.items
+        .filter((it: any) => it && it.isPublished !== false)
+        .map((it: any, idx: number) => normalizeRawItem(it, idx));
+      if (!isClosed && !hasLoadedFull && snapItems.length > 0) {
+        onUpdate(snapItems);
+      }
+    })
+    .catch(() => {});
+
   // 1. Background sync from Back-Office (?lite=1 fast Edge-cached sync)
   syncFromBackOffice();
 
@@ -731,7 +746,7 @@ export async function fetchMovieBoxOrganizedSections(): Promise<{
 export async function fetchRemoteCommercialConfig(): Promise<RemoteCommercialConfig> {
   const base = getBaseApiUrl();
   try {
-    const res = await fetch(`${base}/api/app-config`, { cache: 'no-store' });
+    const res = await fetch(`${base}/api/app-config`);
     if (res.ok) {
       const data = await res.json();
       const sub = data?.config?.subscriptionConfig || {};
