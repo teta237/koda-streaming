@@ -291,7 +291,7 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
             : 'Explorer le catalogue');
 
   return (
-    <div className="w-full min-h-screen pb-24 max-w-6xl mx-auto select-none bg-black">
+    <div className="w-full min-h-screen pb-24 select-none bg-black">
       <AppHeader
         onOpenAccount={onOpenAccount || (() => {})}
         onOpenSearch={onOpenSearch || (() => {})}

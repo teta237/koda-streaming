@@ -265,7 +265,7 @@ export const ShortsHomeScreen: React.FC<ShortsHomeScreenProps> = ({
   });
 
   return (
-    <div className="relative w-full min-h-screen bg-black text-white pb-28 max-w-6xl mx-auto select-none border-none">
+    <div className="relative w-full min-h-screen bg-black text-white pb-28 select-none border-none">
 
       {/* ═══════════════════════════════════════
           1. HEADER TRANSPARENT FLOTTANT SUR LA BANNIÈRE

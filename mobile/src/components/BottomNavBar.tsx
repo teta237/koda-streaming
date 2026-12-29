@@ -37,7 +37,7 @@ export const BottomNavBar: React.FC<BottomNavBarProps> = ({
 }) => {
   return (
     <nav className="fixed bottom-0 inset-x-0 z-50 w-full bg-black/95 backdrop-blur-xl select-none border-t border-white/10 pb-[env(safe-area-inset-bottom)]">
-      <div className="w-full max-w-3xl mx-auto px-2 pt-1.5 pb-2">
+      <div className="w-full px-3 pt-1.5 pb-2">
         <div className="flex items-center justify-around">
           <button
             onClick={() => onTabChange('home')}

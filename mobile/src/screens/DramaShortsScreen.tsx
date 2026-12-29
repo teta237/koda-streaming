@@ -209,7 +209,7 @@ export const DramaShortsScreen: React.FC<DramaShortsScreenProps> = ({
 
   const [showPreRollVast, setShowPreRollVast] = useState<boolean>(() => {
     if (!shortsVastUrl || isVip) return false;
-    if (!canTriggerAdCooldown('drama_vast_ad', 300)) return false;
+    if (!canTriggerAdCooldown('drama_vast_ad', 240)) return false;
     markAdTriggered('drama_vast_ad');
     return true;
   });
@@ -218,7 +218,7 @@ export const DramaShortsScreen: React.FC<DramaShortsScreenProps> = ({
   useEffect(() => {
     if (!isVip && shortsVastUrl && currentDrama?.id && lastPreRollDramaIdRef.current !== currentDrama.id) {
       lastPreRollDramaIdRef.current = currentDrama.id;
-      if (canTriggerAdCooldown('drama_vast_ad', 300)) {
+      if (canTriggerAdCooldown('drama_vast_ad', 240)) {
         markAdTriggered('drama_vast_ad');
         setShowPreRollVast(true);
       }
@@ -732,15 +732,14 @@ export const DramaShortsScreen: React.FC<DramaShortsScreenProps> = ({
   const handleSelectEpisode = (epNum: number) => {
     if (epNum === currentEpNum) return;
 
-    // Anti-fraude ExoClick : max 1 pub toutes les 5 minutes (300s) sur les Dramas courts, et au plus tous les 2 épisodes
-    const freq = Math.max(2, shortsAds?.interstitialFrequency ?? 2);
-    const cooldownOk = canTriggerAdCooldown('drama_vast_ad', 300);
+    // Déclenche la pub VAST Verticale de manière fiable toutes les 4 minutes (240s),
+    // aussi bien en passage manuel qu'en passage automatique d'épisode (Ép. 1 -> Ép. 2 -> Ép. 3...).
+    const cooldownOk = canTriggerAdCooldown('drama_vast_ad', 240);
     const shouldTriggerInterstitial =
       areAdsActive &&
       cooldownOk &&
       (maxShortAds < 0 || shortsAdsShownRef.current < maxShortAds) &&
-      epNum > 1 &&
-      epNum % freq === 0;
+      epNum > 1;
 
     if (shouldTriggerInterstitial) {
       markAdTriggered('drama_vast_ad');
@@ -1494,7 +1493,8 @@ export const DramaShortsScreen: React.FC<DramaShortsScreenProps> = ({
               (adConfig as any)?.proStrategy?.exoClickMainstream?.vastTagUrl?.trim() ||
               'https://s.magsrv.com/v1/vast.php?idz=6154254'
             }
-            fallbackBannerZoneId="6154262"
+            fallbackBannerZoneId="6154260"
+            fallbackBannerSize="300x100"
             refererUrl="https://app.koda-app.site/"
             skipDelaySeconds={shortsAds?.skipDelaySeconds ?? 5}
             badgeLabel="AD"
@@ -1518,7 +1518,8 @@ export const DramaShortsScreen: React.FC<DramaShortsScreenProps> = ({
               (adConfig as any)?.proStrategy?.exoClickMainstream?.vastTagUrl?.trim() ||
               'https://s.magsrv.com/v1/vast.php?idz=6154254'
             }
-            fallbackBannerZoneId="6154262"
+            fallbackBannerZoneId="6154260"
+            fallbackBannerSize="300x100"
             refererUrl="https://app.koda-app.site/"
             skipDelaySeconds={shortsAds?.skipDelaySeconds ?? 5}
             badgeLabel="AD"

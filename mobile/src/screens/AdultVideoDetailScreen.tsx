@@ -225,6 +225,8 @@ export const AdultVideoDetailScreen: React.FC<AdultVideoDetailScreenProps> = ({
   const exoAdultVerticalVastUrl =
     String((exoAdultConfig as any)?.verticalVastTagUrl || '').trim() ||
     'https://s.magsrv.com/v1/vast.php?idzone=6154674';
+  const exoAdultBannerZoneId =
+    String((exoAdultConfig as any)?.bannerZoneId || '').trim() || '6154670';
   const exoAdultPauseZoneId =
     String((exoAdultConfig as any)?.pauseBannerZoneId || '').trim() || '6154672';
   const [isExoVastActive, setIsExoVastActive] = useState<boolean>(false);
@@ -1170,7 +1172,8 @@ export const AdultVideoDetailScreen: React.FC<AdultVideoDetailScreenProps> = ({
           <VastPreRollOverlay
             vastTagUrl={exoVastUrl}
             fallbackVastTagUrl={exoAdultVerticalVastUrl}
-            fallbackBannerZoneId={exoAdultPauseZoneId}
+            fallbackBannerZoneId={exoAdultBannerZoneId}
+            fallbackBannerSize="300x100"
             refererUrl="https://koda-app.site/adult/"
             skipDelaySeconds={exoAdultConfig?.skipDelaySeconds ?? 5}
             badgeLabel="AD"

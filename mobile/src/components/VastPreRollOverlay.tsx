@@ -6,6 +6,7 @@ interface VastPreRollOverlayProps {
   vastTagUrl: string;
   fallbackVastTagUrl?: string;
   fallbackBannerZoneId?: string;
+  fallbackBannerSize?: '300x100' | '300x250';
   refererUrl?: string;
   skipDelaySeconds?: number;
   badgeLabel?: string;
@@ -16,6 +17,7 @@ export const VastPreRollOverlay: React.FC<VastPreRollOverlayProps> = ({
   vastTagUrl,
   fallbackVastTagUrl,
   fallbackBannerZoneId,
+  fallbackBannerSize = '300x100',
   refererUrl,
   skipDelaySeconds = 5,
   badgeLabel = 'Publicité',
@@ -213,15 +215,20 @@ export const VastPreRollOverlay: React.FC<VastPreRollOverlayProps> = ({
     } catch {}
   };
 
-  // Secours Bannière ExoClick 300x250 (Cameroun / Afrique en cas de No-Fill vidéo VAST)
+  // Secours Bannière ExoClick (300x100 compact dans le lecteur 16:9 ou 300x250 plein écran)
   if (bannerFallbackActive && fallbackBannerZoneId) {
+    const isCompact = fallbackBannerSize === '300x100';
     return (
       <div
         onClick={(e) => e.stopPropagation()}
-        className="absolute inset-0 z-50 bg-black/95 flex flex-col items-center justify-center p-4 select-none"
+        className="absolute inset-0 z-50 bg-black/95 flex flex-col items-center justify-center p-2 select-none overflow-hidden"
       >
-        <div className="w-full max-w-[330px] rounded-2xl bg-[#131826] border border-white/10 p-4 flex flex-col items-center gap-3 shadow-2xl">
-          <div className="w-full flex items-center justify-between">
+        <div
+          className={`w-[96%] max-h-[96%] rounded-xl bg-[#131826] border border-white/15 flex flex-col items-center shadow-2xl overflow-hidden ${
+            isCompact ? 'max-w-[324px] p-2.5 gap-2' : 'max-w-[330px] p-3.5 gap-3'
+          }`}
+        >
+          <div className="w-full flex items-center justify-between gap-2 shrink-0">
             <span className="px-2 py-0.5 rounded bg-amber-400/20 border border-amber-400/40 text-amber-300 text-[9px] font-black uppercase tracking-wider">
               {badgeLabel}
             </span>
@@ -229,24 +236,33 @@ export const VastPreRollOverlay: React.FC<VastPreRollOverlayProps> = ({
               type="button"
               disabled={countdown > 0}
               onClick={handleSkip}
-              className={`px-3 py-1 rounded-full text-[11px] font-black flex items-center gap-1 transition-all ${
+              className={`px-3 py-1 rounded-full text-[11px] font-black flex items-center gap-1 transition-all shrink-0 ${
                 countdown > 0
-                  ? 'bg-white/10 text-white/80 cursor-default'
-                  : 'bg-white text-black hover:bg-slate-100 active:scale-95 cursor-pointer'
+                  ? 'bg-white/15 text-white/90 cursor-default'
+                  : 'bg-white text-black hover:bg-slate-100 active:scale-95 cursor-pointer shadow'
               }`}
             >
               {countdown > 0 ? (
                 <span>Ignorer dans {countdown}s</span>
               ) : (
                 <>
-                  <span>Ignorer</span>
+                  <span>Fermer</span>
                   <SkipForward className="w-3.5 h-3.5" />
                 </>
               )}
             </button>
           </div>
-          <div className="w-[300px] min-h-[250px] rounded-xl bg-black/70 border border-white/10 flex items-center justify-center overflow-hidden">
-            <div ref={bannerHostRef} className="w-[300px] h-[250px] flex items-center justify-center" />
+          <div
+            className={`w-[300px] max-w-full rounded-lg bg-black/70 border border-white/10 flex items-center justify-center overflow-hidden ${
+              isCompact ? 'h-[100px] min-h-[100px]' : 'h-[250px] min-h-[250px]'
+            }`}
+          >
+            <div
+              ref={bannerHostRef}
+              className={`w-[300px] max-w-full flex items-center justify-center overflow-hidden ${
+                isCompact ? 'h-[100px]' : 'h-[250px]'
+              }`}
+            />
           </div>
         </div>
       </div>

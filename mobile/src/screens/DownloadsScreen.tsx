@@ -96,7 +96,7 @@ export const DownloadsScreen: React.FC<DownloadsScreenProps> = ({
   const totalBytes = completedDownloads.reduce((acc, d) => acc + (d.sizeBytes || 0), 0);
 
   return (
-    <div className="w-full min-h-screen px-3.5 pt-4 pb-28 max-w-6xl mx-auto select-none bg-black text-white">
+    <div className="w-full min-h-screen px-3.5 pt-4 pb-28 select-none bg-black text-white">
       {onBack && (
         <div className="flex items-center justify-between mb-3">
           <button
