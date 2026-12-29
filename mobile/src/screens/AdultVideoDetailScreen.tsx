@@ -684,10 +684,6 @@ export const AdultVideoDetailScreen: React.FC<AdultVideoDetailScreenProps> = ({
   };
 
   const handleDownload = async () => {
-    if (!currentUser?.username) {
-      setShowDownloadAuthModal(true);
-      return;
-    }
     if (downloadProgress !== null) {
       showToast(`Téléchargement en cours (${downloadProgress}%)...`);
       return;
@@ -1786,19 +1782,29 @@ export const AdultVideoDetailScreen: React.FC<AdultVideoDetailScreenProps> = ({
               Limite quotidienne atteinte ({maxDailyDownloads}/{maxDailyDownloads})
             </h3>
             <p className="text-xs text-slate-300 leading-relaxed">
-              En mode gratuit, vous pouvez télécharger jusqu’à {maxDailyDownloads} vidéos par jour. Passez à Koda PRO pour des téléchargements illimités et 0 % de publicité !
+              {!currentUser?.username && !commercializationEnabled
+                ? `Vous avez dépassé vos ${maxDailyDownloads} téléchargements gratuits de la journée. Créez un compte gratuitement en 10 secondes pour passer en mode VIP et profiter des téléchargements illimités sans publicité !`
+                : `Vous avez dépassé vos ${maxDailyDownloads} téléchargements gratuits de la journée. Passez en mode VIP pour des téléchargements illimités et 0 % de publicité !`}
             </p>
             <div className="space-y-2 pt-1">
               <button
                 type="button"
                 onClick={() => {
                   setShowProDownloadLimitModal(false);
-                  onOpenVip?.();
+                  if (!currentUser?.username && !commercializationEnabled && onOpenAuth) {
+                    onOpenAuth('register');
+                  } else {
+                    onOpenVip?.();
+                  }
                 }}
                 className="w-full py-2.5 rounded-xl bg-gradient-to-r from-amber-400 to-yellow-400 hover:from-amber-300 hover:to-yellow-300 text-black text-xs font-black flex items-center justify-center gap-1.5 active:scale-95 transition-all cursor-pointer shadow-lg shadow-amber-500/20"
               >
                 <Crown className="w-4 h-4 fill-current" />
-                <span>Passer à Koda PRO</span>
+                <span>
+                  {!currentUser?.username && !commercializationEnabled
+                    ? 'Créer un compte & Devenir VIP'
+                    : 'Passer à Koda VIP'}
+                </span>
               </button>
               <button
                 type="button"

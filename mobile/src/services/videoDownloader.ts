@@ -126,7 +126,7 @@ export async function startVideoDownload(options: {
   subFolder?: string;
   headers?: Record<string, string>;
   apiBaseUrl?: string;
-  onProgress?: (pct: number) => void;
+  onProgress?: (pct: number, bytesDownloaded?: number, totalBytes?: number) => void;
 }): Promise<NativeDownloadResult> {
   const { url, headers } = unwrapProxyStreamUrl(options.streamUrl, options.headers);
   const autoRef =
@@ -143,7 +143,7 @@ export async function startVideoDownload(options: {
     try {
       listener = await NativeDownloader.addListener('downloadProgress', (ev) => {
         if (ev.downloadId === options.downloadId && options.onProgress) {
-          options.onProgress(ev.progress);
+          options.onProgress(ev.progress, ev.bytesDownloaded, ev.totalBytes);
         }
       });
       return await NativeDownloader.downloadVideo({
@@ -214,11 +214,45 @@ export interface ActiveDownloadItem {
   poster: string;
   backdrop?: string;
   progress: number;
-  status: 'resolving' | 'downloading' | 'error';
+  bytesDownloaded?: number;
+  totalBytes?: number;
+  speedBytesPerSec?: number;
+  status: 'resolving' | 'downloading' | 'paused' | 'error';
   errorMessage?: string;
 }
 
+export function formatDownloadSpeed(bytesPerSec?: number): string {
+  if (!bytesPerSec || bytesPerSec <= 0) return '';
+  if (bytesPerSec >= 1024 * 1024) {
+    return `${(bytesPerSec / (1024 * 1024)).toFixed(1).replace('.', ',')} Mo/s`;
+  }
+  return `${Math.max(1, Math.round(bytesPerSec / 1024))} Ko/s`;
+}
+
+type EnqueueDownloadParams = {
+  id: string;
+  mediaId: string;
+  title: string;
+  episodeTitle?: string;
+  seasonNumber?: number;
+  episodeNumber?: number;
+  type: 'movie' | 'series';
+  poster: string;
+  backdrop?: string;
+  fileName: string;
+  subFolder?: string;
+  resolvedStreamUrl?: string | null;
+  streamHeaders?: Record<string, string>;
+  candidateUrls: string[];
+  apiBaseUrl: string;
+  onSuccess?: () => void;
+  onError?: (msg: string) => void;
+};
+
 const activeDownloadsMap = new Map<string, ActiveDownloadItem>();
+const savedParamsMap = new Map<string, EnqueueDownloadParams>();
+const pausedIdsSet = new Set<string>();
+const speedTrackerMap = new Map<string, { lastBytes: number; lastTime: number; emaSpeed: number }>();
 const listeners = new Set<(list: ActiveDownloadItem[]) => void>();
 
 function notifyActiveDownloads() {
@@ -238,7 +272,34 @@ export function subscribeActiveDownloads(cb: (list: ActiveDownloadItem[]) => voi
   };
 }
 
+export async function pauseActiveDownload(downloadId: string): Promise<void> {
+  const existing = activeDownloadsMap.get(downloadId);
+  if (!existing || existing.status === 'paused') return;
+  pausedIdsSet.add(downloadId);
+  speedTrackerMap.delete(downloadId);
+  if (Capacitor.isNativePlatform()) {
+    await NativeDownloader.cancelDownload({ downloadId }).catch(() => {});
+  }
+  activeDownloadsMap.set(downloadId, {
+    ...existing,
+    status: 'paused',
+    speedBytesPerSec: 0,
+  });
+  notifyActiveDownloads();
+}
+
+export async function resumeActiveDownload(downloadId: string): Promise<void> {
+  const params = savedParamsMap.get(downloadId);
+  if (!params) return;
+  pausedIdsSet.delete(downloadId);
+  activeDownloadsMap.delete(downloadId);
+  await enqueueVideoDownload(params);
+}
+
 export async function cancelActiveDownload(downloadId: string): Promise<void> {
+  pausedIdsSet.delete(downloadId);
+  savedParamsMap.delete(downloadId);
+  speedTrackerMap.delete(downloadId);
   if (Capacitor.isNativePlatform()) {
     await NativeDownloader.cancelDownload({ downloadId }).catch(() => {});
   }
@@ -246,26 +307,11 @@ export async function cancelActiveDownload(downloadId: string): Promise<void> {
   notifyActiveDownloads();
 }
 
-export async function enqueueVideoDownload(params: {
-  id: string;
-  mediaId: string;
-  title: string;
-  episodeTitle?: string;
-  seasonNumber?: number;
-  episodeNumber?: number;
-  type: 'movie' | 'series';
-  poster: string;
-  backdrop?: string;
-  fileName: string;
-  subFolder?: string;
-  resolvedStreamUrl?: string | null;
-  streamHeaders?: Record<string, string>;
-  candidateUrls: string[];
-  apiBaseUrl: string;
-  onSuccess?: () => void;
-  onError?: (msg: string) => void;
-}): Promise<void> {
-  if (activeDownloadsMap.has(params.id)) return;
+export async function enqueueVideoDownload(params: EnqueueDownloadParams): Promise<void> {
+  const existing = activeDownloadsMap.get(params.id);
+  if (existing && existing.status !== 'paused') return;
+  pausedIdsSet.delete(params.id);
+  savedParamsMap.set(params.id, params);
   recordDailyDownload(params.id);
 
   activeDownloadsMap.set(params.id, {
@@ -278,7 +324,10 @@ export async function enqueueVideoDownload(params: {
     type: params.type,
     poster: params.poster,
     backdrop: params.backdrop,
-    progress: 0,
+    progress: existing?.progress || 0,
+    bytesDownloaded: existing?.bytesDownloaded || 0,
+    totalBytes: existing?.totalBytes || 0,
+    speedBytesPerSec: 0,
     status: 'resolving',
   });
   notifyActiveDownloads();
@@ -301,9 +350,10 @@ export async function enqueueVideoDownload(params: {
       throw new Error('Aucune source vidéo téléchargeable trouvée.');
     }
 
+    if (pausedIdsSet.has(params.id)) return;
     const current = activeDownloadsMap.get(params.id);
     if (!current) return; // cancelled while resolving
-    activeDownloadsMap.set(params.id, { ...current, status: 'downloading', progress: 1 });
+    activeDownloadsMap.set(params.id, { ...current, status: 'downloading', progress: Math.max(1, current.progress || 0) });
     notifyActiveDownloads();
 
     const runDl = (dlTarget: { url: string; headers?: Record<string, string> }) =>
@@ -314,12 +364,35 @@ export async function enqueueVideoDownload(params: {
         subFolder: params.subFolder,
         headers: dlTarget.headers,
         apiBaseUrl: params.apiBaseUrl,
-        onProgress: (pct) => {
+        onProgress: (pct, bytesDownloaded, totalBytes) => {
+          if (pausedIdsSet.has(params.id)) return;
           const entry = activeDownloadsMap.get(params.id);
-          if (entry) {
-            activeDownloadsMap.set(params.id, { ...entry, status: 'downloading', progress: pct });
-            notifyActiveDownloads();
+          if (!entry) return;
+          const now = Date.now();
+          let speedBytesPerSec = entry.speedBytesPerSec || 0;
+          if (typeof bytesDownloaded === 'number' && bytesDownloaded > 0) {
+            const prev = speedTrackerMap.get(params.id);
+            if (prev) {
+              const dtSec = (now - prev.lastTime) / 1000;
+              const dBytes = bytesDownloaded - prev.lastBytes;
+              if (dtSec >= 0.4 && dBytes >= 0) {
+                const inst = dBytes / dtSec;
+                speedBytesPerSec = prev.emaSpeed > 0 ? prev.emaSpeed * 0.65 + inst * 0.35 : inst;
+                speedTrackerMap.set(params.id, { lastBytes: bytesDownloaded, lastTime: now, emaSpeed: speedBytesPerSec });
+              }
+            } else {
+              speedTrackerMap.set(params.id, { lastBytes: bytesDownloaded, lastTime: now, emaSpeed: 0 });
+            }
           }
+          activeDownloadsMap.set(params.id, {
+            ...entry,
+            status: 'downloading',
+            progress: pct,
+            bytesDownloaded: bytesDownloaded ?? entry.bytesDownloaded,
+            totalBytes: totalBytes ?? entry.totalBytes,
+            speedBytesPerSec,
+          });
+          notifyActiveDownloads();
         },
       });
 
@@ -327,6 +400,7 @@ export async function enqueueVideoDownload(params: {
     try {
       dlResult = await runDl(target);
     } catch (firstErr) {
+      if (pausedIdsSet.has(params.id)) return;
       // Fallback automatique (ex: token Pornhub expiré ou serveur HLS coupé) : re-résout une source fraîche !
       const remaining = usedInitialResolved
         ? params.candidateUrls.filter((u) => u && u !== target!.url)
@@ -339,6 +413,8 @@ export async function enqueueVideoDownload(params: {
       }
       dlResult = await runDl(freshTarget);
     }
+
+    if (pausedIdsSet.has(params.id)) return;
 
     saveOfflineDownload({
       id: params.id,
@@ -359,11 +435,15 @@ export async function enqueueVideoDownload(params: {
     });
 
     activeDownloadsMap.delete(params.id);
+    savedParamsMap.delete(params.id);
+    speedTrackerMap.delete(params.id);
     notifyActiveDownloads();
     params.onSuccess?.();
   } catch (err: any) {
+    if (pausedIdsSet.has(params.id)) return;
     const msg = err?.message || 'Erreur réseau';
     activeDownloadsMap.delete(params.id);
+    speedTrackerMap.delete(params.id);
     notifyActiveDownloads();
     params.onError?.(msg);
   }

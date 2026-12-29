@@ -1648,12 +1648,8 @@ export const MediaDetailScreen: React.FC<MediaDetailScreenProps> = ({
     }
   };
 
-  // Download Handler (Free: 2 downloads max, VIP: unlimited; background global queue)
+  // Download Handler (Guest & Free: 2 downloads/day max across whole app; VIP: unlimited)
   const handleDownload = async () => {
-    if (!currentUsername) {
-      setShowDownloadAuthModal(true);
-      return;
-    }
     if (downloadProgress !== null) {
       if (onOpenDownloads) {
         onOpenDownloads();
@@ -3114,25 +3110,35 @@ export const MediaDetailScreen: React.FC<MediaDetailScreenProps> = ({
             </div>
             <h3 className="text-base font-black text-white leading-snug">
               {proDownloadModal === 'full_season'
-                ? 'Téléchargement complet réservé à Koda PRO'
+                ? 'Téléchargement complet réservé à Koda VIP'
                 : `Limite quotidienne atteinte (${maxDailyDownloads}/${maxDailyDownloads})`}
             </h3>
             <p className="text-xs text-slate-300 leading-relaxed">
-              {proDownloadModal === 'full_season'
-                ? 'Le téléchargement complet d’une saison (séries & animés) en un clic est réservé aux membres Koda PRO. Passez en mode PRO pour débloquer cette fonctionnalité !'
-                : `En mode gratuit, vous pouvez télécharger jusqu’à ${maxDailyDownloads} vidéos par jour. Passez à Koda PRO pour des téléchargements illimités, le téléchargement complet des saisons et 0 % de publicité.`}
+              {!currentUsername && !commercializationEnabled
+                ? `Vous avez dépassé vos ${maxDailyDownloads} téléchargements gratuits de la journée. Créez un compte gratuitement en 10 secondes pour passer en mode VIP et profiter des téléchargements illimités sans publicité !`
+                : proDownloadModal === 'full_season'
+                  ? 'Le téléchargement complet d’une saison (séries & animés) en un clic est réservé aux membres Koda VIP. Passez en mode VIP pour débloquer cette fonctionnalité !'
+                  : `Vous avez dépassé vos ${maxDailyDownloads} téléchargements gratuits de la journée. Passez en mode VIP pour des téléchargements illimités, le téléchargement complet des saisons et 0 % de publicité.`}
             </p>
             <div className="space-y-2 pt-1">
               <button
                 type="button"
                 onClick={() => {
                   setProDownloadModal(null);
-                  onOpenVip?.();
+                  if (!currentUsername && !commercializationEnabled && onOpenAuth) {
+                    onOpenAuth('register');
+                  } else {
+                    onOpenVip?.();
+                  }
                 }}
                 className="w-full py-2.5 rounded-xl bg-gradient-to-r from-amber-400 to-yellow-400 hover:from-amber-300 hover:to-yellow-300 text-black text-xs font-black flex items-center justify-center gap-1.5 active:scale-95 transition-all cursor-pointer shadow-lg shadow-amber-500/20"
               >
                 <Crown className="w-4 h-4 fill-current" />
-                <span>Passer à Koda PRO</span>
+                <span>
+                  {!currentUsername && !commercializationEnabled
+                    ? 'Créer un compte & Devenir VIP'
+                    : 'Passer à Koda VIP'}
+                </span>
               </button>
               <button
                 type="button"

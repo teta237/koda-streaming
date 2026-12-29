@@ -4,6 +4,7 @@ import {
   ArrowLeft,
   DownloadCloud,
   Play,
+  Pause,
   Trash2,
   CheckCircle2,
   Loader2,
@@ -17,12 +18,16 @@ import {
   getOfflineDownloads,
   removeOfflineDownload,
   formatFileSize,
+  getDailyDownloadCount,
 } from '../services/downloadsDb';
 import {
   ActiveDownloadItem,
   subscribeActiveDownloads,
   cancelActiveDownload,
+  pauseActiveDownload,
+  resumeActiveDownload,
   deleteNativeDownload,
+  formatDownloadSpeed,
 } from '../services/videoDownloader';
 import { playWithNativeExoPlayer } from '../services/nativeVideoPlayer';
 
@@ -130,7 +135,7 @@ export const DownloadsScreen: React.FC<DownloadsScreenProps> = ({
             </div>
             <div className="min-w-0">
               <p className="text-xs font-black text-amber-300 truncate">
-                Gratuit : {Math.min(2, completedDownloads.length + activeDownloads.length)} / 2 téléchargements
+                Gratuit : {Math.min(2, getDailyDownloadCount())} / 2 téléchargements aujourd’hui
               </p>
               <p className="text-[10px] text-slate-300 truncate">
                 Passez VIP pour des téléchargements illimités !
@@ -151,50 +156,91 @@ export const DownloadsScreen: React.FC<DownloadsScreenProps> = ({
             <span>En cours ({activeDownloads.length})</span>
           </h2>
 
-          {activeDownloads.map((dl) => (
-            <div
-              key={dl.id}
-              className="p-2.5 rounded-xl bg-[#101624] border border-amber-400/25 flex items-center gap-3"
-            >
-              <div className="relative w-16 aspect-video rounded-lg overflow-hidden shrink-0 bg-slate-800">
-                <img
-                  src={dl.backdrop || dl.poster}
-                  alt={dl.title}
-                  className="w-full h-full object-cover opacity-80"
-                />
-                <div className="absolute inset-0 flex items-center justify-center bg-black/40">
-                  <Loader2 className="w-4 h-4 text-amber-400 animate-spin" />
-                </div>
-              </div>
-
-              <div className="min-w-0 flex-1">
-                <h4 className="text-xs font-bold text-white truncate">
-                  {dl.title}
-                  {dl.episodeTitle ? ` (${dl.episodeTitle})` : ''}
-                </h4>
-                <div className="flex items-center justify-between text-[10px] text-amber-300 font-bold mt-1">
-                  <span>
-                    {dl.status === 'resolving' ? 'Récupération source...' : 'Téléchargement...'}
-                  </span>
-                  <span>{dl.progress}%</span>
-                </div>
-                <div className="w-full h-1.5 bg-white/10 rounded-full overflow-hidden mt-1">
-                  <div
-                    className="h-full bg-gradient-to-r from-amber-400 to-emerald-400 transition-all duration-300"
-                    style={{ width: `${Math.max(5, dl.progress)}%` }}
-                  />
-                </div>
-              </div>
-
-              <button
-                onClick={() => cancelActiveDownload(dl.id)}
-                className="p-1.5 rounded-lg text-slate-400 hover:text-rose-400 hover:bg-rose-500/10 transition-colors shrink-0"
-                title="Annuler"
+          {activeDownloads.map((dl) => {
+            const isPaused = dl.status === 'paused';
+            const speedStr = formatDownloadSpeed(dl.speedBytesPerSec);
+            const sizeStr =
+              dl.bytesDownloaded && dl.totalBytes
+                ? `${formatFileSize(dl.bytesDownloaded)} / ${formatFileSize(dl.totalBytes)}`
+                : dl.bytesDownloaded
+                  ? formatFileSize(dl.bytesDownloaded)
+                  : '';
+            return (
+              <div
+                key={dl.id}
+                className={`p-2.5 rounded-xl bg-[#101624] border flex items-center gap-3 ${
+                  isPaused ? 'border-slate-600/40' : 'border-amber-400/25'
+                }`}
               >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-          ))}
+                <div className="relative w-16 aspect-video rounded-lg overflow-hidden shrink-0 bg-slate-800">
+                  <img
+                    src={dl.backdrop || dl.poster}
+                    alt={dl.title}
+                    className="w-full h-full object-cover opacity-80"
+                  />
+                  <div className="absolute inset-0 flex items-center justify-center bg-black/45">
+                    {isPaused ? (
+                      <Pause className="w-4 h-4 text-slate-200" />
+                    ) : (
+                      <Loader2 className="w-4 h-4 text-amber-400 animate-spin" />
+                    )}
+                  </div>
+                </div>
+
+                <div className="min-w-0 flex-1">
+                  <h4 className="text-xs font-bold text-white truncate">
+                    {dl.title}
+                    {dl.episodeTitle ? ` (${dl.episodeTitle})` : ''}
+                  </h4>
+                  <div className="flex items-center justify-between gap-2 text-[10px] font-bold mt-1">
+                    <span className={isPaused ? 'text-slate-400' : 'text-emerald-300 truncate'}>
+                      {isPaused
+                        ? 'En pause'
+                        : dl.status === 'resolving'
+                          ? 'Préparation...'
+                          : speedStr
+                            ? `⚡ ${speedStr}${sizeStr ? ` • ${sizeStr}` : ''}`
+                            : sizeStr || 'Téléchargement...'}
+                    </span>
+                    <span className="text-amber-300 shrink-0">{dl.progress}%</span>
+                  </div>
+                  <div className="w-full h-1.5 bg-white/10 rounded-full overflow-hidden mt-1">
+                    <div
+                      className={`h-full transition-all duration-300 ${
+                        isPaused
+                          ? 'bg-slate-500'
+                          : 'bg-gradient-to-r from-amber-400 to-emerald-400'
+                      }`}
+                      style={{ width: `${Math.max(4, dl.progress)}%` }}
+                    />
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-1 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => (isPaused ? resumeActiveDownload(dl.id) : pauseActiveDownload(dl.id))}
+                    className={`p-1.5 rounded-lg transition-colors cursor-pointer ${
+                      isPaused
+                        ? 'bg-emerald-500/20 text-emerald-300 hover:bg-emerald-500/30'
+                        : 'bg-white/10 text-amber-300 hover:bg-white/20'
+                    }`}
+                    title={isPaused ? 'Reprendre' : 'Mettre en pause'}
+                  >
+                    {isPaused ? <Play className="w-4 h-4 fill-current" /> : <Pause className="w-4 h-4" />}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => cancelActiveDownload(dl.id)}
+                    className="p-1.5 rounded-lg text-slate-400 hover:text-rose-400 hover:bg-rose-500/10 transition-colors cursor-pointer"
+                    title="Annuler"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+              </div>
+            );
+          })}
         </div>
       )}
 

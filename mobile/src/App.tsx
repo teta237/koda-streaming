@@ -601,17 +601,17 @@ export const App: React.FC = () => {
       return;
     }
 
-    // 0b. OTA Web Bundle Update push tap -> install silently in background
+    // 0b. OTA Web Bundle Update push tap -> stage silently in background (never freeze/reload mid-session)
     if ((announcement.actionType as string) === 'ota_update') {
       setActivePushNotification(null);
       setActiveInAppAnnouncement(null);
       checkOtaUpdate().then((info) => {
         if (info && info.updateAvailable) {
-          setOtaUpdate(info);
-          setIsApplyingOta(true);
-          applyOtaUpdate(info)
-            .catch(() => {})
-            .finally(() => setIsApplyingOta(false));
+          applyOtaUpdate(info, { silent: true })
+            .then(() => {
+              setOtaUpdate(null);
+            })
+            .catch(() => {});
         }
       }).catch(() => {});
       return;
@@ -861,9 +861,12 @@ export const App: React.FC = () => {
       }
     };
 
-    checkOtaUpdate().then((info) => {
-      if (info) runSilentOtaIfEligible(info);
-    });
+    // Diffère la vérification OTA silencieuse de 15s après le démarrage pour éviter tout ralentissement au lancement
+    const initialOtaTimer = setTimeout(() => {
+      checkOtaUpdate().then((info) => {
+        if (info) runSilentOtaIfEligible(info);
+      });
+    }, 15000);
     checkApkUpdate().then((info) => {
       setApkUpdate(info);
     });
@@ -903,9 +906,10 @@ export const App: React.FC = () => {
       checkApkUpdate().then((info) => {
         setApkUpdate(info);
       });
-    }, 60000);
+    }, 600000);
 
     return () => {
+      clearTimeout(initialOtaTimer);
       unsubscribe();
       unsubscribeAnnouncements();
       if (cleanupNativePush) cleanupNativePush();
