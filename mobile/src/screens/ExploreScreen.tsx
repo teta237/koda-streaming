@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useEffect } from 'react';
+import React, { useState, useMemo, useEffect, useRef, useDeferredValue } from 'react';
 import { MediaItem } from '../types';
 import { Search, X, ArrowLeft } from 'lucide-react';
 import { MediaPosterCard } from '../components/MediaPosterCard';
@@ -82,18 +82,27 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
   adConfig,
 }) => {
   const [searchQuery, setSearchQuery] = useState<string>('');
+  const deferredSearchQuery = useDeferredValue(searchQuery);
   const [selectedCategory, setSelectedCategory] = useState<string>(() =>
     normalizeCategoryKey(initialCategory)
   );
   const [typeFilter, setTypeFilter] = useState<ExploreDefaultType>(defaultType);
+  const [visibleCount, setVisibleCount] = useState<number>(36);
+  const loadMoreRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     setTypeFilter(defaultType);
+    setVisibleCount(36);
   }, [defaultType]);
 
   useEffect(() => {
     setSelectedCategory(normalizeCategoryKey(initialCategory || 'all'));
+    setVisibleCount(36);
   }, [initialCategory]);
+
+  useEffect(() => {
+    setVisibleCount(36);
+  }, [selectedCategory, typeFilter, deferredSearchQuery]);
 
   const categoryPills = defaultType === 'anime' ? ANIME_CATEGORIES : GENERAL_CATEGORIES;
 
@@ -219,8 +228,8 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
     });
 
     // Si recherche active : classement intelligent par pertinence floue (style Google)
-    if (searchQuery.trim() !== '') {
-      return fuzzyFilterAndRank(matches, searchQuery, (item) => ({
+    if (deferredSearchQuery.trim() !== '') {
+      return fuzzyFilterAndRank(matches, deferredSearchQuery, (item) => ({
         primary: item.title || '',
         secondary: (item as any).originalTitle || '',
         tags: [...(item.genres || []), ...((item as any).cast || []), item.language || '', item.category || ''],
@@ -239,7 +248,29 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
     }
 
     return matches;
-  }, [catalog, searchQuery, selectedCategory, typeFilter, defaultType]);
+  }, [catalog, deferredSearchQuery, selectedCategory, typeFilter, defaultType]);
+
+  const visibleItems = useMemo(
+    () => filteredItems.slice(0, visibleCount),
+    [filteredItems, visibleCount]
+  );
+  const hasMoreItems = visibleCount < filteredItems.length;
+
+  useEffect(() => {
+    if (!hasMoreItems) return;
+    const el = loadMoreRef.current;
+    if (!el || typeof IntersectionObserver === 'undefined') return;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((e) => e.isIntersecting)) {
+          setVisibleCount((prev) => Math.min(filteredItems.length, prev + 36));
+        }
+      },
+      { rootMargin: '500px 0px' }
+    );
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [hasMoreItems, filteredItems.length]);
 
   const heroItems = useMemo(() => {
     if (defaultType !== 'movie' && defaultType !== 'series' && defaultType !== 'anime') return [];
@@ -409,28 +440,42 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
           className="px-0"
         />
 
-        {/* Grid of Results */}
-        {filteredItems.length > 0 ? (
-          <div className="grid grid-cols-3 sm:grid-cols-4 md:grid-cols-5 lg:grid-cols-6 gap-2.5">
-            {filteredItems.map((item, idx) => (
-              <React.Fragment key={item.id}>
-                <MediaPosterCard
-                  item={item}
-                  onClick={onSelectMedia}
-                />
-                {(idx === 2 || (idx > 2 && (idx - 2) % 6 === 0)) && (
-                  <div className="col-span-3">
-                    <AdBannerSlot
-                      slotId={defaultType === 'series' ? 'series_banner' : defaultType === 'anime' ? 'animes_banner' : 'movies_banner'}
-                      adConfig={adConfig}
-                      isVip={isVip}
-                      className="px-0"
-                    />
-                  </div>
-                )}
-              </React.Fragment>
-            ))}
-          </div>
+        {/* Grid of Results (Paginée 36 par 36 pour une fluidité instantanée même avec 15 000+ films) */}
+        {visibleItems.length > 0 ? (
+          <>
+            <div className="grid grid-cols-3 sm:grid-cols-4 md:grid-cols-5 lg:grid-cols-6 gap-2.5">
+              {visibleItems.map((item, idx) => (
+                <React.Fragment key={item.id}>
+                  <MediaPosterCard
+                    item={item}
+                    onClick={onSelectMedia}
+                    fullWidth
+                  />
+                  {(idx === 11 || idx === 29 || idx === 47) && (
+                    <div className="col-span-full">
+                      <AdBannerSlot
+                        slotId={defaultType === 'series' ? 'series_banner' : defaultType === 'anime' ? 'animes_banner' : 'movies_banner'}
+                        adConfig={adConfig}
+                        isVip={isVip}
+                        className="px-0"
+                      />
+                    </div>
+                  )}
+                </React.Fragment>
+              ))}
+            </div>
+            {hasMoreItems && (
+              <div ref={loadMoreRef} className="mt-5 mb-2 flex flex-col items-center justify-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setVisibleCount((prev) => Math.min(filteredItems.length, prev + 36))}
+                  className="px-5 py-2 rounded-full bg-white/10 hover:bg-white/15 border border-white/10 text-xs font-bold text-slate-200 active:scale-95 transition-transform cursor-pointer"
+                >
+                  Charger plus ({visibleItems.length} / {filteredItems.length})
+                </button>
+              </div>
+            )}
+          </>
         ) : (
           <div className="text-center py-16 text-slate-400">
             <p className="text-xs font-semibold">Aucun média trouvé dans cette catégorie.</p>

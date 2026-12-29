@@ -247,6 +247,7 @@ type EnqueueDownloadParams = {
   apiBaseUrl: string;
   isVip?: boolean;
   maxDailyDownloads?: number;
+  bypassQuotaOnce?: boolean;
   onQuotaExceeded?: () => void;
   onSuccess?: () => void;
   onError?: (msg: string) => void;
@@ -381,8 +382,8 @@ export async function enqueueVideoDownload(params: EnqueueDownloadParams): Promi
   const existing = activeDownloadsMap.get(params.id);
   if (existing && existing.status !== 'paused') return;
 
-  // Hard quota gate for guests & free users (impossible to bypass from any screen)
-  if (!params.isVip && !existing) {
+  // Hard quota gate for guests & free users (impossible to bypass from any screen, sauf récompense pub vidéo validée 100%)
+  if (!params.isVip && !params.bypassQuotaOnce && !existing) {
     const activeIds = Array.from(activeDownloadsMap.keys());
     const quota = checkFreeDownloadQuota(params.maxDailyDownloads || 2, activeIds);
     if (!quota.allowed) {
@@ -494,16 +495,44 @@ async function executeSingleDownload(params: EnqueueDownloadParams): Promise<voi
       dlResult = await runDl(target);
     } catch (firstErr) {
       if (pausedIdsSet.has(params.id)) return;
-      const remaining = usedInitialResolved
-        ? params.candidateUrls.filter((u) => u && u !== target!.url)
-        : params.candidateUrls.slice(1);
-      const freshTarget = remaining.length > 0
-        ? await resolveDownloadableStream(remaining, params.apiBaseUrl)
-        : null;
-      if (!freshTarget || !freshTarget.url) {
-        throw firstErr;
+      // Fallback 1: si le téléchargement direct échoue (ex: opérateur bloquant vidzy.org sur Beauty in Black S3),
+      // retente via le proxy-stream du serveur Koda
+      const canRetryViaProxy =
+        Boolean(params.apiBaseUrl) &&
+        target.url.startsWith('http') &&
+        !target.url.includes('/api/proxy-stream');
+      if (canRetryViaProxy) {
+        try {
+          const ref = target.headers?.Referer || target.headers?.referer || '';
+          const proxyUrl = `${params.apiBaseUrl}/api/proxy-stream?url=${encodeURIComponent(target.url)}${
+            ref ? `&referer=${encodeURIComponent(ref)}` : ''
+          }`;
+          dlResult = await runDl({ url: proxyUrl });
+        } catch {
+          // Fallback 2: essaye les autres serveurs candidats
+          const remaining = usedInitialResolved
+            ? params.candidateUrls.filter((u) => u && u !== target!.url)
+            : params.candidateUrls.slice(1);
+          const freshTarget = remaining.length > 0
+            ? await resolveDownloadableStream(remaining, params.apiBaseUrl)
+            : null;
+          if (!freshTarget || !freshTarget.url) {
+            throw firstErr;
+          }
+          dlResult = await runDl(freshTarget);
+        }
+      } else {
+        const remaining = usedInitialResolved
+          ? params.candidateUrls.filter((u) => u && u !== target!.url)
+          : params.candidateUrls.slice(1);
+        const freshTarget = remaining.length > 0
+          ? await resolveDownloadableStream(remaining, params.apiBaseUrl)
+          : null;
+        if (!freshTarget || !freshTarget.url) {
+          throw firstErr;
+        }
+        dlResult = await runDl(freshTarget);
       }
-      dlResult = await runDl(freshTarget);
     }
 
     if (pausedIdsSet.has(params.id)) return;

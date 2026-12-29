@@ -63,6 +63,7 @@ import { getOfflineDownloadById, checkFreeDownloadQuota } from '../services/down
 import { ProgressiveImage } from '../components/ProgressiveImage';
 import { AdultPreviewCard, useAdultGrazePreview } from '../components/AdultPreviewCard';
 import { VastPreRollOverlay } from '../components/VastPreRollOverlay';
+import { RewardedVastOverlay } from '../components/RewardedVastOverlay';
 import { ExoClickAdultBanner } from '../components/ExoClickAdultBanner';
 import { InPlayerOverlayAd } from '../components/InPlayerOverlayAd';
 import { canTriggerAdCooldown, markAdTriggered, resolveVastAd, fireVastBeacons, ParsedVastAd } from '../services/vastPlayer';
@@ -165,6 +166,7 @@ export const AdultVideoDetailScreen: React.FC<AdultVideoDetailScreenProps> = ({
   const pauseCountRef = useRef<number>(0);
   const [showEndScreen, setShowEndScreen] = useState<boolean>(false);
   const [showProDownloadLimitModal, setShowProDownloadLimitModal] = useState<boolean>(false);
+  const [showRewardedDownloadAd, setShowRewardedDownloadAd] = useState<boolean>(false);
   const [tickerDismissed, setTickerDismissed] = useState<boolean>(false);
   const pauseVastImpressionRef = useRef<string>('');
   const [isBuffering, setIsBuffering] = useState<boolean>(true);
@@ -683,7 +685,8 @@ export const AdultVideoDetailScreen: React.FC<AdultVideoDetailScreenProps> = ({
     }
   };
 
-  const handleDownload = async () => {
+  const handleDownload = async (bypassQuotaOnce?: boolean | React.MouseEvent) => {
+    const isRewardedBypass = bypassQuotaOnce === true;
     if (downloadProgress !== null) {
       showToast(`Téléchargement en cours (${downloadProgress}%)...`);
       return;
@@ -702,7 +705,7 @@ export const AdultVideoDetailScreen: React.FC<AdultVideoDetailScreenProps> = ({
       }
       return;
     }
-    if (!isVip) {
+    if (!isVip && !isRewardedBypass) {
       const quota = checkFreeDownloadQuota(
         maxDailyDownloads,
         getActiveDownloads().map((d) => d.id)
@@ -735,6 +738,7 @@ export const AdultVideoDetailScreen: React.FC<AdultVideoDetailScreenProps> = ({
       apiBaseUrl: getBaseApiUrl(),
       isVip,
       maxDailyDownloads,
+      bypassQuotaOnce: isRewardedBypass,
       onQuotaExceeded: () => setShowProDownloadLimitModal(true),
       onSuccess: () => showToast('✅ Vidéo enregistrée dans Téléchargements / Koda !'),
       onError: (msg) => showToast(`Échec : ${msg}`),
@@ -1777,19 +1781,29 @@ export const AdultVideoDetailScreen: React.FC<AdultVideoDetailScreenProps> = ({
       {/* Modal Alerte Limite Quotidienne Gratuite (2/jour) */}
       {showProDownloadLimitModal && (
         <div className="fixed inset-0 z-[135] bg-black/85 backdrop-blur-sm flex items-center justify-center p-5">
-          <div className="w-full max-w-[335px] rounded-2xl bg-[#141722] border border-amber-400/35 p-5 space-y-4 text-center shadow-2xl">
+          <div className="w-full max-w-[345px] rounded-2xl bg-[#141722] border border-amber-400/35 p-5 space-y-4 text-center shadow-2xl">
             <div className="w-12 h-12 rounded-2xl bg-amber-500/20 border border-amber-400/40 text-amber-300 flex items-center justify-center mx-auto">
               <Crown className="w-6 h-6 fill-current" />
             </div>
             <h3 className="text-base font-black text-white leading-snug">
-              Limite quotidienne atteinte ({maxDailyDownloads}/{maxDailyDownloads})
+              Quota quotidien atteint ({maxDailyDownloads}/{maxDailyDownloads})
             </h3>
             <p className="text-xs text-slate-300 leading-relaxed">
-              {!currentUser?.username && !commercializationEnabled
-                ? `Vous avez dépassé vos ${maxDailyDownloads} téléchargements gratuits de la journée. Créez un compte gratuitement en 10 secondes pour passer en mode VIP et profiter des téléchargements illimités sans publicité !`
-                : `Vous avez dépassé vos ${maxDailyDownloads} téléchargements gratuits de la journée. Passez en mode VIP pour des téléchargements illimités et 0 % de publicité !`}
+              Vous avez utilisé vos {maxDailyDownloads} téléchargements gratuits du jour. Regardez une courte publicité vidéo en entier pour débloquer ce téléchargement, ou passez en mode VIP illimité.
             </p>
-            <div className="space-y-2 pt-1">
+            <div className="space-y-2.5 pt-1">
+              <button
+                type="button"
+                onClick={() => {
+                  setShowProDownloadLimitModal(false);
+                  videoRef.current?.pause();
+                  setShowRewardedDownloadAd(true);
+                }}
+                className="w-full py-3 rounded-xl bg-gradient-to-r from-emerald-400 to-cyan-400 hover:from-emerald-300 hover:to-cyan-300 text-black text-xs font-black flex items-center justify-center gap-1.5 active:scale-95 transition-all cursor-pointer shadow-lg shadow-emerald-500/25"
+              >
+                <Play className="w-4 h-4 fill-current" />
+                <span>Regarder une pub vidéo (+1 téléchargement)</span>
+              </button>
               <button
                 type="button"
                 onClick={() => {
@@ -1805,8 +1819,8 @@ export const AdultVideoDetailScreen: React.FC<AdultVideoDetailScreenProps> = ({
                 <Crown className="w-4 h-4 fill-current" />
                 <span>
                   {!currentUser?.username && !commercializationEnabled
-                    ? 'Créer un compte & Devenir VIP'
-                    : 'Passer à Koda VIP'}
+                    ? 'Créer un compte gratuit (VIP illimité)'
+                    : 'Passer à Koda Pro VIP'}
                 </span>
               </button>
               <button
@@ -1819,6 +1833,32 @@ export const AdultVideoDetailScreen: React.FC<AdultVideoDetailScreenProps> = ({
             </div>
           </div>
         </div>
+      )}
+
+      {/* Publicité Vidéo Récompensée Plein Écran (+1 téléchargement après visionnage 100% vérifié) */}
+      {showRewardedDownloadAd && (
+        <RewardedVastOverlay
+          vastTagUrl={
+            (adConfig as any)?.proStrategy?.exoClickAdult?.vastTagUrl?.trim() ||
+            (adConfig as any)?.proStrategy?.exoClickMainstream?.verticalVastTagUrl?.trim() ||
+            'https://s.magsrv.com/v1/vast.php?idzone=6154266'
+          }
+          fallbackVastTagUrl={
+            (adConfig as any)?.proStrategy?.exoClickMainstream?.vastTagUrl?.trim() ||
+            'https://s.magsrv.com/v1/vast.php?idz=6154254'
+          }
+          refererUrl="https://app.koda-app.site/"
+          rewardLabel="+1 téléchargement débloqué !"
+          onRewardGranted={() => {
+            setShowRewardedDownloadAd(false);
+            showToast('🎁 Publicité validée ! Téléchargement débloqué.');
+            void handleDownload(true);
+          }}
+          onClose={() => {
+            setShowRewardedDownloadAd(false);
+            showToast('Regardez la vidéo jusqu’à la fin pour débloquer le téléchargement.');
+          }}
+        />
       )}
 
       {/* Modal Compte gratuit requis pour télécharger */}

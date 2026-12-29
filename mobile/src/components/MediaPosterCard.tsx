@@ -6,11 +6,12 @@ import { optimizeImageUrl } from '../utils/imageOptim';
 interface MediaPosterCardProps {
   item: MediaItem;
   onClick: (item: MediaItem) => void;
+  fullWidth?: boolean;
 }
 
-export const MediaPosterCard: React.FC<MediaPosterCardProps> = React.memo(({ item, onClick }) => {
+export const MediaPosterCard: React.FC<MediaPosterCardProps> = React.memo(({ item, onClick, fullWidth = false }) => {
   // Exact audio badge detection: VF only, VOSTFR only, or VF • VOSTFR
-  const audioBadge = (() => {
+  const audioBadge = React.useMemo(() => {
     const langs: string[] = [];
     if (Array.isArray((item as any).languages)) {
       for (const l of (item as any).languages) langs.push(String(l || '').toUpperCase());
@@ -44,7 +45,7 @@ export const MediaPosterCard: React.FC<MediaPosterCardProps> = React.memo(({ ite
     if (hasVostfr && !hasVf) return 'VOSTFR';
     if (hasVf && !hasVostfr) return 'VF';
     return 'VF';
-  })();
+  }, [item]);
 
   // Majorité absolue en 4K en or (pour pousser vers l'abonnement VIP)
   // Seules quelques vidéos spécifiques restent en HD
@@ -54,7 +55,7 @@ export const MediaPosterCard: React.FC<MediaPosterCardProps> = React.memo(({ ite
   return (
     <div
       onClick={() => onClick(item)}
-      className="group relative flex flex-col flex-shrink-0 w-[114px] sm:w-[126px] cursor-pointer select-none transition-transform duration-200 active:scale-95 border-none"
+      className={`group relative flex flex-col flex-shrink-0 ${fullWidth ? 'w-full' : 'w-[114px] sm:w-[126px]'} cursor-pointer select-none transition-transform duration-200 active:scale-95 border-none`}
     >
       {/* Poster Image Container: BORDERLESS, SQUARED/CLEAN CORNERS */}
       <div className="relative aspect-[2/3] w-full rounded-lg overflow-hidden bg-[#0d121c] shadow-lg border-none">

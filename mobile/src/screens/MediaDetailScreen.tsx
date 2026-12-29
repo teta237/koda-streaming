@@ -5,6 +5,7 @@ import { AdBannerSlot } from '../components/AdBannerSlot';
 import { InPlayerOverlayAd } from '../components/InPlayerOverlayAd';
 import { CastModal } from '../components/CastModal';
 import { VastPreRollOverlay } from '../components/VastPreRollOverlay';
+import { RewardedVastOverlay } from '../components/RewardedVastOverlay';
 import {
   canTriggerAdCooldown,
   markAdTriggered,
@@ -147,6 +148,7 @@ export const MediaDetailScreen: React.FC<MediaDetailScreenProps> = ({
   const triedNativeExoRef = useRef<boolean>(false);
   const [resolvedStreamUrl, setResolvedStreamUrl] = useState<string | null>(null);
   const [proDownloadModal, setProDownloadModal] = useState<'daily_limit' | 'full_season' | null>(null);
+  const [showRewardedDownloadAd, setShowRewardedDownloadAd] = useState<boolean>(false);
   const [embedFallbackUrl, setEmbedFallbackUrl] = useState<string | null>(null);
   const [streamError, setStreamError] = useState<string | null>(null);
   const [streamHeaders, setStreamHeaders] = useState<Record<string, string> | undefined>(undefined);
@@ -1648,8 +1650,9 @@ export const MediaDetailScreen: React.FC<MediaDetailScreenProps> = ({
     }
   };
 
-  // Download Handler (Guest & Free: 2 downloads/day max across whole app; VIP: unlimited)
-  const handleDownload = async () => {
+  // Download Handler (Guest & Free: 2 downloads/day max across whole app; VIP: unlimited; Rewarded Ad: +1)
+  const handleDownload = async (bypassQuotaOnce?: boolean | React.MouseEvent) => {
+    const isRewardedBypass = bypassQuotaOnce === true;
     if (downloadProgress !== null) {
       if (onOpenDownloads) {
         onOpenDownloads();
@@ -1674,7 +1677,7 @@ export const MediaDetailScreen: React.FC<MediaDetailScreenProps> = ({
       return;
     }
 
-    if (!isVip) {
+    if (!isVip && !isRewardedBypass) {
       const quota = checkFreeDownloadQuota(
         maxDailyDownloads,
         getActiveDownloads().map((d) => d.id)
@@ -1714,6 +1717,7 @@ export const MediaDetailScreen: React.FC<MediaDetailScreenProps> = ({
       apiBaseUrl: getBaseApiUrl(),
       isVip,
       maxDailyDownloads,
+      bypassQuotaOnce: isRewardedBypass,
       onQuotaExceeded: () => setProDownloadModal('daily_limit'),
       onSuccess: () => {
         showToast(`✅ "${media.title}" prêt dans Téléchargements !`);
@@ -3107,23 +3111,35 @@ export const MediaDetailScreen: React.FC<MediaDetailScreenProps> = ({
       {/* MODAL ALERTE LIMITE GRATUITE / SAISON COMPLÈTE RÉSERVÉE KODA PRO */}
       {proDownloadModal && (
         <div className="fixed inset-0 z-[135] bg-black/85 backdrop-blur-sm flex items-center justify-center p-5">
-          <div className="w-full max-w-[335px] rounded-2xl bg-[#141722] border border-amber-400/35 p-5 space-y-4 text-center shadow-2xl">
+          <div className="w-full max-w-[345px] rounded-2xl bg-[#141722] border border-amber-400/35 p-5 space-y-4 text-center shadow-2xl">
             <div className="w-12 h-12 rounded-2xl bg-amber-500/20 border border-amber-400/40 text-amber-300 flex items-center justify-center mx-auto">
               <Crown className="w-6 h-6 fill-current" />
             </div>
             <h3 className="text-base font-black text-white leading-snug">
               {proDownloadModal === 'full_season'
                 ? 'Téléchargement complet réservé à Koda VIP'
-                : `Limite quotidienne atteinte (${maxDailyDownloads}/${maxDailyDownloads})`}
+                : `Quota quotidien atteint (${maxDailyDownloads}/${maxDailyDownloads})`}
             </h3>
             <p className="text-xs text-slate-300 leading-relaxed">
-              {!currentUsername && !commercializationEnabled
-                ? `Vous avez dépassé vos ${maxDailyDownloads} téléchargements gratuits de la journée. Créez un compte gratuitement en 10 secondes pour passer en mode VIP et profiter des téléchargements illimités sans publicité !`
-                : proDownloadModal === 'full_season'
-                  ? 'Le téléchargement complet d’une saison (séries & animés) en un clic est réservé aux membres Koda VIP. Passez en mode VIP pour débloquer cette fonctionnalité !'
-                  : `Vous avez dépassé vos ${maxDailyDownloads} téléchargements gratuits de la journée. Passez en mode VIP pour des téléchargements illimités, le téléchargement complet des saisons et 0 % de publicité.`}
+              {proDownloadModal === 'full_season'
+                ? 'Le téléchargement complet d’une saison (séries & animés) en un clic est réservé aux membres Koda VIP.'
+                : `Vous avez utilisé vos ${maxDailyDownloads} téléchargements gratuits du jour. Regardez une courte publicité vidéo en entier pour débloquer ce téléchargement, ou passez en mode VIP illimité.`}
             </p>
-            <div className="space-y-2 pt-1">
+            <div className="space-y-2.5 pt-1">
+              {proDownloadModal === 'daily_limit' && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setProDownloadModal(null);
+                    videoRef.current?.pause();
+                    setShowRewardedDownloadAd(true);
+                  }}
+                  className="w-full py-3 rounded-xl bg-gradient-to-r from-emerald-400 to-cyan-400 hover:from-emerald-300 hover:to-cyan-300 text-black text-xs font-black flex items-center justify-center gap-1.5 active:scale-95 transition-all cursor-pointer shadow-lg shadow-emerald-500/25"
+                >
+                  <Play className="w-4 h-4 fill-current" />
+                  <span>Regarder une pub vidéo (+1 téléchargement)</span>
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => {
@@ -3139,8 +3155,8 @@ export const MediaDetailScreen: React.FC<MediaDetailScreenProps> = ({
                 <Crown className="w-4 h-4 fill-current" />
                 <span>
                   {!currentUsername && !commercializationEnabled
-                    ? 'Créer un compte & Devenir VIP'
-                    : 'Passer à Koda VIP'}
+                    ? 'Créer un compte gratuit (VIP illimité)'
+                    : 'Passer à Koda Pro VIP'}
                 </span>
               </button>
               <button
@@ -3153,6 +3169,31 @@ export const MediaDetailScreen: React.FC<MediaDetailScreenProps> = ({
             </div>
           </div>
         </div>
+      )}
+
+      {/* PUBLICITÉ VIDÉO RÉCOMPENSÉE PLEIN ÉCRAN (Débloque 1 téléchargement après visionnage 100% vérifié) */}
+      {showRewardedDownloadAd && (
+        <RewardedVastOverlay
+          vastTagUrl={
+            (adConfig as any)?.proStrategy?.exoClickMainstream?.verticalVastTagUrl?.trim() ||
+            'https://s.magsrv.com/v1/vast.php?idzone=6154266'
+          }
+          fallbackVastTagUrl={
+            (adConfig as any)?.proStrategy?.exoClickMainstream?.vastTagUrl?.trim() ||
+            'https://s.magsrv.com/v1/vast.php?idz=6154254'
+          }
+          refererUrl="https://app.koda-app.site/"
+          rewardLabel="+1 téléchargement débloqué !"
+          onRewardGranted={() => {
+            setShowRewardedDownloadAd(false);
+            showToast('🎁 Publicité validée ! Téléchargement débloqué.');
+            void handleDownload(true);
+          }}
+          onClose={() => {
+            setShowRewardedDownloadAd(false);
+            showToast('Regardez la vidéo jusqu’à la fin pour débloquer le téléchargement.');
+          }}
+        />
       )}
 
       {/* MODAL COMPTE GRATUIT REQUIS POUR TÉLÉCHARGER */}
