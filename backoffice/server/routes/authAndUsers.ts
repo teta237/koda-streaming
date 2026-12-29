@@ -595,6 +595,22 @@ document.getElementById('f').addEventListener('submit', async (e) => {
     return { delivered: false, user: formatPublicUser(user, readAppConfig()) };
   };
 
+  // Geo-detection endpoint (reads Cloudflare cf-ipcountry header) so payment UI puts Mobile Money first in Africa & Card first in Europe/West
+  app.get('/api/payments/geo', (req, res) => {
+    const cfCountry = String(req.headers['cf-ipcountry'] || '').trim().toUpperCase();
+    const MOBILE_MONEY_AFRICA = new Set([
+      'CM', 'CI', 'SN', 'BJ', 'BF', 'TG', 'ML', 'CG', 'CD', 'GA', 'GN', 'NE',
+      'TD', 'CF', 'GH', 'NG', 'KE', 'TZ', 'UG', 'RW', 'BI', 'MG', 'ZM', 'MW',
+      'MZ', 'SL', 'LR', 'GM', 'MR', 'ET',
+    ]);
+    const isAfricaMobileMoney = MOBILE_MONEY_AFRICA.has(cfCountry);
+    return res.json({
+      success: true,
+      country: cfCountry || 'UNKNOWN',
+      preferMobileMoney: isAfricaMobileMoney,
+    });
+  });
+
   app.get('/api/payments/config', (_req, res) => {
     const configured = Boolean(getSasPayKey());
     const webhookConfigured = Boolean(getSasPayWebhookSecret());
@@ -712,7 +728,7 @@ document.getElementById('f').addEventListener('submit', async (e) => {
       const payload: Record<string, any> = {
         amount: amountDecimal,
         currency: isoCurrency,
-        description: `Abonnement ${planName} (${txId})`,
+        description: 'Koda',
         customer_email: user.email || `${user.username}@koda.app`,
         customer_name: user.username || 'Client Koda',
         return_url: returnUrl,
@@ -931,7 +947,7 @@ document.getElementById('f').addEventListener('submit', async (e) => {
         currency: isoCurrency,
         country,
         network,
-        description: `Abonnement ${planName} (${txId})`,
+        description: 'Koda',
         customer: {
           email: user.email || `${user.username}@koda.app`,
           first_name: firstName,

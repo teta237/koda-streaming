@@ -1,7 +1,5 @@
 import { MediaItem, AdConfig, MovieBoxSections, SubscriptionPlan } from '../types';
 import { Capacitor, CapacitorHttp } from '@capacitor/core';
-import { db } from './firebase';
-import { collection, onSnapshot, getDocs } from 'firebase/firestore';
 import catalogSeed from './catalogSeed.json';
 import {
   loadCatalogFromIndexedDb,
@@ -598,8 +596,12 @@ export async function fetchAllCatalog(): Promise<MediaItem[]> {
     }
   } catch (e) {}
 
-  // 3. Offline fallback: Firestore
+  // 3. Offline fallback: Firestore (lazy-loaded on demand so 565 kB Firebase SDK never slows cold startup!)
   try {
+    const [{ db }, { collection, getDocs }] = await Promise.all([
+      import('./firebase'),
+      import('firebase/firestore'),
+    ]);
     const catalogCol = collection(db, 'catalog');
     const snap = await getDocs(catalogCol);
     if (!snap.empty) {

@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback, useRef, Suspense, lazy } from 'react';
+import React, { useState, useEffect, useCallback, useMemo, useRef, Suspense, lazy } from 'react';
 import { CastModal } from './components/CastModal';
 import { MediaItem, Episode, AdConfig, SubscriptionPlan } from './types';
 import {
@@ -1152,6 +1152,12 @@ export const App: React.FC = () => {
     }
   }, [selectedMediaDetail, selectedShortDrama, selectedAdultVideo, playingMedia]);
 
+  // Memoized catalog slices so switching tabs / state updates NEVER re-filter 18 000+ items on every render
+  const moviesCatalog = useMemo(() => catalog.filter((m) => isClassicMovie(m)), [catalog]);
+  const seriesCatalog = useMemo(() => catalog.filter((m) => isClassicSeries(m)), [catalog]);
+  const animeCatalog = useMemo(() => catalog.filter((m) => isAnimeSamaItem(m)), [catalog]);
+  const exploreCatalog = useMemo(() => catalog.filter((m) => !isDramaShort(m)), [catalog]);
+
   // Ad Config (Disabled if VIP, strictly gated by global Backoffice switch)
   const masterAdsEnabled = !isVip && serverAdConfig?.enabled === true;
   const effectiveAdConfig: AdConfig = {
@@ -1485,7 +1491,7 @@ export const App: React.FC = () => {
       case 'movies':
         return (
           <ExploreScreen
-            catalog={catalog.filter((m) => isClassicMovie(m))}
+            catalog={moviesCatalog}
             onSelectMedia={openMediaOverview}
             onPlayDirect={(item) => setSelectedMediaDetail(item)}
             onOpenVip={() => handleOpenPass(activeTab)}
@@ -1503,7 +1509,7 @@ export const App: React.FC = () => {
       case 'tv':
         return (
           <ExploreScreen
-            catalog={catalog.filter((m) => isClassicSeries(m))}
+            catalog={seriesCatalog}
             onSelectMedia={openMediaOverview}
             onPlayDirect={(item) => setSelectedMediaDetail(item)}
             onOpenVip={() => handleOpenPass(activeTab)}
@@ -1521,7 +1527,7 @@ export const App: React.FC = () => {
       case 'animes':
         return (
           <ExploreScreen
-            catalog={catalog.filter((m) => isAnimeSamaItem(m))}
+            catalog={animeCatalog}
             onSelectMedia={openMediaOverview}
             onPlayDirect={(item) => setSelectedMediaDetail(item)}
             onOpenVip={() => handleOpenPass(activeTab)}
@@ -1541,7 +1547,7 @@ export const App: React.FC = () => {
       case 'explore':
         return (
           <ExploreScreen
-            catalog={catalog.filter((m) => !isDramaShort(m))}
+            catalog={exploreCatalog}
             onSelectMedia={openMediaOverview}
             onPlayDirect={(item) => setSelectedMediaDetail(item)}
             onOpenVip={() => handleOpenPass(activeTab)}

@@ -375,7 +375,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
         <div className="w-full py-1.5 select-none bg-black">
           <div className="flex items-center justify-between px-3.5 mb-1.5">
             <h3 className="text-sm sm:text-base font-extrabold text-white tracking-tight flex items-center gap-1.5">
-              <span>Reprendre la lecture</span>
+              <span>{appLang === 'en' ? 'Continue Watching' : 'Reprendre la lecture'}</span>
             </h3>
           </div>
 
@@ -449,14 +449,14 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                 Shorts
               </span>
               <h3 className="text-sm sm:text-base font-black text-white tracking-tight">
-                Dramas & Mini-Séries
+                {appLang === 'en' ? 'Dramas & Mini-Series' : 'Dramas & Mini-Séries'}
               </h3>
             </div>
             <button
               onClick={() => onSeeAllCategory('Dramas Shorts')}
               className="text-xs font-semibold text-emerald-400 hover:text-emerald-300 transition-colors"
             >
-              Voir tout
+              {appLang === 'en' ? 'See all' : 'Voir tout'}
             </button>
           </div>
 
@@ -594,7 +594,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                 onSelect={onSelectMedia}
                 onSeeAll={() => onSeeAllCategory(sec.seeAllKey)}
               />
-              {idx % 2 === 1 && (
+              {idx === 2 && (
                 <AdBannerSlot slotId="home_banner_1" adConfig={adConfig} isVip={isVip} />
               )}
             </React.Fragment>
@@ -603,7 +603,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
       {/* 14. MASTERCLASSES NATATION (SECTION SPORT EXCLUSIVE) */}
       {(selectedQuickFilter === 'all' || selectedQuickFilter === 'natation') && swimming.length > 0 && (
         <MediaRow
-          title="Masterclasses Natation & Entraînements"
+          title={appLang === 'en' ? 'Swimming Masterclasses & Training' : 'Masterclasses Natation & Entraînements'}
           items={swimming}
           onSelect={onSelectMedia}
           onSeeAll={() => onSeeAllCategory('Natation')}

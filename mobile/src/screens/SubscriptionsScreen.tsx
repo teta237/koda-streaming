@@ -24,8 +24,8 @@ import { AuthUser } from '../components/AccountDrawer';
 import {
   authenticateAccount,
   cancelSasPayPayment,
-  confirmSasPayOtp,
   fetchSasPayNetworks,
+  getBaseApiUrl,
   initiateSasPayCheckout,
   initiateSasPaySoftpay,
   reconcileSasPayPayments,
@@ -125,6 +125,27 @@ function generateIdempotencyUuid(): string {
   return `koda-${Date.now()}-${Math.random().toString(36).slice(2, 12)}`;
 }
 
+function detectInitialRegionPreference(): { preferMobileMoney: boolean; guessCountry: string } {
+  try {
+    const tz = Intl.DateTimeFormat().resolvedOptions().timeZone || '';
+    if (tz.startsWith('Africa/')) {
+      const cityMap: Record<string, string> = {
+        Douala: 'CM', Yaounde: 'CM', Abidjan: 'CI', Dakar: 'SN', Porto_Novo: 'BJ',
+        Ouagadougou: 'BF', Lome: 'TG', Bamako: 'ML', Brazzaville: 'CG', Kinshasa: 'CD',
+        Lubumbashi: 'CD', Libreville: 'GA', Conakry: 'GN', Niamey: 'NE', Ndjamena: 'TD',
+        Bangui: 'CF', Accra: 'GH', Lagos: 'NG', Nairobi: 'KE', Dar_es_Salaam: 'TZ',
+        Kampala: 'UG', Kigali: 'RW', Bujumbura: 'BI', Antananarivo: 'MG', Lusaka: 'ZM',
+      };
+      const city = tz.split('/')[1] || '';
+      return { preferMobileMoney: true, guessCountry: cityMap[city] || 'CM' };
+    }
+    if (tz.startsWith('Europe/') || tz.startsWith('America/') || tz.startsWith('Australia/') || tz.startsWith('Pacific/')) {
+      return { preferMobileMoney: false, guessCountry: 'FR' };
+    }
+  } catch {}
+  return { preferMobileMoney: true, guessCountry: 'CM' };
+}
+
 export const SubscriptionsScreen: React.FC<SubscriptionsScreenProps> = ({
   plans,
   isVip,
@@ -150,15 +171,18 @@ export const SubscriptionsScreen: React.FC<SubscriptionsScreenProps> = ({
   const [authError, setAuthError] = useState<string | null>(null);
   const [isAuthLoading, setIsAuthLoading] = useState<boolean>(false);
 
-  // In-App Payment Step State (Step 3)
-  const [payMethod, setPayMethod] = useState<'softpay' | 'checkout'>('softpay');
+  // In-App Payment Step State (Step 3) — Geo-smart default: Africa -> Mobile Money first, Europe/West -> Card first
+  const initialGeo = useMemo(() => detectInitialRegionPreference(), []);
+  const [preferMobileMoney, setPreferMobileMoney] = useState<boolean>(initialGeo.preferMobileMoney);
+  const [detectedGeoCountry, setDetectedGeoCountry] = useState<string>(initialGeo.guessCountry);
+  const [payMethod, setPayMethod] = useState<'softpay' | 'checkout'>(
+    initialGeo.preferMobileMoney ? 'softpay' : 'checkout'
+  );
   const [countries, setCountries] = useState<SasPayCountryItem[]>([]);
   const [loadingNetworks, setLoadingNetworks] = useState<boolean>(false);
-  const [selectedCountryCode, setSelectedCountryCode] = useState<string>('CM');
+  const [selectedCountryCode, setSelectedCountryCode] = useState<string>(initialGeo.guessCountry || 'CM');
   const [selectedNetworkCode, setSelectedNetworkCode] = useState<string>('');
   const [phone, setPhone] = useState<string>('');
-  const [otpInput, setOtpInput] = useState<string>('');
-  const [showOtpField, setShowOtpField] = useState<boolean>(false);
 
   // Transaction & Anti-Double-Click State
   const [isSubmittingPay, setIsSubmittingPay] = useState<boolean>(false);
@@ -175,7 +199,6 @@ export const SubscriptionsScreen: React.FC<SubscriptionsScreenProps> = ({
     }
   });
   const [pendingCheckoutUrl, setPendingCheckoutUrl] = useState<string>('');
-  const [postPushOtp, setPostPushOtp] = useState<string>('');
   const [failedTxId, setFailedTxId] = useState<string>('');
   const [activatedUser, setActivatedUser] = useState<AuthUser | null>(null);
   const [countdownSec, setCountdownSec] = useState<number>(120);
@@ -205,6 +228,27 @@ export const SubscriptionsScreen: React.FC<SubscriptionsScreenProps> = ({
     });
   }, [authUser?.id]);
 
+  // Detect exact visitor country via Cloudflare cf-ipcountry (/api/payments/geo) to place Card first in Europe & Mobile Money first in Africa
+  useEffect(() => {
+    let cancelled = false;
+    fetch(`${getBaseApiUrl()}/api/payments/geo`)
+      .then((r) => (r.ok ? r.json() : null))
+      .then((geo) => {
+        if (cancelled || !geo?.success || !geo.country || geo.country === 'UNKNOWN') return;
+        const isAfricaMm = Boolean(geo.preferMobileMoney);
+        setPreferMobileMoney(isAfricaMm);
+        setDetectedGeoCountry(geo.country);
+        setPayMethod(isAfricaMm ? 'softpay' : 'checkout');
+        if (isAfricaMm) {
+          setSelectedCountryCode(geo.country);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
   // Load real SasPay Mobile Money networks when entering payment step
   useEffect(() => {
     if (step !== 'payment' || countries.length > 0) return;
@@ -214,6 +258,7 @@ export const SubscriptionsScreen: React.FC<SubscriptionsScreenProps> = ({
         setCountries(list);
         if (list.length > 0) {
           const preferred =
+            list.find((c) => c.code === detectedGeoCountry) ||
             list.find((c) => c.code === 'CM') ||
             list.find((c) => c.code === 'CI') ||
             list.find((c) => c.code === 'SN') ||
@@ -221,12 +266,11 @@ export const SubscriptionsScreen: React.FC<SubscriptionsScreenProps> = ({
           setSelectedCountryCode(preferred.code);
           if (preferred.networks.length > 0) {
             setSelectedNetworkCode(preferred.networks[0].code);
-            setShowOtpField(Boolean(preferred.networks[0].otpRequired));
           }
         }
       })
       .finally(() => setLoadingNetworks(false));
-  }, [step, countries.length]);
+  }, [step, countries.length, detectedGeoCountry]);
 
   const currentCountry = useMemo(
     () => countries.find((c) => c.code === selectedCountryCode) || countries[0] || null,
@@ -248,7 +292,6 @@ export const SubscriptionsScreen: React.FC<SubscriptionsScreenProps> = ({
         ? currentCountry.networks.find((n) => n.code === selectedNetworkCode)!
         : currentCountry.networks[0];
       if (!stillValid) setSelectedNetworkCode(nextNet.code);
-      setShowOtpField(Boolean(nextNet.otpRequired));
     }
   }, [selectedCountryCode, currentCountry]);
 
@@ -419,12 +462,10 @@ export const SubscriptionsScreen: React.FC<SubscriptionsScreenProps> = ({
         country: currentCountry.code,
         network: currentNetwork.code,
         phone: cleanPhone,
-        otp: otpInput.trim() || undefined,
         idempotencyKey: idempotencyKeyRef.current,
       });
 
       if (!res.success) {
-        if (res.requiresOtp) setShowOtpField(true);
         setPayError(res.error || 'Paiement refusé. Vérifiez le numéro et réessayez.');
         return;
       }
@@ -446,7 +487,7 @@ export const SubscriptionsScreen: React.FC<SubscriptionsScreenProps> = ({
         );
       } else {
         setPayStatusText(
-          `Demande envoyée sur ${cleanPhone} (${currentNetwork.name}). Confirmez avec votre code secret Mobile Money sur votre téléphone...`
+          `Demande de paiement Koda envoyée sur ${cleanPhone} (${currentNetwork.name}). Confirmez directement avec votre code secret Mobile Money sur votre téléphone.`
         );
       }
     } finally {
@@ -480,21 +521,6 @@ export const SubscriptionsScreen: React.FC<SubscriptionsScreenProps> = ({
     } finally {
       setIsSubmittingPay(false);
     }
-  };
-
-  const handleConfirmPostPushOtp = async () => {
-    if (!pendingTxId || !postPushOtp.trim()) return;
-    setIsVerifyingTx(true);
-    setPayError(null);
-    const res = await confirmSasPayOtp(pendingTxId, postPushOtp.trim());
-    setIsVerifyingTx(false);
-    if (!res.success) {
-      setPayError(res.error || 'Code OTP invalide.');
-      return;
-    }
-    setPostPushOtp('');
-    setPayStatusText('Code OTP transmis ! Vérification finale en cours...');
-    setTimeout(() => handleVerifyTx(pendingTxId), 2000);
   };
 
   const handleRetryFailed = async () => {
@@ -897,13 +923,13 @@ export const SubscriptionsScreen: React.FC<SubscriptionsScreenProps> = ({
                 </span>
               </div>
               <div>
-                <h3 className="text-sm font-black text-white">Confirmation du paiement en cours</h3>
-                <p className="text-xs text-slate-300 mt-1 leading-relaxed">
+                <h3 className="text-sm font-black text-white">En attente de validation sur votre téléphone</h3>
+                <p className="text-xs text-slate-300 mt-1.5 leading-relaxed">
                   {payStatusText ||
-                    'Validez la transaction sur votre téléphone. Votre abonnement PRO s’activera automatiquement dès confirmation.'}
+                    'Une demande de paiement Koda a été envoyée sur votre téléphone. Confirmez avec votre code secret Mobile Money : votre compte PRO s’activera automatiquement.'}
                 </p>
-                <p className="text-[10.5px] text-amber-300/90 mt-2 bg-amber-500/10 border border-amber-400/20 rounded-xl px-2.5 py-2 leading-snug">
-                  Vérifiez que votre réseau mobile/SIM est actif (hors mode avion). Sur Orange Money Cameroun, vous pouvez aussi composer <strong>#150*50#</strong> si la fenêtre USSD ne s’affiche pas.
+                <p className="text-[10.5px] text-amber-300/90 mt-2.5 bg-amber-500/10 border border-amber-400/20 rounded-xl px-3 py-2 leading-snug">
+                  Restez sur cette page pendant la validation. Sur Orange Money Cameroun, vous pouvez aussi composer <strong>#150*50#</strong> si la fenêtre de confirmation ne s’affiche pas automatiquement.
                 </p>
               </div>
 
@@ -915,34 +941,8 @@ export const SubscriptionsScreen: React.FC<SubscriptionsScreenProps> = ({
                   className="inline-flex items-center justify-center gap-1.5 w-full py-2.5 rounded-xl bg-white/10 hover:bg-white/15 text-xs font-bold text-white"
                 >
                   <ExternalLink className="w-3.5 h-3.5" />
-                  <span>Rouvrir la page de validation opérateur</span>
+                  <span>Rouvrir la page de validation</span>
                 </a>
-              )}
-
-              {/* Optional Post-Push OTP Confirmation */}
-              {!pendingCheckoutUrl && (
-                <div className="pt-2 border-t border-white/10 space-y-2 text-left">
-                  <label className="block text-[10px] font-bold text-slate-400">
-                    Code OTP reçu par SMS (si demandé par votre opérateur) :
-                  </label>
-                  <div className="flex gap-2">
-                    <input
-                      type="text"
-                      value={postPushOtp}
-                      onChange={(e) => setPostPushOtp(e.target.value)}
-                      placeholder="Ex: 123456"
-                      className="flex-1 px-3 py-2 rounded-xl bg-black/60 border border-white/15 text-xs text-white"
-                    />
-                    <button
-                      type="button"
-                      onClick={handleConfirmPostPushOtp}
-                      disabled={!postPushOtp.trim() || isVerifyingTx}
-                      className="px-3 py-2 rounded-xl bg-amber-400 text-black text-xs font-black disabled:opacity-50 cursor-pointer"
-                    >
-                      Valider OTP
-                    </button>
-                  </div>
-                </div>
               )}
 
               <div className="flex gap-2 pt-1">
@@ -966,28 +966,33 @@ export const SubscriptionsScreen: React.FC<SubscriptionsScreenProps> = ({
             </div>
           ) : (
             <div className="rounded-2xl bg-[#111622] border border-white/10 p-4 space-y-4">
-              {/* Method Switcher */}
+              {/* Method Switcher (Ordre dynamique par pays : Afrique -> Mobile Money en 1er, Europe/Ouest -> Carte bancaire en 1er) */}
               <div className="grid grid-cols-2 gap-1.5 p-1 rounded-xl bg-black/50 border border-white/10">
-                <button
-                  type="button"
-                  onClick={() => { setPayMethod('softpay'); setPayError(null); }}
-                  className={`py-2 rounded-lg text-[11px] font-extrabold flex items-center justify-center gap-1.5 cursor-pointer ${
-                    payMethod === 'softpay' ? 'bg-amber-400 text-black' : 'text-slate-300'
-                  }`}
-                >
-                  <Smartphone className="w-3.5 h-3.5" />
-                  <span>Mobile Money</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => { setPayMethod('checkout'); setPayError(null); }}
-                  className={`py-2 rounded-lg text-[11px] font-extrabold flex items-center justify-center gap-1.5 cursor-pointer ${
-                    payMethod === 'checkout' ? 'bg-amber-400 text-black' : 'text-slate-300'
-                  }`}
-                >
-                  <CreditCard className="w-3.5 h-3.5" />
-                  <span>Carte / Checkout</span>
-                </button>
+                {(preferMobileMoney
+                  ? [
+                      { id: 'softpay' as const, label: 'Mobile Money', icon: Smartphone },
+                      { id: 'checkout' as const, label: 'Carte bancaire', icon: CreditCard },
+                    ]
+                  : [
+                      { id: 'checkout' as const, label: 'Carte bancaire', icon: CreditCard },
+                      { id: 'softpay' as const, label: 'Mobile Money', icon: Smartphone },
+                    ]
+                ).map((tab) => {
+                  const Icon = tab.icon;
+                  return (
+                    <button
+                      key={tab.id}
+                      type="button"
+                      onClick={() => { setPayMethod(tab.id); setPayError(null); }}
+                      className={`py-2 rounded-lg text-[11px] font-extrabold flex items-center justify-center gap-1.5 cursor-pointer ${
+                        payMethod === tab.id ? 'bg-amber-400 text-black' : 'text-slate-300'
+                      }`}
+                    >
+                      <Icon className="w-3.5 h-3.5" />
+                      <span>{tab.label}</span>
+                    </button>
+                  );
+                })}
               </div>
 
               {payMethod === 'softpay' ? (
@@ -1037,7 +1042,6 @@ export const SubscriptionsScreen: React.FC<SubscriptionsScreenProps> = ({
                                 key={net.code}
                                 onClick={() => {
                                   setSelectedNetworkCode(net.code);
-                                  setShowOtpField(Boolean(net.otpRequired));
                                 }}
                                 className={`px-2.5 py-2 rounded-xl text-[11px] font-bold border text-left truncate cursor-pointer transition-all ${
                                   selectedNetworkCode === net.code
@@ -1070,27 +1074,6 @@ export const SubscriptionsScreen: React.FC<SubscriptionsScreenProps> = ({
                           />
                         </div>
                       </div>
-
-                      {showOtpField && (
-                        <div>
-                          <label className="block text-[11px] font-bold text-amber-300 mb-1">
-                            Code OTP opérateur (requis avant paiement)
-                          </label>
-                          {currentNetwork?.otpInstructions && (
-                            <p className="text-[10px] text-slate-400 mb-1">
-                              {currentNetwork.otpInstructions}
-                            </p>
-                          )}
-                          <input
-                            type="text"
-                            required={Boolean(currentNetwork?.otpRequired)}
-                            value={otpInput}
-                            onChange={(e) => setOtpInput(e.target.value)}
-                            placeholder="Saisissez le code OTP généré"
-                            className="w-full px-3 py-2 rounded-xl bg-black/60 border border-amber-400/40 text-xs text-white font-mono"
-                          />
-                        </div>
-                      )}
 
                       <button
                         type="submit"
