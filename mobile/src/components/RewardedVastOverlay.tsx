@@ -1,10 +1,12 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Volume2, VolumeX, ExternalLink, X, CheckCircle2, Gift, Loader2, AlertTriangle, RotateCcw } from 'lucide-react';
+import { Volume2, VolumeX, ExternalLink, X, CheckCircle2, Gift, Loader2, ShieldCheck } from 'lucide-react';
 import { ParsedVastAd, resolveVastAd, fireVastBeacons } from '../services/vastPlayer';
 
 interface RewardedVastOverlayProps {
   vastTagUrl: string;
   fallbackVastTagUrl?: string;
+  fallbackBannerZoneId?: string;
+  fallbackBannerSeconds?: number;
   refererUrl?: string;
   rewardLabel?: string;
   onRewardGranted: () => void;
@@ -14,15 +16,16 @@ interface RewardedVastOverlayProps {
 export const RewardedVastOverlay: React.FC<RewardedVastOverlayProps> = ({
   vastTagUrl,
   fallbackVastTagUrl,
+  fallbackBannerZoneId = '6154262',
+  fallbackBannerSeconds = 10,
   refererUrl = 'https://app.koda-app.site/',
   rewardLabel = '+1 téléchargement débloqué',
   onRewardGranted,
   onClose,
 }) => {
   const [ad, setAd] = useState<ParsedVastAd | null>(null);
+  const [fallbackBannerActive, setFallbackBannerActive] = useState(false);
   const [isLoading, setIsLoading] = useState(true);
-  const [loadError, setLoadError] = useState<string | null>(null);
-  const [reloadNonce, setReloadNonce] = useState(0);
 
   const [isMuted, setIsMuted] = useState(false);
   const [durationSec, setDurationSec] = useState<number>(15);
@@ -31,6 +34,7 @@ export const RewardedVastOverlay: React.FC<RewardedVastOverlayProps> = ({
   const [showQuitConfirm, setShowQuitConfirm] = useState(false);
 
   const videoRef = useRef<HTMLVideoElement | null>(null);
+  const bannerSlotRef = useRef<HTMLDivElement | null>(null);
   const lastTimeRef = useRef<number>(0);
   const watchedRealSecRef = useRef<number>(0);
   const grantedRef = useRef<boolean>(false);
@@ -43,6 +47,15 @@ export const RewardedVastOverlay: React.FC<RewardedVastOverlayProps> = ({
     q3: false,
     complete: false,
   });
+
+  const activateBannerFallback = () => {
+    if (grantedRef.current) return;
+    setAd(null);
+    setIsLoading(false);
+    setDurationSec(fallbackBannerSeconds);
+    setCurrentSec(0);
+    setFallbackBannerActive(true);
+  };
 
   const grantRewardOnce = () => {
     if (grantedRef.current) return;
@@ -64,11 +77,11 @@ export const RewardedVastOverlay: React.FC<RewardedVastOverlayProps> = ({
     };
   }, []);
 
-  // Resolve VAST ad (Vertical full-screen first, fallback to In-Stream)
+  // Niveau 1 (Vertical VAST) -> Niveau 2 (In-Stream VAST) -> Niveau 3 (Secours Afrique Bannière 300x250 10s)
   useEffect(() => {
     let cancelled = false;
     setIsLoading(true);
-    setLoadError(null);
+    setFallbackBannerActive(false);
     setAd(null);
     setCurrentSec(0);
     lastTimeRef.current = 0;
@@ -76,11 +89,10 @@ export const RewardedVastOverlay: React.FC<RewardedVastOverlayProps> = ({
     firedRef.current = { impression: false, start: false, q1: false, q2: false, q3: false, complete: false };
 
     const hardTimeout = setTimeout(() => {
-      if (!cancelled) {
-        setIsLoading(false);
-        setLoadError('Aucune publicité vidéo disponible pour le moment. Réessayez dans quelques secondes.');
+      if (!cancelled && !grantedRef.current) {
+        activateBannerFallback();
       }
-    }, 12000);
+    }, 6500);
 
     (async () => {
       try {
@@ -91,8 +103,7 @@ export const RewardedVastOverlay: React.FC<RewardedVastOverlayProps> = ({
         if (cancelled) return;
         clearTimeout(hardTimeout);
         if (!parsed?.mediaUrl) {
-          setIsLoading(false);
-          setLoadError('Aucune annonce vidéo disponible actuellement. Réessayez dans un instant.');
+          activateBannerFallback();
           return;
         }
         setDurationSec(Math.max(5, Math.round(parsed.durationSec || 15)));
@@ -101,8 +112,7 @@ export const RewardedVastOverlay: React.FC<RewardedVastOverlayProps> = ({
       } catch {
         if (!cancelled) {
           clearTimeout(hardTimeout);
-          setIsLoading(false);
-          setLoadError('Impossible de charger la publicité vidéo. Vérifiez votre connexion.');
+          activateBannerFallback();
         }
       }
     })();
@@ -111,9 +121,52 @@ export const RewardedVastOverlay: React.FC<RewardedVastOverlayProps> = ({
       cancelled = true;
       clearTimeout(hardTimeout);
     };
-  }, [vastTagUrl, fallbackVastTagUrl, refererUrl, reloadNonce]);
+  }, [vastTagUrl, fallbackVastTagUrl, refererUrl]);
 
-  // Autoplay when ad is ready + pause if app goes to background
+  // Niveau 3 : Injection de la bannière ExoClick 300x250 + compteur réel 10s (pausé si app en arrière-plan)
+  useEffect(() => {
+    if (!fallbackBannerActive || grantedRef.current) return;
+
+    const host = bannerSlotRef.current;
+    if (host && fallbackBannerZoneId) {
+      host.innerHTML = '';
+      const ins = document.createElement('ins');
+      ins.className = 'eas6a97888e10';
+      ins.setAttribute('data-zoneid', fallbackBannerZoneId);
+      host.appendChild(ins);
+
+      const existingScript = document.querySelector('script[src*="a.magsrv.com/ad-provider.js"]');
+      if (!existingScript) {
+        const sc = document.createElement('script');
+        sc.async = true;
+        sc.type = 'application/javascript';
+        sc.src = 'https://a.magsrv.com/ad-provider.js';
+        document.head.appendChild(sc);
+      }
+      try {
+        ((window as any).AdProvider = (window as any).AdProvider || []).push({ serve: {} });
+      } catch {
+        // ignore ad provider init errors
+      }
+    }
+
+    const tick = setInterval(() => {
+      if (document.hidden || showQuitConfirm || grantedRef.current) return;
+      setCurrentSec((prev) => {
+        const next = prev + 0.25;
+        if (next >= fallbackBannerSeconds) {
+          clearInterval(tick);
+          grantRewardOnce();
+          return fallbackBannerSeconds;
+        }
+        return next;
+      });
+    }, 250);
+
+    return () => clearInterval(tick);
+  }, [fallbackBannerActive, fallbackBannerZoneId, fallbackBannerSeconds, showQuitConfirm]);
+
+  // Autoplay vidéo VAST + pause si app en arrière-plan + bascule automatique vers Bannière si le MP4 bloque
   useEffect(() => {
     if (!ad || isLoading || !videoRef.current) return;
     const v = videoRef.current;
@@ -137,9 +190,9 @@ export const RewardedVastOverlay: React.FC<RewardedVastOverlayProps> = ({
 
     const stallGuard = setTimeout(() => {
       if (videoRef.current && videoRef.current.currentTime < 0.1 && !grantedRef.current) {
-        setLoadError('La lecture de la publicité a expiré. Réessayez.');
+        activateBannerFallback();
       }
-    }, 10000);
+    }, 6500);
 
     return () => {
       document.removeEventListener('visibilitychange', handleVisibility);
@@ -168,7 +221,6 @@ export const RewardedVastOverlay: React.FC<RewardedVastOverlayProps> = ({
       setDurationSec(dur);
     }
 
-    // Mesure du temps réellement visionné (anti-avance rapide)
     const dt = cur - lastTimeRef.current;
     if (dt > 0 && dt <= 1.25) {
       watchedRealSecRef.current += dt;
@@ -190,7 +242,6 @@ export const RewardedVastOverlay: React.FC<RewardedVastOverlayProps> = ({
       fireVastBeacons(ad.trackingEvents.thirdQuartile);
     }
 
-    // Déblocage uniquement quand la quasi-totalité réelle a été regardée
     const minRequiredWatch = Math.max(4, dur * 0.85);
     if (pct >= 0.985 && watchedRealSecRef.current >= minRequiredWatch) {
       grantRewardOnce();
@@ -204,7 +255,7 @@ export const RewardedVastOverlay: React.FC<RewardedVastOverlayProps> = ({
     if (watchedRealSecRef.current >= minRequiredWatch || dur <= 6) {
       grantRewardOnce();
     } else {
-      setLoadError('La vidéo publicitaire doit être regardée intégralement pour débloquer le téléchargement.');
+      activateBannerFallback();
     }
   };
 
@@ -215,7 +266,7 @@ export const RewardedVastOverlay: React.FC<RewardedVastOverlayProps> = ({
       onRewardGranted();
       return;
     }
-    if (loadError || isLoading) {
+    if (isLoading) {
       onClose();
       return;
     }
@@ -246,7 +297,6 @@ export const RewardedVastOverlay: React.FC<RewardedVastOverlayProps> = ({
         className="absolute top-0 inset-x-0 z-30 flex items-center justify-between gap-2 px-3.5 pb-3 bg-gradient-to-b from-black/85 via-black/45 to-transparent"
         style={{ paddingTop: 'max(14px, env(safe-area-inset-top, 14px))' }}
       >
-        {/* Left: Reward status pill */}
         {rewardGranted ? (
           <div className="flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-emerald-500 text-black text-xs font-black shadow-lg">
             <CheckCircle2 className="w-4 h-4 shrink-0" />
@@ -256,18 +306,13 @@ export const RewardedVastOverlay: React.FC<RewardedVastOverlayProps> = ({
           <div className="flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-black/75 border border-amber-400/40 backdrop-blur-md text-[11px] font-bold text-amber-200">
             <Gift className="w-3.5 h-3.5 text-amber-400 shrink-0" />
             <span>
-              {isLoading
-                ? 'Chargement de la pub...'
-                : loadError
-                  ? 'Pub indisponible'
-                  : `Récompense dans ${remainingSec}s`}
+              {isLoading ? 'Chargement de la pub...' : `Récompense dans ${remainingSec}s`}
             </span>
           </div>
         )}
 
-        {/* Right: Sound + Close button */}
         <div className="flex items-center gap-2">
-          {ad && !loadError && !rewardGranted && (
+          {ad && !fallbackBannerActive && !rewardGranted && (
             <button
               type="button"
               onClick={(e) => {
@@ -300,37 +345,38 @@ export const RewardedVastOverlay: React.FC<RewardedVastOverlayProps> = ({
         </div>
       </div>
 
-      {/* Center Video / Loader / Error */}
+      {/* Center Content: Loader / Video VAST / Africa 300x250 Banner Fallback */}
       {isLoading ? (
         <div className="flex flex-col items-center gap-3 text-center px-6">
           <Loader2 className="w-10 h-10 text-amber-400 animate-spin" />
-          <p className="text-sm font-bold text-white">Préparation de votre publicité vidéo...</p>
+          <p className="text-sm font-bold text-white">Préparation de votre annonce...</p>
           <p className="text-[11px] text-slate-400">
-            Regardez la vidéo jusqu’à la fin pour débloquer votre téléchargement gratuit.
+            Patientez jusqu’à la fin du compteur pour débloquer votre téléchargement gratuit.
           </p>
         </div>
-      ) : loadError ? (
-        <div className="max-w-xs w-full mx-4 rounded-2xl bg-[#141722] border border-white/15 p-5 text-center space-y-4 shadow-2xl">
-          <div className="w-12 h-12 rounded-2xl bg-amber-500/15 border border-amber-400/35 text-amber-300 flex items-center justify-center mx-auto">
-            <AlertTriangle className="w-6 h-6" />
-          </div>
-          <p className="text-xs text-slate-200 leading-relaxed font-medium">{loadError}</p>
-          <div className="space-y-2">
-            <button
-              type="button"
-              onClick={() => setReloadNonce((n) => n + 1)}
-              className="w-full py-2.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-black font-black text-xs flex items-center justify-center gap-1.5 active:scale-95 transition-transform cursor-pointer"
-            >
-              <RotateCcw className="w-3.5 h-3.5" />
-              <span>Réessayer</span>
-            </button>
-            <button
-              type="button"
-              onClick={onClose}
-              className="w-full py-2 rounded-xl bg-white/10 text-slate-300 text-xs font-bold cursor-pointer"
-            >
-              Fermer
-            </button>
+      ) : fallbackBannerActive ? (
+        <div className="w-full h-full flex flex-col items-center justify-center px-4 bg-gradient-to-b from-[#0b0e17] via-black to-[#0b0e17]">
+          <div className="w-full max-w-[340px] rounded-2xl bg-[#131826] border border-white/10 p-4 flex flex-col items-center gap-3 shadow-2xl">
+            <div className="w-full flex items-center justify-between text-[10px] text-slate-400">
+              <span className="px-2 py-0.5 rounded bg-amber-400/20 border border-amber-400/40 text-amber-300 font-black uppercase tracking-wider">
+                Sponsorisé
+              </span>
+              <span className="flex items-center gap-1 text-emerald-400 font-bold">
+                <ShieldCheck className="w-3.5 h-3.5" />
+                <span>Téléchargement vérifié</span>
+              </span>
+            </div>
+
+            {/* Zone Bannière ExoClick 300x250 (taux de remplissage optimal en Afrique) */}
+            <div className="w-[300px] min-h-[250px] rounded-xl bg-black/70 border border-white/10 flex items-center justify-center overflow-hidden">
+              <div ref={bannerSlotRef} className="w-[300px] h-[250px] flex items-center justify-center" />
+            </div>
+
+            <p className="text-[11px] text-slate-300 text-center leading-relaxed">
+              {rewardGranted
+                ? 'Merci ! Votre téléchargement est débloqué.'
+                : `Patientez ${remainingSec} seconde${remainingSec > 1 ? 's' : ''} pour débloquer ce téléchargement gratuitement.`}
+            </p>
           </div>
         </div>
       ) : ad ? (
@@ -348,73 +394,77 @@ export const RewardedVastOverlay: React.FC<RewardedVastOverlayProps> = ({
             onEnded={handleEnded}
             onError={() => {
               if (!grantedRef.current) {
-                setLoadError('Erreur de lecture vidéo publicitaire. Réessayez.');
+                activateBannerFallback();
               }
             }}
             onClick={handleClickThrough}
             className="w-full h-full object-contain bg-black"
           />
-
-          {/* Bottom info + ClickThrough CTA + Progress bar */}
-          <div
-            className="absolute bottom-0 inset-x-0 z-30 px-4 pt-8 bg-gradient-to-t from-black/90 via-black/55 to-transparent space-y-2.5"
-            style={{ paddingBottom: 'max(18px, env(safe-area-inset-bottom, 18px))' }}
-          >
-            {rewardGranted ? (
-              <div className="p-3 rounded-xl bg-emerald-500/20 border border-emerald-400/50 backdrop-blur-md flex items-center justify-between gap-2">
-                <div className="flex items-center gap-2 min-w-0">
-                  <CheckCircle2 className="w-5 h-5 text-emerald-400 shrink-0" />
-                  <div className="min-w-0">
-                    <p className="text-xs font-black text-emerald-300 truncate">{rewardLabel}</p>
-                    <p className="text-[10px] text-slate-200 truncate">Démarrage du téléchargement...</p>
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => {
-                    if (autoCloseTimerRef.current) clearTimeout(autoCloseTimerRef.current);
-                    onRewardGranted();
-                  }}
-                  className="px-3 py-1.5 rounded-lg bg-emerald-400 text-black font-black text-[11px] shrink-0 cursor-pointer"
-                >
-                  Continuer
-                </button>
-              </div>
-            ) : (
-              <div className="flex items-center justify-between gap-2">
-                <div className="min-w-0">
-                  <span className="inline-block px-2 py-0.5 rounded bg-amber-400 text-black text-[9px] font-black uppercase tracking-wider mb-1">
-                    Sponsorisé
-                  </span>
-                  <p className="text-[11px] text-slate-200 font-semibold truncate">
-                    Regardez jusqu’à la fin pour débloquer ce téléchargement
-                  </p>
-                </div>
-                {ad.clickThroughUrl && (
-                  <button
-                    type="button"
-                    onClick={handleClickThrough}
-                    className="px-3 py-2 rounded-xl bg-white/15 hover:bg-white/25 border border-white/25 text-white text-[11px] font-bold flex items-center gap-1 shrink-0 cursor-pointer"
-                  >
-                    <span>Découvrir</span>
-                    <ExternalLink className="w-3 h-3" />
-                  </button>
-                )}
-              </div>
-            )}
-
-            {/* Smooth Progress Bar */}
-            <div className="w-full h-1.5 rounded-full bg-white/20 overflow-hidden">
-              <div
-                className={`h-full transition-all duration-200 ${
-                  rewardGranted ? 'bg-emerald-400' : 'bg-gradient-to-r from-amber-400 to-orange-500'
-                }`}
-                style={{ width: `${rewardGranted ? 100 : progressPct}%` }}
-              />
-            </div>
-          </div>
         </div>
       ) : null}
+
+      {/* Bottom Info + Progress Bar (shown for both Video VAST and Banner Fallback) */}
+      {!isLoading && (ad || fallbackBannerActive) && (
+        <div
+          className="absolute bottom-0 inset-x-0 z-30 px-4 pt-8 bg-gradient-to-t from-black/90 via-black/55 to-transparent space-y-2.5"
+          style={{ paddingBottom: 'max(18px, env(safe-area-inset-bottom, 18px))' }}
+        >
+          {rewardGranted ? (
+            <div className="p-3 rounded-xl bg-emerald-500/20 border border-emerald-400/50 backdrop-blur-md flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2 min-w-0">
+                <CheckCircle2 className="w-5 h-5 text-emerald-400 shrink-0" />
+                <div className="min-w-0">
+                  <p className="text-xs font-black text-emerald-300 truncate">{rewardLabel}</p>
+                  <p className="text-[10px] text-slate-200 truncate">Démarrage du téléchargement...</p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  if (autoCloseTimerRef.current) clearTimeout(autoCloseTimerRef.current);
+                  onRewardGranted();
+                }}
+                className="px-3 py-1.5 rounded-lg bg-emerald-400 text-black font-black text-[11px] shrink-0 cursor-pointer"
+              >
+                Continuer
+              </button>
+            </div>
+          ) : (
+            <div className="flex items-center justify-between gap-2">
+              <div className="min-w-0">
+                <span className="inline-block px-2 py-0.5 rounded bg-amber-400 text-black text-[9px] font-black uppercase tracking-wider mb-1">
+                  Sponsorisé
+                </span>
+                <p className="text-[11px] text-slate-200 font-semibold truncate">
+                  {fallbackBannerActive
+                    ? 'Patientez jusqu’à la fin du compteur pour débloquer'
+                    : 'Regardez la vidéo jusqu’à la fin pour débloquer ce téléchargement'}
+                </p>
+              </div>
+              {ad?.clickThroughUrl && !fallbackBannerActive && (
+                <button
+                  type="button"
+                  onClick={handleClickThrough}
+                  className="px-3 py-2 rounded-xl bg-white/15 hover:bg-white/25 border border-white/25 text-white text-[11px] font-bold flex items-center gap-1 shrink-0 cursor-pointer"
+                >
+                  <span>Découvrir</span>
+                  <ExternalLink className="w-3 h-3" />
+                </button>
+              )}
+            </div>
+          )}
+
+          {/* Smooth Progress Bar */}
+          <div className="w-full h-1.5 rounded-full bg-white/20 overflow-hidden">
+            <div
+              className={`h-full transition-all duration-200 ${
+                rewardGranted ? 'bg-emerald-400' : 'bg-gradient-to-r from-amber-400 to-orange-500'
+              }`}
+              style={{ width: `${rewardGranted ? 100 : progressPct}%` }}
+            />
+          </div>
+        </div>
+      )}
 
       {/* Anti-skip Confirmation Dialog if user tries to close early */}
       {showQuitConfirm && !rewardGranted && (
@@ -425,7 +475,7 @@ export const RewardedVastOverlay: React.FC<RewardedVastOverlayProps> = ({
           <div className="w-full max-w-[310px] rounded-2xl bg-[#141722] border border-amber-400/35 p-5 text-center space-y-3.5 shadow-2xl">
             <h4 className="text-sm font-black text-white">Abandonner la récompense ?</h4>
             <p className="text-xs text-slate-300 leading-relaxed">
-              Si vous fermez maintenant, la vidéo ne sera pas validée et le téléchargement restera bloqué.
+              Si vous fermez maintenant, votre téléchargement gratuit ne sera pas débloqué.
             </p>
             <div className="space-y-2 pt-1">
               <button
@@ -433,7 +483,7 @@ export const RewardedVastOverlay: React.FC<RewardedVastOverlayProps> = ({
                 onClick={handleResumeAd}
                 className="w-full py-2.5 rounded-xl bg-gradient-to-r from-amber-400 to-orange-500 text-black font-black text-xs active:scale-95 transition-transform cursor-pointer"
               >
-                Continuer la publicité ({remainingSec}s)
+                Continuer ({remainingSec}s)
               </button>
               <button
                 type="button"

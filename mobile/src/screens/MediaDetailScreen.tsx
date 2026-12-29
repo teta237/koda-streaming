@@ -36,6 +36,8 @@ import {
   buildDownloadKey,
   getOfflineDownloadById,
   checkFreeDownloadQuota,
+  checkRewardedDownloadQuota,
+  recordDailyRewardedDownload,
 } from '../services/downloadsDb';
 import {
   subscribeActiveDownloads,
@@ -3109,69 +3111,77 @@ export const MediaDetailScreen: React.FC<MediaDetailScreenProps> = ({
       </div>
 
       {/* MODAL ALERTE LIMITE GRATUITE / SAISON COMPLÈTE RÉSERVÉE KODA PRO */}
-      {proDownloadModal && (
-        <div className="fixed inset-0 z-[135] bg-black/85 backdrop-blur-sm flex items-center justify-center p-5">
-          <div className="w-full max-w-[345px] rounded-2xl bg-[#141722] border border-amber-400/35 p-5 space-y-4 text-center shadow-2xl">
-            <div className="w-12 h-12 rounded-2xl bg-amber-500/20 border border-amber-400/40 text-amber-300 flex items-center justify-center mx-auto">
-              <Crown className="w-6 h-6 fill-current" />
-            </div>
-            <h3 className="text-base font-black text-white leading-snug">
-              {proDownloadModal === 'full_season'
-                ? 'Téléchargement complet réservé à Koda VIP'
-                : `Quota quotidien atteint (${maxDailyDownloads}/${maxDailyDownloads})`}
-            </h3>
-            <p className="text-xs text-slate-300 leading-relaxed">
-              {proDownloadModal === 'full_season'
-                ? 'Le téléchargement complet d’une saison (séries & animés) en un clic est réservé aux membres Koda VIP.'
-                : `Vous avez utilisé vos ${maxDailyDownloads} téléchargements gratuits du jour. Regardez une courte publicité vidéo en entier pour débloquer ce téléchargement, ou passez en mode VIP illimité.`}
-            </p>
-            <div className="space-y-2.5 pt-1">
-              {proDownloadModal === 'daily_limit' && (
+      {proDownloadModal && (() => {
+        const rewardedQuota = checkRewardedDownloadQuota(3);
+        const canWatchRewarded = proDownloadModal === 'daily_limit' && rewardedQuota.allowed;
+        return (
+          <div className="fixed inset-0 z-[135] bg-black/85 backdrop-blur-sm flex items-center justify-center p-5">
+            <div className="w-full max-w-[345px] rounded-2xl bg-[#141722] border border-amber-400/35 p-5 space-y-4 text-center shadow-2xl">
+              <div className="w-12 h-12 rounded-2xl bg-amber-500/20 border border-amber-400/40 text-amber-300 flex items-center justify-center mx-auto">
+                <Crown className="w-6 h-6 fill-current" />
+              </div>
+              <h3 className="text-base font-black text-white leading-snug">
+                {proDownloadModal === 'full_season'
+                  ? 'Téléchargement complet réservé à Koda VIP'
+                  : canWatchRewarded
+                    ? `Quota quotidien atteint (${maxDailyDownloads}/${maxDailyDownloads})`
+                    : 'Quota maximum du jour atteint'}
+              </h3>
+              <p className="text-xs text-slate-300 leading-relaxed">
+                {proDownloadModal === 'full_season'
+                  ? 'Le téléchargement complet d’une saison (séries & animés) en un clic est réservé aux membres Koda VIP.'
+                  : canWatchRewarded
+                    ? `Vous avez utilisé vos ${maxDailyDownloads} téléchargements gratuits du jour. Regardez une courte publicité pour débloquer ce téléchargement (${rewardedQuota.remaining}/${rewardedQuota.limit} bonus restant${rewardedQuota.remaining > 1 ? 's' : ''} aujourd’hui), ou passez VIP illimité.`
+                    : `Vous avez utilisé tous vos téléchargements gratuits et bonus pub d’aujourd’hui. Revenez demain ou passez en mode Koda VIP pour des téléchargements illimités sans publicité !`}
+              </p>
+              <div className="space-y-2.5 pt-1">
+                {canWatchRewarded && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setProDownloadModal(null);
+                      videoRef.current?.pause();
+                      setShowRewardedDownloadAd(true);
+                    }}
+                    className="w-full py-3 rounded-xl bg-gradient-to-r from-emerald-400 to-cyan-400 hover:from-emerald-300 hover:to-cyan-300 text-black text-xs font-black flex items-center justify-center gap-1.5 active:scale-95 transition-all cursor-pointer shadow-lg shadow-emerald-500/25"
+                  >
+                    <Play className="w-4 h-4 fill-current" />
+                    <span>Regarder une pub (+1 téléch. • {rewardedQuota.remaining}/{rewardedQuota.limit})</span>
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={() => {
                     setProDownloadModal(null);
-                    videoRef.current?.pause();
-                    setShowRewardedDownloadAd(true);
+                    if (!currentUsername && !commercializationEnabled && onOpenAuth) {
+                      onOpenAuth('register');
+                    } else {
+                      onOpenVip?.();
+                    }
                   }}
-                  className="w-full py-3 rounded-xl bg-gradient-to-r from-emerald-400 to-cyan-400 hover:from-emerald-300 hover:to-cyan-300 text-black text-xs font-black flex items-center justify-center gap-1.5 active:scale-95 transition-all cursor-pointer shadow-lg shadow-emerald-500/25"
+                  className="w-full py-2.5 rounded-xl bg-gradient-to-r from-amber-400 to-yellow-400 hover:from-amber-300 hover:to-yellow-300 text-black text-xs font-black flex items-center justify-center gap-1.5 active:scale-95 transition-all cursor-pointer shadow-lg shadow-amber-500/20"
                 >
-                  <Play className="w-4 h-4 fill-current" />
-                  <span>Regarder une pub vidéo (+1 téléchargement)</span>
+                  <Crown className="w-4 h-4 fill-current" />
+                  <span>
+                    {!currentUsername && !commercializationEnabled
+                      ? 'Créer un compte gratuit (VIP illimité)'
+                      : 'Passer à Koda Pro VIP'}
+                  </span>
                 </button>
-              )}
-              <button
-                type="button"
-                onClick={() => {
-                  setProDownloadModal(null);
-                  if (!currentUsername && !commercializationEnabled && onOpenAuth) {
-                    onOpenAuth('register');
-                  } else {
-                    onOpenVip?.();
-                  }
-                }}
-                className="w-full py-2.5 rounded-xl bg-gradient-to-r from-amber-400 to-yellow-400 hover:from-amber-300 hover:to-yellow-300 text-black text-xs font-black flex items-center justify-center gap-1.5 active:scale-95 transition-all cursor-pointer shadow-lg shadow-amber-500/20"
-              >
-                <Crown className="w-4 h-4 fill-current" />
-                <span>
-                  {!currentUsername && !commercializationEnabled
-                    ? 'Créer un compte gratuit (VIP illimité)'
-                    : 'Passer à Koda Pro VIP'}
-                </span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setProDownloadModal(null)}
-                className="w-full py-2 rounded-xl bg-white/5 hover:bg-white/10 text-slate-400 text-xs font-bold cursor-pointer"
-              >
-                Fermer
-              </button>
+                <button
+                  type="button"
+                  onClick={() => setProDownloadModal(null)}
+                  className="w-full py-2 rounded-xl bg-white/5 hover:bg-white/10 text-slate-400 text-xs font-bold cursor-pointer"
+                >
+                  Fermer
+                </button>
+              </div>
             </div>
           </div>
-        </div>
-      )}
+        );
+      })()}
 
-      {/* PUBLICITÉ VIDÉO RÉCOMPENSÉE PLEIN ÉCRAN (Débloque 1 téléchargement après visionnage 100% vérifié) */}
+      {/* PUBLICITÉ VIDÉO RÉCOMPENSÉE PLEIN ÉCRAN (Débloque 1 téléchargement après visionnage 100% vérifié + secours Afrique 300x250) */}
       {showRewardedDownloadAd && (
         <RewardedVastOverlay
           vastTagUrl={
@@ -3182,16 +3192,19 @@ export const MediaDetailScreen: React.FC<MediaDetailScreenProps> = ({
             (adConfig as any)?.proStrategy?.exoClickMainstream?.vastTagUrl?.trim() ||
             'https://s.magsrv.com/v1/vast.php?idz=6154254'
           }
+          fallbackBannerZoneId="6154262"
+          fallbackBannerSeconds={10}
           refererUrl="https://app.koda-app.site/"
           rewardLabel="+1 téléchargement débloqué !"
           onRewardGranted={() => {
             setShowRewardedDownloadAd(false);
+            recordDailyRewardedDownload(activeDownloadKey);
             showToast('🎁 Publicité validée ! Téléchargement débloqué.');
             void handleDownload(true);
           }}
           onClose={() => {
             setShowRewardedDownloadAd(false);
-            showToast('Regardez la vidéo jusqu’à la fin pour débloquer le téléchargement.');
+            showToast('Patientez jusqu’à la fin de la publicité pour débloquer le téléchargement.');
           }}
         />
       )}

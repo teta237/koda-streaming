@@ -18,6 +18,8 @@ export interface OfflineDownloadItem {
 
 const STORAGE_KEY = 'koda_offline_downloads_v1';
 const DAILY_QUOTA_KEY = 'koda_daily_downloads_v2';
+const DAILY_REWARDED_QUOTA_KEY = 'koda_daily_rewarded_downloads_v1';
+export const MAX_DAILY_REWARDED_DOWNLOADS = 3;
 
 export function getTodayDateKey(): string {
   const now = new Date();
@@ -106,6 +108,49 @@ export function checkFreeDownloadQuota(
   }
   const used = ids.size;
   return { allowed: used < limit, used, limit };
+}
+
+function readDailyRewardedState(): DailyQuotaState {
+  const today = getTodayDateKey();
+  try {
+    const raw = localStorage.getItem(DAILY_REWARDED_QUOTA_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (parsed && parsed.date === today && Array.isArray(parsed.ids)) {
+        return { date: today, ids: parsed.ids.map(String) };
+      }
+    }
+  } catch {
+    // ignore storage errors
+  }
+  return { date: today, ids: [] };
+}
+
+export function getDailyRewardedDownloadCount(): number {
+  return readDailyRewardedState().ids.length;
+}
+
+export function recordDailyRewardedDownload(downloadId: string): number {
+  const today = getTodayDateKey();
+  const state = readDailyRewardedState();
+  const ids = new Set<string>(state.ids);
+  ids.add(downloadId || `reward_${Date.now()}`);
+  const next: DailyQuotaState = { date: today, ids: Array.from(ids) };
+  try {
+    localStorage.setItem(DAILY_REWARDED_QUOTA_KEY, JSON.stringify(next));
+  } catch {
+    // ignore storage errors
+  }
+  return next.ids.length;
+}
+
+export function checkRewardedDownloadQuota(
+  maxRewardedPerDay: number = MAX_DAILY_REWARDED_DOWNLOADS
+): { allowed: boolean; used: number; remaining: number; limit: number } {
+  const limit = Math.max(1, Number(maxRewardedPerDay) || MAX_DAILY_REWARDED_DOWNLOADS);
+  const used = getDailyRewardedDownloadCount();
+  const remaining = Math.max(0, limit - used);
+  return { allowed: used < limit, used, remaining, limit };
 }
 
 export function buildDownloadKey(
