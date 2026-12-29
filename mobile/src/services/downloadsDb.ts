@@ -17,7 +17,7 @@ export interface OfflineDownloadItem {
 }
 
 const STORAGE_KEY = 'koda_offline_downloads_v1';
-const DAILY_QUOTA_KEY = 'koda_daily_downloads_v1';
+const DAILY_QUOTA_KEY = 'koda_daily_downloads_v2';
 
 export function getTodayDateKey(): string {
   const now = new Date();
@@ -67,6 +67,19 @@ export function recordDailyDownload(downloadId: string): number {
   const ids = new Set<string>(state.ids);
   if (downloadId) ids.add(downloadId);
   const next: DailyQuotaState = { date: today, ids: Array.from(ids) };
+  try {
+    localStorage.setItem(DAILY_QUOTA_KEY, JSON.stringify(next));
+  } catch {
+    // ignore storage errors
+  }
+  return next.ids.length;
+}
+
+export function removeDailyDownload(downloadId: string): number {
+  const today = getTodayDateKey();
+  const state = readDailyQuotaState();
+  const ids = state.ids.filter((id) => id !== downloadId);
+  const next: DailyQuotaState = { date: today, ids };
   try {
     localStorage.setItem(DAILY_QUOTA_KEY, JSON.stringify(next));
   } catch {

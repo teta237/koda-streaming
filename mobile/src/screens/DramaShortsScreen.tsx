@@ -1096,11 +1096,9 @@ export const DramaShortsScreen: React.FC<DramaShortsScreenProps> = ({
       {/* 3.5 SLIM VIP BANNER (Strictement masqué pour les comptes PRO/VIP) */}
       {!isVip && areAdsActive && (shortsAds?.bannerAd?.enabled ?? true) && !showPreRollVast && !showInterstitialAd && !showMidRollAd && (() => {
         const shouldPromptSignup = !currentUsername && !commercializationEnabled;
-        const bannerText = shouldPromptSignup
-          ? 'Créez un compte gratuit pour devenir VIP sans pub'
-          : !commercializationEnabled
-            ? 'Passez en mode VIP pour regarder les Shorts sans pub'
-            : 'Passez en VIP pour regarder sans publicité en 4K';
+        const bannerText = !commercializationEnabled
+          ? 'Créez un compte gratuit pour regarder vos dramas sans pub en illimité'
+          : 'Passez en VIP pour regarder vos dramas sans pub en 4K';
         const handleBannerCta = (e: React.MouseEvent) => {
           e.stopPropagation();
           if (shouldPromptSignup && onOpenAuth) {
@@ -1116,7 +1114,7 @@ export const DramaShortsScreen: React.FC<DramaShortsScreenProps> = ({
           >
             <div className="flex items-center gap-1.5 min-w-0">
               <Crown className="w-3.5 h-3.5 text-amber-400 shrink-0 animate-bounce" />
-              <span className="text-[10px] font-bold text-amber-200 truncate">
+              <span className="text-[10px] leading-tight font-bold text-amber-200 line-clamp-2">
                 {bannerText}
               </span>
             </div>

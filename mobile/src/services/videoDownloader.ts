@@ -393,7 +393,6 @@ export async function enqueueVideoDownload(params: EnqueueDownloadParams): Promi
 
   pausedIdsSet.delete(params.id);
   savedParamsMap.set(params.id, params);
-  recordDailyDownload(params.id);
 
   activeDownloadsMap.set(params.id, {
     id: params.id,
@@ -526,6 +525,8 @@ async function executeSingleDownload(params: EnqueueDownloadParams): Promise<voi
       sizeBytes: dlResult.sizeBytes,
       downloadedAt: new Date().toISOString(),
     });
+    // N'enregistre le quota journalier qu'une fois le fichier réellement téléchargé (un échec ou une annulation ne grille pas un essai)
+    recordDailyDownload(params.id);
 
     activeDownloadsMap.delete(params.id);
     savedParamsMap.delete(params.id);

@@ -18,7 +18,7 @@ import {
   getOfflineDownloads,
   removeOfflineDownload,
   formatFileSize,
-  getDailyDownloadCount,
+  checkFreeDownloadQuota,
 } from '../services/downloadsDb';
 import {
   ActiveDownloadItem,
@@ -139,7 +139,7 @@ export const DownloadsScreen: React.FC<DownloadsScreenProps> = ({
             </div>
             <div className="min-w-0">
               <p className="text-xs font-black text-amber-300 truncate">
-                Gratuit : {Math.min(2, getDailyDownloadCount())} / 2 téléchargements aujourd’hui
+                Gratuit : {Math.min(2, checkFreeDownloadQuota(2, activeDownloads.map((d) => d.id)).used)} / 2 téléchargements aujourd’hui
               </p>
               <p className="text-[10px] text-slate-300 truncate">
                 Passez VIP pour des téléchargements illimités !
