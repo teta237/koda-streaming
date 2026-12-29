@@ -2109,6 +2109,9 @@ function isServerUrlDown(url: string): boolean {
   if (isFakePlaceholderUrl(low)) return true;
   if (low.includes('fsprotect.link')) return true; // couldn't unwrap
   if (getCachedUrlPlayability(unwrapped) === false || getCachedUrlPlayability(url) === false) return true;
+  if (low.includes('vidzy.org') || low.includes('vidzy.live') || low.includes('vidara.to') || low.includes('vidaraa.')) {
+    return false;
+  }
   const hInfo = getHostHealthForUrl(low);
   if (hInfo && !hInfo.healthy) {
     // Only true clientOnly ASN-locked hosts (anime-sama / ansembed / vidmoly / lplaygo) bypass VPS probe
@@ -2152,7 +2155,10 @@ function isExtractablePlayableUrl(url: string): boolean {
     low.includes('youtube.com') ||
     low.includes('youtu.be')
   ) {
-    const hInfo = getHostHealthForUrl(low);
+    if (low.includes('vidzy.org') || low.includes('vidzy.live') || low.includes('vidara.to') || low.includes('vidaraa.')) {
+    return false;
+  }
+  const hInfo = getHostHealthForUrl(low);
     if (!hInfo) return true;
     if (hInfo.healthy) return true;
     if (hInfo.clientOnly) return true;
@@ -3020,7 +3026,7 @@ async function refreshStreamHostHealth() {
       }
     }
 
-    const CLIENT_ASN_LOCKED_HOSTS = new Set(['lplaygo.com', 'anime-sama.tv', 'ansembed.net', 'vidmoly.to']);
+    const CLIENT_ASN_LOCKED_HOSTS = new Set(['lplaygo.com', 'anime-sama.tv', 'ansembed.net', 'vidmoly.to', 'vidzy.org', 'vidzy.live', 'vidara.to']);
     let changed = false;
 
     const hosts = [...MONITORED_STREAM_HOSTS];
