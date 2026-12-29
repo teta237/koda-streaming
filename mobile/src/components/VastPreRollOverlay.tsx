@@ -5,6 +5,7 @@ import { ParsedVastAd, resolveVastAd, fireVastBeacons } from '../services/vastPl
 interface VastPreRollOverlayProps {
   vastTagUrl: string;
   fallbackVastTagUrl?: string;
+  fallbackBannerZoneId?: string;
   refererUrl?: string;
   skipDelaySeconds?: number;
   badgeLabel?: string;
@@ -14,6 +15,7 @@ interface VastPreRollOverlayProps {
 export const VastPreRollOverlay: React.FC<VastPreRollOverlayProps> = ({
   vastTagUrl,
   fallbackVastTagUrl,
+  fallbackBannerZoneId,
   refererUrl,
   skipDelaySeconds = 5,
   badgeLabel = 'Publicité',
@@ -21,12 +23,14 @@ export const VastPreRollOverlay: React.FC<VastPreRollOverlayProps> = ({
 }) => {
   const safeSkipDelay = Math.min(5, Math.max(1, Number(skipDelaySeconds) || 5));
   const [ad, setAd] = useState<ParsedVastAd | null>(null);
+  const [bannerFallbackActive, setBannerFallbackActive] = useState(false);
   const [isLoading, setIsLoading] = useState(true);
   const [hasPlaybackStarted, setHasPlaybackStarted] = useState(false);
   const [countdown, setCountdown] = useState(safeSkipDelay);
   const [isMuted, setIsMuted] = useState(false);
 
   const videoRef = useRef<HTMLVideoElement | null>(null);
+  const bannerHostRef = useRef<HTMLDivElement | null>(null);
   const finishedRef = useRef(false);
   const firedRef = useRef({
     impression: false,
@@ -43,14 +47,26 @@ export const VastPreRollOverlay: React.FC<VastPreRollOverlayProps> = ({
     onFinish();
   };
 
-  // Resolve VAST XML tag directly on device; fallback immediately if no-fill or timeout
+  const triggerNoFillFallbackOrFinish = () => {
+    if (finishedRef.current) return;
+    if (fallbackBannerZoneId) {
+      setIsLoading(false);
+      setBannerFallbackActive(true);
+      setHasPlaybackStarted(true);
+      setCountdown(safeSkipDelay);
+      return;
+    }
+    finishOnce();
+  };
+
+  // Resolve VAST XML tag directly on device; fallback to ExoClick 300x250 banner in Africa/No-Fill if configured
   useEffect(() => {
     let cancelled = false;
     const hardTimeout = setTimeout(() => {
       if (!cancelled && !ad) {
-        finishOnce();
+        triggerNoFillFallbackOrFinish();
       }
-    }, 12000);
+    }, fallbackBannerZoneId ? 6500 : 12000);
 
     (async () => {
       try {
@@ -61,7 +77,7 @@ export const VastPreRollOverlay: React.FC<VastPreRollOverlayProps> = ({
         if (cancelled) return;
         clearTimeout(hardTimeout);
         if (!parsed?.mediaUrl) {
-          finishOnce();
+          triggerNoFillFallbackOrFinish();
           return;
         }
         setAd(parsed);
@@ -69,7 +85,7 @@ export const VastPreRollOverlay: React.FC<VastPreRollOverlayProps> = ({
       } catch {
         if (!cancelled) {
           clearTimeout(hardTimeout);
-          finishOnce();
+          triggerNoFillFallbackOrFinish();
         }
       }
     })();
@@ -79,6 +95,39 @@ export const VastPreRollOverlay: React.FC<VastPreRollOverlayProps> = ({
       clearTimeout(hardTimeout);
     };
   }, [vastTagUrl]);
+
+  // Africa / No-Fill 300x250 ExoClick Banner fallback with 5s skip countdown
+  useEffect(() => {
+    if (!bannerFallbackActive || !fallbackBannerZoneId) return;
+    const host = bannerHostRef.current;
+    if (host) {
+      host.innerHTML = '';
+      const ins = document.createElement('ins');
+      ins.className = 'eas6a97888e10';
+      ins.setAttribute('data-zoneid', fallbackBannerZoneId);
+      host.appendChild(ins);
+      if (!document.querySelector('script[src*="a.magsrv.com/ad-provider.js"]')) {
+        const sc = document.createElement('script');
+        sc.async = true;
+        sc.type = 'application/javascript';
+        sc.src = 'https://a.magsrv.com/ad-provider.js';
+        document.head.appendChild(sc);
+      }
+      try {
+        ((window as any).AdProvider = (window as any).AdProvider || []).push({ serve: {} });
+      } catch {}
+    }
+    const timer = setInterval(() => {
+      setCountdown((prev) => {
+        if (prev <= 1) {
+          clearInterval(timer);
+          return 0;
+        }
+        return prev - 1;
+      });
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [bannerFallbackActive, fallbackBannerZoneId]);
 
   // Ensure playback starts immediately & reliably (muted fallback if WebView blocks unmuted autoplay)
   // Plus safety watchdog if MP4 fails to start playing within 9s so user is never stuck
@@ -163,6 +212,46 @@ export const VastPreRollOverlay: React.FC<VastPreRollOverlayProps> = ({
       window.open(ad.clickThroughUrl, '_blank', 'noopener,noreferrer');
     } catch {}
   };
+
+  // Secours Bannière ExoClick 300x250 (Cameroun / Afrique en cas de No-Fill vidéo VAST)
+  if (bannerFallbackActive && fallbackBannerZoneId) {
+    return (
+      <div
+        onClick={(e) => e.stopPropagation()}
+        className="absolute inset-0 z-50 bg-black/95 flex flex-col items-center justify-center p-4 select-none"
+      >
+        <div className="w-full max-w-[330px] rounded-2xl bg-[#131826] border border-white/10 p-4 flex flex-col items-center gap-3 shadow-2xl">
+          <div className="w-full flex items-center justify-between">
+            <span className="px-2 py-0.5 rounded bg-amber-400/20 border border-amber-400/40 text-amber-300 text-[9px] font-black uppercase tracking-wider">
+              {badgeLabel}
+            </span>
+            <button
+              type="button"
+              disabled={countdown > 0}
+              onClick={handleSkip}
+              className={`px-3 py-1 rounded-full text-[11px] font-black flex items-center gap-1 transition-all ${
+                countdown > 0
+                  ? 'bg-white/10 text-white/80 cursor-default'
+                  : 'bg-white text-black hover:bg-slate-100 active:scale-95 cursor-pointer'
+              }`}
+            >
+              {countdown > 0 ? (
+                <span>Ignorer dans {countdown}s</span>
+              ) : (
+                <>
+                  <span>Ignorer</span>
+                  <SkipForward className="w-3.5 h-3.5" />
+                </>
+              )}
+            </button>
+          </div>
+          <div className="w-[300px] min-h-[250px] rounded-xl bg-black/70 border border-white/10 flex items-center justify-center overflow-hidden">
+            <div ref={bannerHostRef} className="w-[300px] h-[250px] flex items-center justify-center" />
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   // Ne rien afficher pendant la résolution VAST (pas d'écran "Chargement de la publicité...")
   if (isLoading || !ad) return null;

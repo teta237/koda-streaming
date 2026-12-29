@@ -2097,6 +2097,7 @@ export const MediaDetailScreen: React.FC<MediaDetailScreenProps> = ({
           <VastPreRollOverlay
             vastTagUrl={activeVastUrl}
             fallbackVastTagUrl={adConfig?.proStrategy?.hilltopAds?.shortsVastTagUrl || undefined}
+            fallbackBannerZoneId="6154262"
             refererUrl="https://app.koda-app.site/"
             skipDelaySeconds={adConfig?.proStrategy?.hilltopAds?.skipDelaySeconds ?? adConfig?.preRoll?.skipDelaySeconds ?? 5}
             badgeLabel="AD"

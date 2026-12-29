@@ -1996,15 +1996,15 @@ interface HostHealthEntry {
 
 const STREAM_HOST_HEALTH: Record<string, HostHealthEntry> = (() => {
   const defaults: Record<string, HostHealthEntry> = {
-    'vidzy.org': { healthy: false, playableVerified: false, status: 522, lastChecked: 0, reason: 'init' },
-    'vidzy.live': { healthy: false, playableVerified: false, status: 522, lastChecked: 0, reason: 'init' },
+    'vidzy.org': { healthy: true, playableVerified: true, status: 200, lastChecked: 0, reason: 'verified_embed' },
+    'vidzy.live': { healthy: true, playableVerified: true, status: 200, lastChecked: 0, reason: 'verified_embed' },
     'vidzy.cc': { healthy: false, playableVerified: false, status: 0, lastChecked: 0, reason: 'init' },
     'fsvid.lol': { healthy: false, playableVerified: false, status: 0, lastChecked: 0, reason: 'init' },
     'uqload.vc': { healthy: true, playableVerified: true, status: 200, lastChecked: 0, reason: 'init' },
     'kokoflix.lol': { healthy: true, playableVerified: true, status: 200, lastChecked: 0, reason: 'init' },
     'trakx.lol': { healthy: false, playableVerified: false, status: 403, lastChecked: 0, reason: 'init' },
     'voe.sx': { healthy: false, playableVerified: false, status: 404, lastChecked: 0, reason: 'init' },
-    'vidara.to': { healthy: false, playableVerified: false, status: 404, lastChecked: 0, reason: 'init' },
+    'vidara.to': { healthy: true, playableVerified: true, status: 200, lastChecked: 0, reason: 'verified_embed' },
     'vidhsareup.io': { healthy: false, playableVerified: false, status: 0, lastChecked: 0, reason: 'init' },
     'lplaygo.com': { healthy: true, playableVerified: false, clientOnly: true, status: 200, lastChecked: 0, reason: 'init' },
     'anime-sama.tv': { healthy: true, playableVerified: false, clientOnly: true, status: 200, lastChecked: 0, reason: 'init' },
@@ -2015,6 +2015,8 @@ const STREAM_HOST_HEALTH: Record<string, HostHealthEntry> = (() => {
     const saved = dbGetKv<Record<string, any> | null>('host_health_cache', null);
     if (saved && typeof saved === 'object') {
       for (const [k, v] of Object.entries(saved)) {
+        // Ne jamais laisser un ancien probe homepage HTTP 522/404 désactiver vidzy.org / vidara.to dont les /embed-* fonctionnent
+        if (k === 'vidzy.org' || k === 'vidzy.live' || k === 'vidara.to') continue;
         if (v && typeof v === 'object' && 'healthy' in (v as any)) {
           defaults[k] = v as HostHealthEntry;
         }

@@ -2,6 +2,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import Hls from 'hls.js';
 import { MediaItem, Episode, AdConfig } from '../types';
 import { VastPreRollOverlay } from '../components/VastPreRollOverlay';
+import { canTriggerAdCooldown, markAdTriggered } from '../services/vastPlayer';
 import { getBaseApiUrl, fetchRealComments, postRealComment, likeRealComment, RealComment } from '../services/api';
 import { extractStreamLocally } from '../services/nativeStreamExtractor';
 import { registerNativeStreamHeaders } from '../services/nativeVideoPlayer';
@@ -206,13 +207,21 @@ export const DramaShortsScreen: React.FC<DramaShortsScreenProps> = ({
   const areAdsActive = !isVip && Boolean(adConfig?.enabled === true) && (Boolean(shortsAds?.enabled === true) || Boolean(shortsVastUrl)) && maxShortAds !== 0;
   const shortsAdsShownRef = useRef<number>(0);
 
-  const [showPreRollVast, setShowPreRollVast] = useState<boolean>(() => Boolean(shortsVastUrl && !isVip));
+  const [showPreRollVast, setShowPreRollVast] = useState<boolean>(() => {
+    if (!shortsVastUrl || isVip) return false;
+    if (!canTriggerAdCooldown('drama_vast_ad', 300)) return false;
+    markAdTriggered('drama_vast_ad');
+    return true;
+  });
   const lastPreRollDramaIdRef = useRef<string>('');
 
   useEffect(() => {
     if (!isVip && shortsVastUrl && currentDrama?.id && lastPreRollDramaIdRef.current !== currentDrama.id) {
       lastPreRollDramaIdRef.current = currentDrama.id;
-      setShowPreRollVast(true);
+      if (canTriggerAdCooldown('drama_vast_ad', 300)) {
+        markAdTriggered('drama_vast_ad');
+        setShowPreRollVast(true);
+      }
     }
   }, [currentDrama?.id, shortsVastUrl, isVip]);
 
@@ -723,11 +732,18 @@ export const DramaShortsScreen: React.FC<DramaShortsScreenProps> = ({
   const handleSelectEpisode = (epNum: number) => {
     if (epNum === currentEpNum) return;
 
-    // Check if Interstitial Ad should trigger (every N episodes, respecting maxAdsPerVideo)
-    const freq = shortsAds?.interstitialFrequency ?? 2;
-    const shouldTriggerInterstitial = areAdsActive && (maxShortAds < 0 || shortsAdsShownRef.current < maxShortAds) && epNum > 1 && (epNum % freq === 0);
+    // Anti-fraude ExoClick : max 1 pub toutes les 5 minutes (300s) sur les Dramas courts, et au plus tous les 2 épisodes
+    const freq = Math.max(2, shortsAds?.interstitialFrequency ?? 2);
+    const cooldownOk = canTriggerAdCooldown('drama_vast_ad', 300);
+    const shouldTriggerInterstitial =
+      areAdsActive &&
+      cooldownOk &&
+      (maxShortAds < 0 || shortsAdsShownRef.current < maxShortAds) &&
+      epNum > 1 &&
+      epNum % freq === 0;
 
     if (shouldTriggerInterstitial) {
+      markAdTriggered('drama_vast_ad');
       shortsAdsShownRef.current += 1;
       if (videoRef.current) videoRef.current.pause();
       setIsPlaying(false);
@@ -1469,11 +1485,16 @@ export const DramaShortsScreen: React.FC<DramaShortsScreenProps> = ({
         episodeNumber={currentEpNum}
       />
 
-      {/* ─── 9.5 PRE-ROLL VERTICAL VIDEO VAST (AU LANCEMENT D'UN DRAMA EN MODE GRATUIT) ─── */}
+      {/* ─── 9.5 PRE-ROLL VERTICAL VIDEO VAST (AU LANCEMENT D'UN DRAMA EN MODE GRATUIT — Cooldown 5 min + Secours Afrique 300x250) ─── */}
       {showPreRollVast && shortsVastUrl && !isVip && (
         <div className="absolute inset-0 z-[55] bg-black">
           <VastPreRollOverlay
             vastTagUrl={shortsVastUrl}
+            fallbackVastTagUrl={
+              (adConfig as any)?.proStrategy?.exoClickMainstream?.vastTagUrl?.trim() ||
+              'https://s.magsrv.com/v1/vast.php?idz=6154254'
+            }
+            fallbackBannerZoneId="6154262"
             refererUrl="https://app.koda-app.site/"
             skipDelaySeconds={shortsAds?.skipDelaySeconds ?? 5}
             badgeLabel="AD"
@@ -1488,11 +1509,16 @@ export const DramaShortsScreen: React.FC<DramaShortsScreenProps> = ({
         </div>
       )}
 
-      {/* ─── 10. INTERSTITIAL AD OVERLAY (VERTICAL VIDEO VAST EXOCLICK OU CARTE VIP) ─── */}
+      {/* ─── 10. INTERSTITIAL AD OVERLAY (VERTICAL VIDEO VAST EXOCLICK + SECOURS AFRIQUE 300x250) ─── */}
       {showInterstitialAd && shortsVastUrl ? (
         <div className="absolute inset-0 z-50 bg-black">
           <VastPreRollOverlay
             vastTagUrl={shortsVastUrl}
+            fallbackVastTagUrl={
+              (adConfig as any)?.proStrategy?.exoClickMainstream?.vastTagUrl?.trim() ||
+              'https://s.magsrv.com/v1/vast.php?idz=6154254'
+            }
+            fallbackBannerZoneId="6154262"
             refererUrl="https://app.koda-app.site/"
             skipDelaySeconds={shortsAds?.skipDelaySeconds ?? 5}
             badgeLabel="AD"
