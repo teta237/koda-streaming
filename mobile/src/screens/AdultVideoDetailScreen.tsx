@@ -172,6 +172,22 @@ export const AdultVideoDetailScreen: React.FC<AdultVideoDetailScreenProps> = ({
   const [showEndScreen, setShowEndScreen] = useState<boolean>(false);
   const [showProDownloadLimitModal, setShowProDownloadLimitModal] = useState<boolean>(false);
   const [showRewardedDownloadAd, setShowRewardedDownloadAd] = useState<boolean>(false);
+  const [showQualityPickerModal, setShowQualityPickerModal] = useState<boolean>(false);
+  const [loadingQualityOptions, setLoadingQualityOptions] = useState<boolean>(false);
+  const [qualityOptions, setQualityOptions] = useState<Array<{
+    id: string;
+    height: number;
+    label: string;
+    badge: string;
+    subtitle: string;
+    url: string;
+    type: 'mp4' | 'hls';
+    sizeBytes: number;
+    sizeLabel: string;
+    headers?: Record<string, string>;
+  }>>([]);
+  const [qualityPickerError, setQualityPickerError] = useState<string | null>(null);
+  const pendingRewardedBypassRef = useRef<boolean>(false);
   const [tickerDismissed, setTickerDismissed] = useState<boolean>(false);
   const pauseVastImpressionRef = useRef<string>('');
   const [isBuffering, setIsBuffering] = useState<boolean>(true);
@@ -690,6 +706,37 @@ export const AdultVideoDetailScreen: React.FC<AdultVideoDetailScreenProps> = ({
     }
   };
 
+  const startDownloadWithQuality = (
+    chosen: { url: string; height?: number; label?: string; headers?: Record<string, string> },
+    isRewardedBypass: boolean
+  ) => {
+    const effectiveHeaders =
+      chosen.headers ||
+      streamHeaders ||
+      (isPornhubSource ? { Referer: 'https://www.pornhub.com/' } : undefined);
+    const suffix = chosen.height ? `_${chosen.height}p` : '';
+    showToast(`⏳ Téléchargement ${chosen.height ? `${chosen.height}p ` : ''}démarré : ${video.title}`);
+    enqueueVideoDownload({
+      id: downloadKey,
+      mediaId: video.id,
+      title: video.title,
+      type: 'movie',
+      poster: thumbUrl,
+      backdrop: thumbUrl,
+      fileName: `${video.title}${suffix}`,
+      resolvedStreamUrl: chosen.url,
+      streamHeaders: effectiveHeaders,
+      candidateUrls: [chosen.url, resolvedStreamUrl, mp4FallbackUrl, embedUrl, video.sourceUrl].filter(Boolean),
+      apiBaseUrl: getBaseApiUrl(),
+      isVip,
+      maxDailyDownloads,
+      bypassQuotaOnce: isRewardedBypass,
+      onQuotaExceeded: () => setShowProDownloadLimitModal(true),
+      onSuccess: () => showToast('✅ Vidéo enregistrée dans Téléchargements / Koda !'),
+      onError: (msg) => showToast(`Échec : ${msg}`),
+    });
+  };
+
   const handleDownload = async (bypassQuotaOnce?: boolean | React.MouseEvent) => {
     const isRewardedBypass = bypassQuotaOnce === true;
     if (downloadProgress !== null) {
@@ -720,34 +767,66 @@ export const AdultVideoDetailScreen: React.FC<AdultVideoDetailScreenProps> = ({
         return;
       }
     }
-    const dlUrl = mp4FallbackUrl || resolvedStreamUrl || embedUrl || video.sourceUrl;
-    if (!dlUrl) {
-      showToast('Flux téléchargeable en cours de préparation...');
-      return;
+
+    pendingRewardedBypassRef.current = isRewardedBypass;
+    setShowQualityPickerModal(true);
+    setLoadingQualityOptions(true);
+    setQualityPickerError(null);
+    setQualityOptions([]);
+
+    const sourceTarget = embedUrl || video.sourceUrl;
+    const durSec = Math.round(duration || videoRef.current?.duration || 0);
+    try {
+      const resp = await fetch(
+        `${getBaseApiUrl()}/api/adult/download-options?url=${encodeURIComponent(sourceTarget)}${durSec > 0 ? `&duration=${durSec}` : ''}`
+      );
+      const data = await resp.json();
+      if (data?.success && Array.isArray(data.options) && data.options.length > 0) {
+        setQualityOptions(data.options);
+      } else {
+        const fallbackUrl = resolvedStreamUrl || mp4FallbackUrl || sourceTarget;
+        if (fallbackUrl) {
+          setQualityOptions([
+            {
+              id: 'auto_best',
+              height: 1080,
+              label: 'Meilleure qualité disponible',
+              badge: 'HD',
+              subtitle: 'Flux vidéo haute qualité',
+              url: fallbackUrl,
+              type: fallbackUrl.includes('.m3u8') ? 'hls' : 'mp4',
+              sizeBytes: 0,
+              sizeLabel: 'Auto',
+              headers: streamHeaders,
+            },
+          ]);
+        } else {
+          setQualityPickerError('Aucune résolution téléchargeable trouvée pour cette vidéo.');
+        }
+      }
+    } catch {
+      const fallbackUrl = resolvedStreamUrl || mp4FallbackUrl || sourceTarget;
+      if (fallbackUrl) {
+        setQualityOptions([
+          {
+            id: 'auto_best',
+            height: 1080,
+            label: 'Meilleure qualité disponible',
+            badge: 'HD',
+            subtitle: 'Flux vidéo haute qualité',
+            url: fallbackUrl,
+            type: fallbackUrl.includes('.m3u8') ? 'hls' : 'mp4',
+            sizeBytes: 0,
+            sizeLabel: 'Auto',
+            headers: streamHeaders,
+          },
+        ]);
+      } else {
+        setQualityPickerError('Impossible de charger les résolutions. Vérifiez votre connexion.');
+      }
+    } finally {
+      setLoadingQualityOptions(false);
     }
-    const effectiveHeaders =
-      streamHeaders ||
-      (isPornhubSource ? { Referer: 'https://www.pornhub.com/' } : undefined);
-    showToast(`⏳ Téléchargement démarré : ${video.title}`);
-    enqueueVideoDownload({
-      id: downloadKey,
-      mediaId: video.id,
-      title: video.title,
-      type: 'movie',
-      poster: thumbUrl,
-      backdrop: thumbUrl,
-      fileName: video.title,
-      resolvedStreamUrl: dlUrl,
-      streamHeaders: effectiveHeaders,
-      candidateUrls: [mp4FallbackUrl, resolvedStreamUrl, embedUrl, video.sourceUrl].filter(Boolean),
-      apiBaseUrl: getBaseApiUrl(),
-      isVip,
-      maxDailyDownloads,
-      bypassQuotaOnce: isRewardedBypass,
-      onQuotaExceeded: () => setShowProDownloadLimitModal(true),
-      onSuccess: () => showToast('✅ Vidéo enregistrée dans Téléchargements / Koda !'),
-      onError: (msg) => showToast(`Échec : ${msg}`),
-    });
   };
 
   const handleFocusComments = () => {
@@ -1780,6 +1859,97 @@ export const AdultVideoDetailScreen: React.FC<AdultVideoDetailScreenProps> = ({
       {toastMsg && (
         <div className="fixed bottom-6 left-1/2 -translate-x-1/2 z-[120] px-4 py-2 rounded-full bg-emerald-500 text-black text-xs font-black shadow-xl">
           {toastMsg}
+        </div>
+      )}
+
+      {/* Modal Choix de la Résolution & Taille pour le Téléchargement Adulte */}
+      {showQualityPickerModal && (
+        <div
+          onClick={() => setShowQualityPickerModal(false)}
+          className="fixed inset-0 z-[140] bg-black/85 backdrop-blur-sm flex items-end sm:items-center justify-center p-3 sm:p-5"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-[380px] rounded-2xl bg-[#131722] border border-white/15 p-4 space-y-3.5 shadow-2xl"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2 min-w-0">
+                <div className="w-9 h-9 rounded-xl bg-rose-500/20 border border-rose-400/35 text-rose-400 flex items-center justify-center shrink-0">
+                  <Download className="w-4.5 h-4.5" />
+                </div>
+                <div className="min-w-0">
+                  <h3 className="text-sm font-black text-white truncate">Choisir la qualité</h3>
+                  <p className="text-[10.5px] text-slate-400 truncate">Sélectionnez la résolution à télécharger</p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowQualityPickerModal(false)}
+                className="w-8 h-8 rounded-full bg-white/10 hover:bg-white/15 text-slate-300 flex items-center justify-center cursor-pointer"
+                aria-label="Fermer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {loadingQualityOptions ? (
+              <div className="py-8 flex flex-col items-center justify-center gap-2.5 text-center">
+                <Loader2 className="w-7 h-7 text-rose-400 animate-spin" />
+                <p className="text-xs font-semibold text-slate-300">Analyse des résolutions et tailles...</p>
+              </div>
+            ) : qualityPickerError ? (
+              <div className="py-5 text-center space-y-3">
+                <p className="text-xs text-rose-300 font-semibold">{qualityPickerError}</p>
+                <button
+                  type="button"
+                  onClick={() => setShowQualityPickerModal(false)}
+                  className="px-4 py-2 rounded-xl bg-white/10 text-xs font-bold text-white cursor-pointer"
+                >
+                  Fermer
+                </button>
+              </div>
+            ) : (
+              <div className="space-y-2 max-h-[55vh] overflow-y-auto pr-0.5">
+                {qualityOptions.map((opt) => {
+                  const badgeStyle =
+                    opt.height >= 2160
+                      ? 'bg-amber-400 text-black'
+                      : opt.height >= 1080
+                        ? 'bg-rose-500 text-white'
+                        : opt.height >= 720
+                          ? 'bg-cyan-500 text-black'
+                          : 'bg-slate-600 text-white';
+                  return (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      onClick={() => {
+                        setShowQualityPickerModal(false);
+                        startDownloadWithQuality(opt, pendingRewardedBypassRef.current);
+                      }}
+                      className="w-full p-3 rounded-xl bg-white/[0.04] hover:bg-white/[0.09] border border-white/10 hover:border-rose-400/40 flex items-center justify-between gap-3 text-left active:scale-[0.98] transition-all cursor-pointer"
+                    >
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <span className={`px-2 py-1 rounded-lg text-[10px] font-black tracking-wider shrink-0 ${badgeStyle}`}>
+                          {opt.badge}
+                        </span>
+                        <div className="min-w-0">
+                          <p className="text-xs font-black text-white truncate">{opt.label}</p>
+                          <p className="text-[10px] text-slate-400 truncate">{opt.subtitle}</p>
+                        </div>
+                      </div>
+                      <div className="text-right shrink-0">
+                        <p className="text-xs font-black text-emerald-300">{opt.sizeLabel}</p>
+                        <p className="text-[9px] font-bold uppercase text-slate-500">
+                          {opt.type === 'mp4' ? 'MP4' : 'HD Stream'}
+                        </p>
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </div>
         </div>
       )}
 

@@ -20536,15 +20536,210 @@ async function extractEpornerDirectStream(videoUrl: string) {
         ? '1080P'
         : 'HD';
   if (!mp4Url) throw new Error('URL MP4 Eporner vide');
+  const qualities = entries
+    .map(([k, v]) => {
+      const u = String(v?.src || '').trim();
+      const hm = k.match(/(\d{3,4})p/i);
+      const height = hm ? parseInt(hm[1], 10) : /4k/i.test(k) ? 2160 : /2k/i.test(k) ? 1440 : 720;
+      return { label: `${height}p`, height, url: u, type: 'mp4' as const };
+    })
+    .filter((q) => q.url.startsWith('http'))
+    .sort((a, b) => b.height - a.height);
   return {
     streamUrl: mp4Url,
     mp4Url,
     quality: actualQuality,
+    qualities,
     type: 'mp4' as const,
     headers: { Referer: 'https://www.eporner.com/' },
     proxyUrl: `/api/proxy-stream?url=${encodeURIComponent(mp4Url)}&referer=${encodeURIComponent('https://www.eporner.com/')}`,
   };
 }
+
+function formatBytesFr(bytes: number): string {
+  if (!bytes || !Number.isFinite(bytes) || bytes <= 0) return '';
+  const mb = bytes / (1024 * 1024);
+  if (mb >= 1024) return `${(mb / 1024).toFixed(2).replace('.', ',')} Go`;
+  return `${Math.max(1, Math.round(mb))} Mo`;
+}
+
+function describeResolution(height: number): { label: string; badge: string; subtitle: string } {
+  if (height >= 2160) return { label: '2160p Ultra HD', badge: '4K', subtitle: 'Qualité maximale Ultra HD' };
+  if (height >= 1440) return { label: '1440p Quad HD', badge: '2K', subtitle: 'Très haute définition' };
+  if (height >= 1080) return { label: '1080p Full HD', badge: 'FHD', subtitle: 'Haute qualité nette' };
+  if (height >= 720) return { label: '720p HD', badge: 'HD', subtitle: 'Bon équilibre qualité / poids' };
+  if (height >= 480) return { label: '480p SD', badge: 'SD', subtitle: 'Téléchargement rapide' };
+  return { label: `${height || 360}p Éco`, badge: 'ÉCO', subtitle: 'Économie de données' };
+}
+
+async function probeMp4ContentLength(url: string, headers: Record<string, string>): Promise<number> {
+  try {
+    const r = await fetch(url, {
+      method: 'HEAD',
+      headers: { 'User-Agent': XV_UA, ...headers },
+      signal: AbortSignal.timeout(3500),
+    });
+    const cl = parseInt(r.headers.get('content-length') || '0', 10);
+    if (Number.isFinite(cl) && cl > 100000) return cl;
+  } catch {}
+  return 0;
+}
+
+app.get('/api/adult/download-options', async (req, res) => {
+  const targetUrl = String(req.query.url || '').trim();
+  const durationHintSec = Math.max(0, parseInt(String(req.query.duration || '0'), 10) || 0);
+  const isPh = /pornhub\.com\/(?:embed\/|view_video\.php)/i.test(targetUrl);
+  const isXv = /xvideos\.com\/(?:embedframe|video)/i.test(targetUrl);
+  const isEp = /eporner\.com\/(?:embed\/|video-|hd-porn\/)/i.test(targetUrl);
+  if (!targetUrl || (!isPh && !isXv && !isEp)) {
+    return res.status(400).json({ success: false, error: 'URL vidéo adulte invalide' });
+  }
+
+  try {
+    const options: Array<{
+      id: string;
+      height: number;
+      label: string;
+      badge: string;
+      subtitle: string;
+      url: string;
+      type: 'mp4' | 'hls';
+      sizeBytes: number;
+      sizeLabel: string;
+      estimated?: boolean;
+      headers?: Record<string, string>;
+    }> = [];
+
+    if (isEp) {
+      const info = await extractEpornerDirectStream(targetUrl);
+      const list = (info as any).qualities || [{ label: info.quality, height: 1080, url: info.mp4Url, type: 'mp4' as const }];
+      const sizes = await Promise.all(list.map((q: any) => probeMp4ContentLength(q.url, info.headers)));
+      list.forEach((q: any, idx: number) => {
+        const meta = describeResolution(q.height);
+        const bytes = sizes[idx] || 0;
+        options.push({
+          id: `ep_${q.height}`,
+          height: q.height,
+          label: meta.label,
+          badge: meta.badge,
+          subtitle: meta.subtitle,
+          url: q.url,
+          type: 'mp4',
+          sizeBytes: bytes,
+          sizeLabel: bytes > 0 ? formatBytesFr(bytes) : 'Taille auto',
+          estimated: false,
+          headers: info.headers,
+        });
+      });
+    } else {
+      const info = isPh ? await extractPornhubDirectStream(targetUrl) : await extractXvideosDirectStream(targetUrl);
+      const headers = info.headers || (isPh ? { Referer: 'https://www.pornhub.com/' } : { Referer: 'https://www.xvideos.com/' });
+
+      // Parse master HLS playlist for all real resolutions (4K / 1080p / 720p / 480p / 360p) + bandwidth
+      if (info.streamUrl && info.streamUrl.includes('.m3u8')) {
+        try {
+          const mResp = await fetch(info.streamUrl, {
+            headers: { 'User-Agent': XV_UA, ...headers },
+            signal: AbortSignal.timeout(8000),
+          });
+          if (mResp.ok) {
+            const mText = await mResp.text();
+            const lines = mText.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+            const rawVariants: Array<{ height: number; bandwidth: number; url: string }> = [];
+            for (let i = 0; i < lines.length; i++) {
+              if (lines[i].startsWith('#EXT-X-STREAM-INF:')) {
+                const inf = lines[i];
+                const nextUrl = lines[i + 1];
+                if (!nextUrl || nextUrl.startsWith('#')) continue;
+                const resM = inf.match(/RESOLUTION=\d+x(\d+)/i);
+                const bwM = inf.match(/BANDWIDTH=(\d+)/i);
+                let height = resM ? parseInt(resM[1], 10) : 0;
+                if (!height) {
+                  const nm = nextUrl.match(/(\d{3,4})p/i);
+                  height = nm ? parseInt(nm[1], 10) : 720;
+                }
+                const bandwidth = bwM ? parseInt(bwM[1], 10) : 0;
+                const resolvedVarUrl = new URL(nextUrl, info.streamUrl).toString();
+                rawVariants.push({ height, bandwidth, url: resolvedVarUrl });
+              }
+            }
+
+            // Compute exact duration from first variant playlist if not passed from client
+            let effectiveDur = durationHintSec;
+            if ((!effectiveDur || effectiveDur < 10) && rawVariants.length > 0) {
+              try {
+                const vResp = await fetch(rawVariants[0].url, {
+                  headers: { 'User-Agent': XV_UA, ...headers },
+                  signal: AbortSignal.timeout(5000),
+                });
+                if (vResp.ok) {
+                  const vText = await vResp.text();
+                  let sum = 0;
+                  const re = /#EXTINF:([\d.]+)/g;
+                  let m: RegExpExecArray | null;
+                  while ((m = re.exec(vText)) !== null) sum += parseFloat(m[1]) || 0;
+                  if (sum > 10) effectiveDur = Math.round(sum);
+                }
+              } catch {}
+            }
+            if (!effectiveDur || effectiveDur < 10) effectiveDur = 480; // fallback 8 min
+
+            // Deduplicate by height keeping highest bandwidth per resolution
+            const byHeight = new Map<number, { height: number; bandwidth: number; url: string }>();
+            for (const v of rawVariants) {
+              const prev = byHeight.get(v.height);
+              if (!prev || v.bandwidth > prev.bandwidth) {
+                byHeight.set(v.height, v);
+              }
+            }
+
+            for (const v of Array.from(byHeight.values()).sort((a, b) => b.height - a.height)) {
+              const meta = describeResolution(v.height);
+              const estBytes = v.bandwidth > 0 ? Math.round((v.bandwidth / 8) * effectiveDur) : 0;
+              options.push({
+                id: `hls_${v.height}`,
+                height: v.height,
+                label: meta.label,
+                badge: meta.badge,
+                subtitle: meta.subtitle,
+                url: v.url,
+                type: 'hls',
+                sizeBytes: estBytes,
+                sizeLabel: estBytes > 0 ? `~${formatBytesFr(estBytes)}` : 'HD',
+                estimated: true,
+                headers,
+              });
+            }
+          }
+        } catch {}
+      }
+
+      // If no HLS variants found (or MP4 direct available without HLS), include MP4 with real HEAD size
+      if (options.length === 0 && (info.mp4Url || info.streamUrl)) {
+        const directUrl = info.mp4Url || info.streamUrl;
+        const bytes = directUrl.includes('.mp4') ? await probeMp4ContentLength(directUrl, headers) : 0;
+        const meta = describeResolution(720);
+        options.push({
+          id: 'default_hd',
+          height: 720,
+          label: meta.label,
+          badge: meta.badge,
+          subtitle: meta.subtitle,
+          url: directUrl,
+          type: directUrl.includes('.m3u8') ? 'hls' : 'mp4',
+          sizeBytes: bytes,
+          sizeLabel: bytes > 0 ? formatBytesFr(bytes) : 'Qualité auto',
+          estimated: false,
+          headers,
+        });
+      }
+    }
+
+    return res.json({ success: true, options });
+  } catch (err: any) {
+    return res.status(502).json({ success: false, error: err?.message || 'Résolutions indisponibles' });
+  }
+});
 
 app.get('/api/adult/stream-url', async (req, res) => {
   const targetUrl = String(req.query.url || '').trim();
