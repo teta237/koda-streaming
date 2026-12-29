@@ -265,7 +265,7 @@ export const ShortsHomeScreen: React.FC<ShortsHomeScreenProps> = ({
   });
 
   return (
-    <div className="relative w-full min-h-screen bg-black text-white pb-28 max-w-md mx-auto select-none border-none">
+    <div className="relative w-full min-h-screen bg-black text-white pb-28 max-w-6xl mx-auto select-none border-none">
 
       {/* ═══════════════════════════════════════
           1. HEADER TRANSPARENT FLOTTANT SUR LA BANNIÈRE
@@ -586,7 +586,7 @@ export const ShortsHomeScreen: React.FC<ShortsHomeScreenProps> = ({
                   Voir tout <ChevronRight className="w-3.5 h-3.5" />
                 </button>
               </div>
-              <div className="px-3.5 grid grid-cols-3 gap-2.5">
+              <div className="px-3.5 grid grid-cols-3 sm:grid-cols-4 md:grid-cols-5 lg:grid-cols-6 gap-2.5">
                 {newVideos.slice(0, 9).map((drama) => (
                   <div
                     key={drama.id}

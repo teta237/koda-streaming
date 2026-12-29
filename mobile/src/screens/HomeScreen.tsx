@@ -252,7 +252,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
   ];
 
   return (
-    <div className="w-full pb-28 max-w-md mx-auto space-y-2 pt-0 select-none bg-black border-none">
+    <div className="w-full pb-28 max-w-6xl mx-auto space-y-2 pt-0 select-none bg-black border-none">
       {isSearching ? (
         <div className="px-3.5 pt-3 pb-4 space-y-4">
           {/* Barre de recherche sticky en haut (la bannière slide est masquée) */}

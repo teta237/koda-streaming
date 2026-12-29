@@ -100,7 +100,7 @@ export const ShortDramaDetailScreen: React.FC<ShortDramaDetailScreenProps> = ({
   };
 
   return (
-    <div className="relative w-full min-h-screen bg-black text-white pb-24 max-w-md mx-auto select-none border-none">
+    <div className="relative w-full min-h-screen bg-black text-white pb-24 max-w-6xl mx-auto select-none border-none">
       {/* ── 1. AMBIENT BLURRED BACKDROP ── */}
       <div className="absolute top-0 inset-x-0 h-[420px] overflow-hidden pointer-events-none z-0">
         <img

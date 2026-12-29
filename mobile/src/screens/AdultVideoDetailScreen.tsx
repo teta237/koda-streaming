@@ -818,7 +818,7 @@ export const AdultVideoDetailScreen: React.FC<AdultVideoDetailScreenProps> = ({
   };
 
   return (
-    <div ref={topAnchorRef} className="min-h-screen bg-[#0B0D12] text-white pb-24 max-w-md mx-auto select-none">
+    <div ref={topAnchorRef} className="min-h-screen bg-[#0B0D12] text-white pb-24 w-full max-w-6xl mx-auto select-none">
       {/* 1. INLINE RECTANGULAR PLAYER (DEFAULT 16:9 HEIGHT, NO CROP/ZOOM) */}
       <div
         ref={playerContainerRef}

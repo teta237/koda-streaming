@@ -56,7 +56,7 @@ export const MyListScreen: React.FC<MyListScreenProps> = ({
   };
 
   return (
-    <div className="w-full min-h-screen px-3.5 pt-3 pb-28 max-w-md mx-auto select-none bg-black text-white">
+    <div className="w-full min-h-screen px-3.5 pt-3 pb-28 max-w-6xl mx-auto select-none bg-black text-white">
       {/* En-tête */}
       <div className="mb-4">
         <h1 className="text-lg font-black text-white">Ma Liste & Bibliothèque</h1>

@@ -100,7 +100,7 @@ const LiveTvTeaserScreen: React.FC<LiveTvScreenProps> = ({
   ];
 
   return (
-    <div className="w-full min-h-screen bg-[#070a11] text-white px-4 pt-4 pb-28 max-w-md mx-auto select-none">
+    <div className="w-full min-h-screen bg-[#070a11] text-white px-4 pt-4 pb-28 max-w-6xl mx-auto select-none">
       {/* Top Bar */}
       <div className="flex items-center justify-between mb-5">
         <button
@@ -416,7 +416,7 @@ const LiveTvFull: React.FC<{ lang: AppLanguage; onBack: () => void }> = ({ lang,
   })();
 
   return (
-    <div className="w-full min-h-screen bg-[#070a11] text-white px-4 pt-4 pb-28 max-w-md mx-auto select-none">
+    <div className="w-full min-h-screen bg-[#070a11] text-white px-4 pt-4 pb-28 max-w-6xl mx-auto select-none">
       <div className="flex items-center justify-between mb-4">
         <button
           type="button"

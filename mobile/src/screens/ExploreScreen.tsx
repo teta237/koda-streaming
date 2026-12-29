@@ -260,7 +260,7 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
             : 'Explorer le catalogue');
 
   return (
-    <div className="w-full min-h-screen pb-24 max-w-md mx-auto select-none bg-black">
+    <div className="w-full min-h-screen pb-24 max-w-6xl mx-auto select-none bg-black">
       <AppHeader
         onOpenAccount={onOpenAccount || (() => {})}
         onOpenSearch={onOpenSearch || (() => {})}
@@ -411,7 +411,7 @@ export const ExploreScreen: React.FC<ExploreScreenProps> = ({
 
         {/* Grid of Results */}
         {filteredItems.length > 0 ? (
-          <div className="grid grid-cols-3 gap-2.5">
+          <div className="grid grid-cols-3 sm:grid-cols-4 md:grid-cols-5 lg:grid-cols-6 gap-2.5">
             {filteredItems.map((item, idx) => (
               <React.Fragment key={item.id}>
                 <MediaPosterCard

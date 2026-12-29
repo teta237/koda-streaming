@@ -198,7 +198,7 @@ export const MediaOverviewScreen: React.FC<MediaOverviewScreenProps> = ({
 
   return (
     <div
-      className="w-full min-h-screen max-w-md mx-auto text-white select-none pb-24 bg-[#0B0D12]"
+      className="w-full min-h-screen max-w-6xl mx-auto text-white select-none pb-24 bg-[#0B0D12]"
     >
       {/* HERO COVER BACKDROP WITH KODA THEME GRADIENT */}
       <div className="relative w-full h-[320px] overflow-hidden bg-[#121622]">

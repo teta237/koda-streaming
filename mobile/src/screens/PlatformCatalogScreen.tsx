@@ -149,7 +149,7 @@ export const PlatformCatalogScreen: React.FC<PlatformCatalogScreenProps> = ({
   );
 
   return (
-    <div className="w-full min-h-screen pb-24 max-w-md mx-auto bg-black text-white select-none">
+    <div className="w-full min-h-screen pb-24 max-w-6xl mx-auto bg-black text-white select-none">
       {/* Top sticky bar — Koda Header + Active Platform Only (NO other platform buttons) */}
       <div className="sticky top-0 z-30 bg-black/95 backdrop-blur-md border-b border-white/10">
         <div className="flex items-center justify-between px-3.5 py-2.5 gap-3">

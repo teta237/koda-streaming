@@ -167,7 +167,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
   const selectedQualityMeta = QUALITY_OPTIONS.find((q) => q.value === settings.preferredQuality);
 
   return (
-    <div className="w-full min-h-screen bg-black text-white px-3.5 pt-3 pb-28 max-w-md mx-auto select-none space-y-4">
+    <div className="w-full min-h-screen bg-black text-white px-3.5 pt-3 pb-28 max-w-6xl mx-auto select-none space-y-4">
       {/* Header */}
       <div className="flex items-center gap-3 pt-1">
         <button

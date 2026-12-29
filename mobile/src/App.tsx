@@ -1744,9 +1744,9 @@ export const App: React.FC = () => {
   };
 
   return (
-    <div className="fixed inset-0 w-full h-full bg-black flex items-start sm:items-center justify-center p-0 overflow-hidden">
-      {/* PHONE SIMULATOR: TRUE DEEP BLACK #000000, NO BORDER */}
-      <div className="w-full max-w-[430px] h-full sm:h-[900px] relative bg-black overflow-hidden flex flex-col sm:shadow-2xl">
+    <div className="fixed inset-0 w-full h-full bg-black p-0 overflow-hidden">
+      {/* FLUID FULL-WIDTH SHELL: adapts seamlessly to portrait, landscape, tablet & desktop */}
+      <div className="w-full h-full relative bg-black overflow-hidden flex flex-col">
         {/* Top Header for non-home screens (Home, Shorts, Movies, Series, TVShows, Adult, Downloads & Settings embed their own header) */}
         {activeTab !== 'home' && !selectedPlatformId && !overviewMedia && activeTab !== 'shorts' && activeTab !== 'movies' && activeTab !== 'tv' && activeTab !== 'animes' && activeTab !== 'explore' && activeTab !== 'livetv' && activeTab !== 'tvshows' && activeTab !== 'adult' && activeTab !== 'downloads' && activeTab !== 'settings' && !selectedMediaDetail && (
           <Header

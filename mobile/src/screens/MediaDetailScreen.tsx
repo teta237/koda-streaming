@@ -2479,7 +2479,7 @@ export const MediaDetailScreen: React.FC<MediaDetailScreenProps> = ({
 
       {/* Bannière promo déplacée proprement sous le lecteur (au-dessus du titre, jamais dans le lecteur) */}
       {!isVip && adConfig?.enabled && adConfig?.pauseBanner?.enabled && (
-        <div className="max-w-md mx-auto px-3.5 pt-2.5">
+        <div className="w-full max-w-6xl mx-auto px-3.5 pt-2.5">
           <div className="rounded-xl bg-[#111622] border border-white/10 px-3 py-2.5 flex items-center justify-between gap-2.5 shadow-md">
             <div className="min-w-0">
               <div className="flex items-center gap-1.5">
@@ -2521,7 +2521,7 @@ export const MediaDetailScreen: React.FC<MediaDetailScreenProps> = ({
       />
 
       {/* 2. DÉTAILS SOUS LE LECTEUR : TITRE + INFO > + MÉTADONNÉES EN LIGNE */}
-      <div className="px-3.5 pt-3 space-y-2.5 max-w-md mx-auto">
+      <div className="px-3.5 pt-3 space-y-2.5 w-full max-w-6xl mx-auto">
         {/* Titre & Bouton Info > */}
         <div className="flex items-center justify-between">
           <h1 className="text-lg sm:text-xl font-black text-white tracking-tight truncate">

@@ -26,7 +26,7 @@ export const Header: React.FC<HeaderProps> = ({
     <header className={`z-40 px-3.5 pt-2.5 pb-2 select-none transition-colors border-none ${
       transparent ? 'bg-transparent' : 'bg-black/95 backdrop-blur-md'
     }`}>
-      <div className="max-w-md mx-auto space-y-2.5">
+      <div className="w-full max-w-6xl mx-auto space-y-2.5">
         {/* ROW 1: MENU/COMPTE + MOVIEBOX LOGO + VIP BAG + LOGIN */}
         <div className="flex items-center justify-between">
           {/* Left: Menu & Logo */}

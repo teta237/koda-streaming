@@ -329,7 +329,7 @@ export const AdultZoneScreen: React.FC<AdultZoneScreenProps> = ({
   } = useAdultGrazePreview(displayedVideos, viewMode !== 'categories');
 
   return (
-    <div className="w-full min-h-screen bg-black text-white pb-16 max-w-md mx-auto select-none">
+    <div className="w-full min-h-screen bg-black text-white pb-16 max-w-6xl mx-auto select-none">
       {/* Top Bar matching Captures 4 & 5 */}
       <header className="sticky top-0 z-30 bg-black/95 backdrop-blur-md border-b border-white/10">
         <div className="flex items-center justify-between px-3.5 py-3 gap-2">
@@ -484,7 +484,7 @@ export const AdultZoneScreen: React.FC<AdultZoneScreenProps> = ({
               </button>
             </div>
           ) : (
-            <div className="grid grid-cols-2 gap-3">
+            <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3">
               {categories.map((cat, idx) => {
                 const catThumb = resolveAdultThumbUrl(cat.thumbnail);
                 const isFeaturedCat = idx < 7;
