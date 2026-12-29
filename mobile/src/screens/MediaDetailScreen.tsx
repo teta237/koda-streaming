@@ -1712,6 +1712,9 @@ export const MediaDetailScreen: React.FC<MediaDetailScreenProps> = ({
       streamHeaders,
       candidateUrls: candidateUrlsRef.current,
       apiBaseUrl: getBaseApiUrl(),
+      isVip,
+      maxDailyDownloads,
+      onQuotaExceeded: () => setProDownloadModal('daily_limit'),
       onSuccess: () => {
         showToast(`✅ "${media.title}" prêt dans Téléchargements !`);
       },

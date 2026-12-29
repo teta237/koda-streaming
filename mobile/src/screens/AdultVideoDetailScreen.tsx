@@ -733,6 +733,9 @@ export const AdultVideoDetailScreen: React.FC<AdultVideoDetailScreenProps> = ({
       streamHeaders: effectiveHeaders,
       candidateUrls: [mp4FallbackUrl, resolvedStreamUrl, embedUrl, video.sourceUrl].filter(Boolean),
       apiBaseUrl: getBaseApiUrl(),
+      isVip,
+      maxDailyDownloads,
+      onQuotaExceeded: () => setShowProDownloadLimitModal(true),
       onSuccess: () => showToast('✅ Vidéo enregistrée dans Téléchargements / Koda !'),
       onError: (msg) => showToast(`Échec : ${msg}`),
     });

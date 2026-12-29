@@ -54,9 +54,13 @@ export const DownloadsScreen: React.FC<DownloadsScreenProps> = ({
   );
 
   useEffect(() => {
+    let prevCount = -1;
     const unsub = subscribeActiveDownloads((list) => {
       setActiveDownloads(list);
-      setCompletedDownloads(getOfflineDownloads());
+      if (list.length !== prevCount) {
+        prevCount = list.length;
+        setCompletedDownloads(getOfflineDownloads());
+      }
     });
     return unsub;
   }, []);
@@ -196,11 +200,13 @@ export const DownloadsScreen: React.FC<DownloadsScreenProps> = ({
                     <span className={isPaused ? 'text-slate-400' : 'text-emerald-300 truncate'}>
                       {isPaused
                         ? 'En pause'
-                        : dl.status === 'resolving'
-                          ? 'Préparation...'
-                          : speedStr
-                            ? `⚡ ${speedStr}${sizeStr ? ` • ${sizeStr}` : ''}`
-                            : sizeStr || 'Téléchargement...'}
+                        : dl.status === 'queued'
+                          ? 'En attente (file)...'
+                          : dl.status === 'resolving'
+                            ? 'Préparation...'
+                            : speedStr
+                              ? `${speedStr}${sizeStr ? ` • ${sizeStr}` : ''}`
+                              : sizeStr || 'Calcul du débit...'}
                     </span>
                     <span className="text-amber-300 shrink-0">{dl.progress}%</span>
                   </div>
