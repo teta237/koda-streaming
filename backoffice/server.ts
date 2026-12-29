@@ -2156,9 +2156,9 @@ function isExtractablePlayableUrl(url: string): boolean {
     low.includes('youtu.be')
   ) {
     if (low.includes('vidzy.org') || low.includes('vidzy.live') || low.includes('vidara.to') || low.includes('vidaraa.')) {
-    return false;
-  }
-  const hInfo = getHostHealthForUrl(low);
+      return true;
+    }
+    const hInfo = getHostHealthForUrl(low);
     if (!hInfo) return true;
     if (hInfo.healthy) return true;
     if (hInfo.clientOnly) return true;
