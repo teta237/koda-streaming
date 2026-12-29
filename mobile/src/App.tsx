@@ -549,11 +549,15 @@ export const App: React.FC = () => {
 
   const openMediaFromNotification = useCallback((found: MediaItem) => {
     setShowOnboarding(false);
+    setOverviewMedia(null);
+    setSelectedPlatformId(null);
     if (isDramaShort(found)) {
-      setSelectedShortDetail(found);
-      setSelectedShortDrama(null);
+      // Ouvre directement le lecteur plein écran 9:16 du Drama ciblé (au lieu de la fiche intermédiaire)
+      setSelectedShortDetail(null);
       setSelectedMediaDetail(null);
       setPlayingMedia(null);
+      setSelectedShortEpisodeNum(1);
+      setSelectedShortDrama(found);
       setActiveTab('shorts');
     } else {
       setSelectedMediaDetail(found);
@@ -563,7 +567,7 @@ export const App: React.FC = () => {
     }
     setActivePushNotification(null);
     setActiveInAppAnnouncement(null);
-  }, []);
+  }, [isDramaShort]);
 
   // Resolve any cold-start push tap once catalog loads or via direct API fetch
   useEffect(() => {
@@ -1449,10 +1453,14 @@ export const App: React.FC = () => {
 
         // Si un short drama est en cours de lecture plein écran 9:16
         if (selectedShortDrama) {
+          // Garantit que le drama ouvert (ex: tout juste publié via notification push) est toujours présent dans la liste
+          const ensuredDramas = finalDramas.some((d) => d.id === selectedShortDrama.id)
+            ? finalDramas
+            : [selectedShortDrama, ...finalDramas];
           return (
             <DramaShortsScreen
-              dramas={finalDramas}
-              initialDramaId={selectedShortDrama?.id}
+              dramas={ensuredDramas}
+              initialDramaId={selectedShortDrama.id}
               initialEpisodeNumber={selectedShortEpisodeNum}
               onBack={() => setSelectedShortDrama(null)}
               isVip={isVip}

@@ -1812,8 +1812,9 @@ export const MediaDetailScreen: React.FC<MediaDetailScreenProps> = ({
         {embedFallbackUrl && !resolvedStreamUrl && hasStarted && (
           <iframe
             src={embedFallbackUrl}
+            referrerPolicy="strict-origin-when-cross-origin"
             className="w-full h-full border-0 z-10"
-            allow="autoplay; encrypted-media; picture-in-picture; fullscreen"
+            allow="autoplay; encrypted-media; picture-in-picture; fullscreen; accelerometer; gyroscope"
             allowFullScreen
             title={media.title}
           />

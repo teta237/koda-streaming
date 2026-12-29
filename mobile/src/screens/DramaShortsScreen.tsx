@@ -422,8 +422,9 @@ export const DramaShortsScreen: React.FC<DramaShortsScreenProps> = ({
           video.removeAttribute('src');
         } catch {}
         const ytIdMatch = url.match(/(?:embed\/|v=|youtu\.be\/|shorts\/)([a-zA-Z0-9_-]{11})/);
-        const cleanYtUrl = ytIdMatch?.[1]
-          ? `https://www.youtube-nocookie.com/embed/${ytIdMatch[1]}?autoplay=1&playsinline=1&rel=0&modestbranding=1&controls=0&iv_load_policy=3&disablekb=1&fs=0&enablejsapi=1`
+        const ytId = ytIdMatch?.[1];
+        const cleanYtUrl = ytId
+          ? `https://www.youtube.com/embed/${ytId}?autoplay=1&playsinline=1&rel=0&modestbranding=1&controls=1&iv_load_policy=3&enablejsapi=1&origin=https://app.koda-app.site`
           : url;
         setYoutubeEmbedUrl(cleanYtUrl);
         setIsPlaying(true);
@@ -880,8 +881,10 @@ export const DramaShortsScreen: React.FC<DramaShortsScreenProps> = ({
             <iframe
               ref={ytIframeRef}
               src={youtubeEmbedUrl}
-              className="w-full h-full border-0 pointer-events-none scale-[1.03]"
-              allow="autoplay; encrypted-media; picture-in-picture"
+              referrerPolicy="strict-origin-when-cross-origin"
+              className="w-full h-full border-0"
+              allow="autoplay; encrypted-media; picture-in-picture; fullscreen; accelerometer; gyroscope"
+              allowFullScreen
               title={currentDrama?.title || 'Koda Drama'}
             />
           </div>

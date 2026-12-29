@@ -100,7 +100,7 @@ export const ShortDramaDetailScreen: React.FC<ShortDramaDetailScreenProps> = ({
   };
 
   return (
-    <div className="relative w-full min-h-screen bg-black text-white pb-24 max-w-6xl mx-auto select-none border-none">
+    <div className="relative w-full min-h-screen bg-black text-white pb-24 select-none border-none">
       {/* ── 1. AMBIENT BLURRED BACKDROP ── */}
       <div className="absolute top-0 inset-x-0 h-[420px] overflow-hidden pointer-events-none z-0">
         <img
@@ -188,7 +188,7 @@ export const ShortDramaDetailScreen: React.FC<ShortDramaDetailScreenProps> = ({
 
         {/* Action Button 1: Big White "Regarder maintenant" */}
         <button
-          onClick={() => onPlayEpisode(drama, 1)}
+          onClick={() => onPlayEpisode(activeDrama, 1)}
           className="w-full py-3.5 px-6 rounded-full bg-white text-black font-extrabold text-sm flex items-center justify-center gap-2 shadow-xl hover:bg-slate-100 active:scale-98 transition-transform mb-3"
         >
           <Play className="w-4 h-4 fill-current ml-0.5" />
@@ -295,7 +295,7 @@ export const ShortDramaDetailScreen: React.FC<ShortDramaDetailScreenProps> = ({
             return (
               <button
                 key={epNum}
-                onClick={() => onPlayEpisode(drama, epNum)}
+                onClick={() => onPlayEpisode(activeDrama, epNum)}
                 className="relative py-3 rounded-xl flex items-center justify-center font-bold text-xs transition-all active:scale-95 border bg-[#181d27] hover:bg-[#232938] text-white border-white/10 shadow-sm"
               >
                 <span>EP {epNum}</span>

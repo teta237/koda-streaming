@@ -13719,7 +13719,7 @@ async function resolveStreamFromEmbed(rawEmbedUrl: string): Promise<{ streamUrl:
     const ytMatch = embedUrl.match(/(?:youtube\.com\/(?:watch\?.*?v=|shorts\/|embed\/)|youtu\.be\/)([a-zA-Z0-9_-]{11})/i);
     const ytId = ytMatch?.[1];
     if (ytId) {
-      const ytEmbed = `https://www.youtube-nocookie.com/embed/${ytId}?autoplay=1&playsinline=1&rel=0`;
+      const ytEmbed = `https://www.youtube.com/embed/${ytId}?autoplay=1&playsinline=1&rel=0&modestbranding=1&origin=https://app.koda-app.site`;
       const ytRes = { streamUrl: ytEmbed, proxyUrl: ytEmbed, type: 'hls' as const, host: 'youtube', isEmbedOnly: true, embedUrl: ytEmbed };
       streamResolutionCache.set(embedUrl, { ...ytRes, expiresAt: now + 3600000 * 24 });
       return ytRes;
