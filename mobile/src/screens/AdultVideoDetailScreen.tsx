@@ -201,12 +201,32 @@ export const AdultVideoDetailScreen: React.FC<AdultVideoDetailScreenProps> = ({
   const [showProUpgradeModal, setShowProUpgradeModal] = useState<boolean>(false);
   const [showDownloadAuthModal, setShowDownloadAuthModal] = useState<boolean>(false);
 
-  // AdultZone 18+ VAST Pre-Roll / Mid-Roll / Post-Roll (HilltopAds Adult ou ExoClick, jamais pour les VIP)
+  // Réinitialisation unique des cooldowns pub AdultZone sur OTA 1.0.84 pour tester immédiatement les 4 nouvelles zones ExoClick Adult
+  useEffect(() => {
+    try {
+      if (!localStorage.getItem('koda_adult_ad_reset_1084')) {
+        localStorage.setItem('koda_adult_ad_reset_1084', '1');
+        for (let i = localStorage.length - 1; i >= 0; i--) {
+          const k = localStorage.key(i) || '';
+          if (k.includes('ad_cooldown') || k.includes('koda_ad_cd') || k.includes('koda_adult_watched')) {
+            localStorage.removeItem(k);
+          }
+        }
+      }
+    } catch {}
+  }, []);
+
+  // AdultZone 18+ VAST Pre-Roll / Mid-Roll / Post-Roll (ExoClick Adult 18+, jamais pour les VIP)
   const exoAdultConfig = adConfig?.proStrategy?.exoClickAdult;
   const exoVastUrl =
     !isVip && adConfig?.enabled && exoAdultConfig?.enabled && exoAdultConfig?.vastTagUrl?.trim()
       ? exoAdultConfig.vastTagUrl.trim()
       : '';
+  const exoAdultVerticalVastUrl =
+    String((exoAdultConfig as any)?.verticalVastTagUrl || '').trim() ||
+    'https://s.magsrv.com/v1/vast.php?idzone=6154674';
+  const exoAdultPauseZoneId =
+    String((exoAdultConfig as any)?.pauseBannerZoneId || '').trim() || '6154672';
   const [isExoVastActive, setIsExoVastActive] = useState<boolean>(false);
   const [adultVastPhase, setAdultVastPhase] = useState<'preroll' | 'midroll' | 'postroll'>('preroll');
   const midRollTriggeredRef = useRef<boolean>(false);
@@ -238,7 +258,7 @@ export const AdultVideoDetailScreen: React.FC<AdultVideoDetailScreenProps> = ({
   useEffect(() => {
     if (!isUserPaused || isPlaying || isVip || !adConfig?.enabled || !exoVastUrl) return;
     let cancelled = false;
-    resolveVastAd(exoVastUrl, 0, 'https://koda-adult.pages.dev/')
+    resolveVastAd(exoVastUrl, 0, 'https://koda-app.site/adult/')
       .then((parsed) => {
         if (cancelled || !parsed?.mediaUrl) return;
         setPauseVastAd(parsed);
@@ -1053,6 +1073,7 @@ export const AdultVideoDetailScreen: React.FC<AdultVideoDetailScreenProps> = ({
               <ExoClickAdultBanner
                 adConfig={adConfig}
                 isVip={isVip}
+                zoneIdOverride={exoAdultPauseZoneId}
                 className="!my-0"
                 enableVastFallback={false}
                 onFillChange={setPauseAdFilled}
@@ -1148,7 +1169,9 @@ export const AdultVideoDetailScreen: React.FC<AdultVideoDetailScreenProps> = ({
         {isExoVastActive && exoVastUrl && !isVip && adConfig?.enabled && (
           <VastPreRollOverlay
             vastTagUrl={exoVastUrl}
-            refererUrl="https://koda-adult.pages.dev/"
+            fallbackVastTagUrl={exoAdultVerticalVastUrl}
+            fallbackBannerZoneId={exoAdultPauseZoneId}
+            refererUrl="https://koda-app.site/adult/"
             skipDelaySeconds={exoAdultConfig?.skipDelaySeconds ?? 5}
             badgeLabel="AD"
             onFinish={() => {
@@ -2020,21 +2043,14 @@ export const AdultVideoDetailScreen: React.FC<AdultVideoDetailScreenProps> = ({
         );
       })()}
 
-      {/* Publicité Vidéo Récompensée Plein Écran (+1 téléchargement après visionnage 100% vérifié + secours Afrique 300x250) */}
+      {/* Publicité Vidéo Récompensée Plein Écran (+1 téléchargement après visionnage 100% vérifié + secours Afrique 300x250 Adult) */}
       {showRewardedDownloadAd && (
         <RewardedVastOverlay
-          vastTagUrl={
-            (adConfig as any)?.proStrategy?.exoClickAdult?.vastTagUrl?.trim() ||
-            (adConfig as any)?.proStrategy?.exoClickMainstream?.verticalVastTagUrl?.trim() ||
-            'https://s.magsrv.com/v1/vast.php?idzone=6154266'
-          }
-          fallbackVastTagUrl={
-            (adConfig as any)?.proStrategy?.exoClickMainstream?.vastTagUrl?.trim() ||
-            'https://s.magsrv.com/v1/vast.php?idz=6154254'
-          }
-          fallbackBannerZoneId="6154262"
+          vastTagUrl={exoAdultVerticalVastUrl}
+          fallbackVastTagUrl={exoVastUrl || 'https://s.magsrv.com/v1/vast.php?idz=6154662'}
+          fallbackBannerZoneId={exoAdultPauseZoneId}
           fallbackBannerSeconds={10}
-          refererUrl="https://app.koda-app.site/"
+          refererUrl="https://koda-app.site/adult/"
           rewardLabel="+1 téléchargement débloqué !"
           onRewardGranted={() => {
             setShowRewardedDownloadAd(false);

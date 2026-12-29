@@ -8,6 +8,7 @@ interface ExoClickAdultBannerProps {
   className?: string;
   onFillChange?: (filled: boolean) => void;
   enableVastFallback?: boolean;
+  zoneIdOverride?: string;
 }
 
 /**
@@ -21,6 +22,7 @@ export const ExoClickAdultBanner: React.FC<ExoClickAdultBannerProps> = ({
   className = '',
   onFillChange,
   enableVastFallback = true,
+  zoneIdOverride,
 }) => {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const slotId = useMemo(() => `ab_${Math.random().toString(36).slice(2, 9)}`, []);
@@ -30,7 +32,7 @@ export const ExoClickAdultBanner: React.FC<ExoClickAdultBannerProps> = ({
   const fallbackImpRef = useRef<string>('');
 
   const exo = adConfig?.proStrategy?.exoClickAdult;
-  const zoneId = String(exo?.bannerZoneId || '').trim();
+  const zoneId = String(zoneIdOverride || exo?.bannerZoneId || '').trim();
   const customHtml = String(exo?.bannerHtml || '').trim();
   const vastUrl = String(exo?.vastTagUrl || '').trim();
   const isActive = !isVip && Boolean(adConfig?.enabled) && Boolean(exo?.enabled) && Boolean(zoneId || customHtml || (enableVastFallback && vastUrl));
@@ -86,22 +88,28 @@ export const ExoClickAdultBanner: React.FC<ExoClickAdultBannerProps> = ({
 
     if (zoneId && /^\d+$/.test(zoneId)) {
       const ins = document.createElement('ins');
-      ins.className = 'eas6a97888e2';
+      ins.className = 'eas6a97888e10';
       ins.setAttribute('data-zoneid', zoneId);
       host.appendChild(ins);
 
-      const script = document.createElement('script');
-      script.async = true;
-      script.type = 'application/javascript';
-      script.src = 'https://a.magsrv.com/ad-provider.js';
-      script.onload = () => {
+      const pushServe = () => {
         try {
           const w = window as any;
           w.AdProvider = w.AdProvider || [];
           w.AdProvider.push({ serve: {} });
         } catch {}
       };
-      host.appendChild(script);
+
+      const existingScript = document.querySelector('script[src*="a.magsrv.com/ad-provider.js"]');
+      if (!existingScript) {
+        const script = document.createElement('script');
+        script.async = true;
+        script.type = 'application/javascript';
+        script.src = 'https://a.magsrv.com/ad-provider.js';
+        script.onload = pushServe;
+        document.head.appendChild(script);
+      }
+      pushServe();
     } else if (customHtml) {
       try {
         const range = document.createRange();

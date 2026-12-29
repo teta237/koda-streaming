@@ -1082,8 +1082,8 @@ export const App: React.FC = () => {
     if (isVip || !ads?.enabled) return;
     const htUrl = ads?.proStrategy?.hilltopAds?.enabled ? ads?.proStrategy?.hilltopAds?.vastTagUrl?.trim() : '';
     const adultUrl = ads?.proStrategy?.exoClickAdult?.enabled ? ads?.proStrategy?.exoClickAdult?.vastTagUrl?.trim() : '';
-    if (htUrl) prefetchVastAd(htUrl, 'https://koda-download.pages.dev/');
-    if (adultUrl) prefetchVastAd(adultUrl, 'https://koda-adult.pages.dev/');
+    if (htUrl) prefetchVastAd(htUrl, 'https://app.koda-app.site/');
+    if (adultUrl) prefetchVastAd(adultUrl, 'https://koda-app.site/adult/');
   }, [isVip, serverAdConfig]);
 
   // Favorite toggle
