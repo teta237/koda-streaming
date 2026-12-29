@@ -33,6 +33,7 @@ import { playWithNativeExoPlayer } from '../services/nativeVideoPlayer';
 
 interface DownloadsScreenProps {
   isVip: boolean;
+  maxDailyDownloads?: number;
   catalog: MediaItem[];
   onOpenVip: () => void;
   onSelectMedia: (item: MediaItem) => void;
@@ -42,6 +43,7 @@ interface DownloadsScreenProps {
 
 export const DownloadsScreen: React.FC<DownloadsScreenProps> = ({
   isVip,
+  maxDailyDownloads = 3,
   catalog,
   onOpenVip,
   onSelectMedia,
@@ -139,7 +141,7 @@ export const DownloadsScreen: React.FC<DownloadsScreenProps> = ({
             </div>
             <div className="min-w-0">
               <p className="text-xs font-black text-amber-300 truncate">
-                Gratuit : {Math.min(2, checkFreeDownloadQuota(2, activeDownloads.map((d) => d.id)).used)} / 2 téléchargements aujourd’hui
+                Gratuit : {Math.min(maxDailyDownloads, checkFreeDownloadQuota(maxDailyDownloads, activeDownloads.map((d) => d.id)).used)} / {maxDailyDownloads} téléchargements aujourd’hui
               </p>
               <p className="text-[10px] text-slate-300 truncate">
                 Passez VIP pour des téléchargements illimités !

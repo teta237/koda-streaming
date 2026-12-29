@@ -193,7 +193,7 @@ export const DEFAULT_COMMERCIAL_CONFIG: RemoteCommercialConfig = {
     adultZoneAdsEnabled: true,
     adultDailyVideoLimit: 0,
     maxResolution: '720p',
-    maxDailyDownloads: 2,
+    maxDailyDownloads: 3,
   },
   proMode: {
     noAds: true,

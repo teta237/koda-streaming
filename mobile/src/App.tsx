@@ -1329,7 +1329,7 @@ export const App: React.FC = () => {
           relatedItems={catalog.filter((m) => m.id !== selectedMediaDetail.id)}
           isVip={isVip}
           commercializationEnabled={isPaidPlansAuthorized}
-          maxDailyDownloads={commercialConfig.freeMode.maxDailyDownloads || 2}
+          maxDailyDownloads={commercialConfig.freeMode.maxDailyDownloads || 3}
           onOpenVip={() => {
             setSelectedMediaDetail(null);
             setOverviewMedia(null);
@@ -1592,7 +1592,7 @@ export const App: React.FC = () => {
               fallbackVideos={adultSimilarFallback}
               isVip={isVip}
               commercializationEnabled={isPaidPlansAuthorized}
-              maxDailyDownloads={commercialConfig.freeMode.maxDailyDownloads || 2}
+              maxDailyDownloads={commercialConfig.freeMode.maxDailyDownloads || 3}
               adConfig={effectiveAdultAdConfig}
               adultProConfig={adultPinStatus}
               currentUser={authUser ? { id: authUser.id, username: authUser.username, email: authUser.email } : null}
@@ -1642,6 +1642,7 @@ export const App: React.FC = () => {
         return (
           <DownloadsScreen
             isVip={isVip}
+            maxDailyDownloads={commercialConfig.freeMode.maxDailyDownloads || 3}
             catalog={catalog}
             onOpenVip={() => handleOpenPass('downloads')}
             onSelectMedia={(item) => setSelectedMediaDetail(item)}
